@@ -200,14 +200,17 @@ mod tests {
     /// `git`, started without a console window of its own: this program is built for the
     /// Windows GUI subsystem, tests included, so every console program it starts would
     /// otherwise open a terminal.
+    #[cfg(windows)]
     fn git_command() -> Command {
+        use std::os::windows::process::CommandExt;
         let mut command = Command::new("git");
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            command.creation_flags(0x0800_0000);
-        }
+        command.creation_flags(0x0800_0000);
         command
+    }
+
+    #[cfg(not(windows))]
+    fn git_command() -> Command {
+        Command::new("git")
     }
 
     /// A repository in a folder of its own with one file in two versions; `None` where git is
