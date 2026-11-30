@@ -54,6 +54,7 @@ mod tool_icons;
 mod tree;
 mod update;
 mod xpath_bar;
+mod zebra;
 
 /// Set to `wgpu` to draw with wgpu instead of OpenGL (D21). The app sets it itself when
 /// OpenGL fails, and starts again.
