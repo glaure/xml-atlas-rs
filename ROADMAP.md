@@ -96,6 +96,13 @@ marked *after 1.0* (D20): all of 0.4 and the macOS package.
 - [x] Diff between git revisions of one file: the same view, with the revisions picked from
       the file's history; the engine calls `git`, the GUI and CLI use the engine (rule 4;
       DIFF-12, DIFF-13)
+- [ ] Merge parts of a diff: someone who compares two XML files or two revisions often wants
+      to take some differences from one side into the other. Needs a spec and a decision in
+      `docs/decisions.md` first: the compare view is read-only today (DIFF-11), so a merge
+      would be an edit of the document through the engine (rule 4, one undo step each, every
+      other byte kept, rule 7), per difference and perhaps per element or attribute, in
+      either direction; the open question is which side is changed (only the open document,
+      or either file) and how a part is placed when its neighbours differ
 - [ ] Memory-mapped open for files larger than RAM (D11)
 - [ ] Grid: move rows in the file, copy and paste elements, copy the grid for a spreadsheet,
       reorder columns (GRID-21 to GRID-24)
