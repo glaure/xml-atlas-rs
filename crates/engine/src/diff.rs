@@ -273,7 +273,7 @@ pub fn compare_indexed(
 // ---------------------------------------------------------------------------------------------
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Kind {
+pub(crate) enum Kind {
     Element,
     Text,
     Comment,
@@ -283,27 +283,28 @@ enum Kind {
 /// A child that takes part in the comparison. Whitespace between tags, the XML declaration and
 /// the DOCTYPE are not items; adjacent text and CDATA are one item.
 #[derive(Clone, Copy)]
-struct Item {
-    kind: Kind,
-    hash: u64,
+pub(crate) struct Item {
+    pub(crate) kind: Kind,
+    /// Equal for equal content, in any document.
+    pub(crate) hash: u64,
     /// The element, comment or processing instruction; the first node of a text.
-    first: NodeId,
+    pub(crate) first: NodeId,
     /// The last node of a text; `first` otherwise.
     last: NodeId,
 }
 
 #[derive(Clone, Copy)]
-struct Reader<'a> {
-    src: &'a [u8],
-    index: &'a Index,
-    options: &'a DiffOptions,
+pub(crate) struct Reader<'a> {
+    pub(crate) src: &'a [u8],
+    pub(crate) index: &'a Index,
+    pub(crate) options: &'a DiffOptions,
 }
 
 impl Reader<'_> {
     /// The hash of every element (and of the document node), by node id; 0 elsewhere. Nodes
     /// follow their parent in the index, so the last node goes first and finds its children
     /// done.
-    fn hashes(&self) -> Vec<u64> {
+    pub(crate) fn hashes(&self) -> Vec<u64> {
         let mut hashes = vec![0u64; self.index.len()];
         let mut items = Vec::new();
         for id in (0..self.index.len() as NodeId).rev() {
@@ -345,7 +346,7 @@ impl Reader<'_> {
     }
 
     /// The items below `parent`, in order, into `out`. `hashes` has the elements below it.
-    fn items(&self, parent: NodeId, hashes: &[u64], out: &mut Vec<Item>) {
+    pub(crate) fn items(&self, parent: NodeId, hashes: &[u64], out: &mut Vec<Item>) {
         out.clear();
         let index = self.index;
         if index.node(parent).folded != xml_atlas_xml::Folded::No {
@@ -424,7 +425,7 @@ impl Reader<'_> {
 
     /// Where the content of `parent` starts: after its start tag, or for the document node
     /// after the declaration and the DOCTYPE.
-    fn content_start(&self, parent: NodeId) -> usize {
+    pub(crate) fn content_start(&self, parent: NodeId) -> usize {
         if parent != ROOT {
             let n = self.index.node(parent);
             return n.start as usize + n.head_len as usize;
@@ -474,7 +475,7 @@ impl Reader<'_> {
     }
 
     /// The bytes an item covers.
-    fn span(&self, item: &Item) -> Range<usize> {
+    pub(crate) fn span(&self, item: &Item) -> Range<usize> {
         let first = self.index.node(item.first);
         if item.kind == Kind::Text {
             if let Some(folded) = self.index.folded_span(self.src, item.first) {
@@ -759,8 +760,20 @@ fn part_of(kind: Kind) -> Part {
 /// between those, items of one kind and name. Items of equal hashes come back too; the caller
 /// tells them by their hashes.
 fn pair_items(l: &Reader, li: &[Item], r: &Reader, ri: &[Item]) -> Vec<(usize, usize)> {
+    pair_items_by(l, li, r, ri, |_, _| true)
+}
+
+/// [`pair_items`], where items of one kind and name are paired only if `may` lets them.
+pub(crate) fn pair_items_by(
+    l: &Reader,
+    li: &[Item],
+    r: &Reader,
+    ri: &[Item],
+    may: impl Fn(&Item, &Item) -> bool,
+) -> Vec<(usize, usize)> {
     let anchors = lcs(li, ri, |a, b| a.hash == b.hash && a.kind == b.kind, false);
-    let same_key = |a: &Item, b: &Item| a.kind == b.kind && l.item_name(a) == r.item_name(b);
+    let same_key =
+        |a: &Item, b: &Item| a.kind == b.kind && l.item_name(a) == r.item_name(b) && may(a, b);
     let mut pairs = Vec::new();
     let (mut from_l, mut from_r) = (0, 0);
     let anchors_and_end = anchors

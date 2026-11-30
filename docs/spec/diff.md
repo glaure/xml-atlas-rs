@@ -187,14 +187,18 @@ started from, the **base**, and the two changed files, **mine** and **theirs**, 
 new **result** with the changes of both (`docs/decisions.md`, D49). It is not DIFF-15 to
 DIFF-23, which change an open document.
 
-- **DIFF-24** `[planned]` The three inputs are only read. The result is written to an output
+- **DIFF-24** `[planned]` (built for the CLI) The three inputs are only read. The result is written to an output
   file, and no input is changed unless the CLI's `-o` names it (as in DIFF-21; git's merge
   driver does that, DIFF-33). The window's Save refuses the file of an input.
-- **DIFF-25** `[planned]` The result starts as the bytes of mine, and only what is taken from
+- **DIFF-25** `[done]` The result starts as the bytes of mine, and only what is taken from
   theirs, or from the base where chosen, changes it, as a take does (DIFF-17): mine's
   encoding, byte order mark, line endings, layout, XML declaration and DOCTYPE stay, and so
-  does every byte nothing is taken into.
-- **DIFF-26** `[planned]` A **change** is a difference (DIFF-1) between the base and one side,
+  does every byte nothing is taken into. One case cannot be taken piece by piece: theirs
+  puts text into an element whose content in mine is only elements or whitespace. The
+  whitespace that lays mine out would become part of the text. Where mine did not change
+  the element at all, it is taken from theirs whole; where mine changed anything in it, it
+  is one conflict.
+- **DIFF-26** `[done]` A **change** is a difference (DIFF-1) between the base and one side,
   and what counts as one is DIFF-2: what theirs changed in layout alone does not reach the
   result. That includes whitespace between elements, also where `xml:space="preserve"` makes
   it content, the order of attributes, quotes and how a character is written.
@@ -204,7 +208,7 @@ DIFF-23, which change an open document.
 
   Changes to different attributes of one element, or to different children of one element,
   are separate changes, but see DIFF-28.
-- **DIFF-27** `[planned]` These are conflicts:
+- **DIFF-27** `[done]` These are conflicts:
   - one attribute given different values, removed by one side and changed by the other, or
     added by both with different values;
   - one text, comment or processing instruction changed in different ways, or removed by one
@@ -215,8 +219,14 @@ DIFF-23, which change an open document.
     without asking, so keeping the changed element can leave both it and its moved or
     renamed copy in the result. No move is looked for (DIFF-1), so the merge cannot tell;
     the list of DIFF-36 shows the addition;
-  - both sides adding something at one place that is not equal (DIFF-30).
-- **DIFF-28** `[planned]` Pairing must not make one element's change land on
+  - both sides adding something at one place that is not equal (DIFF-30). A side's
+    additions may stand anywhere between the two parts around them that it shares with the
+    base, as it may have removed what lay between; where the two sides' stretches touch,
+    they are at one place.
+
+  Where both sides moved or rewrote children of one element, the result has the changes of
+  both, in an order that follows mine; with the sides swapped the order can differ.
+- **DIFF-28** `[done]` Pairing must not make one element's change land on
   another. The comparison pairs changed children of one name in order (DIFF-3) and may take
   a removed element and its changed neighbour for one element that changed. Harmless when a
   person reads the list; in a merge it can move mine's change to another record without a
@@ -226,17 +236,19 @@ DIFF-23, which change an open document.
      in any of the three files, it is equal to its partner on neither side, and both sides
      changed it, the whole element is **one** conflict, with nothing in it merged.
 
-  An element whose name is the only one among its siblings in all three files is merged
-  change by change. DIFF-3 stays as it is for comparing two files.
-- **DIFF-29** `[planned]` A conflict is resolved by choosing **mine** (the result keeps its
+  An `xml:id` or `id` counts as one only where all three have the same value and none of
+  its siblings of that name has it too. An element with such a key, and an element whose
+  name is the only one among its siblings in all three files, is merged change by change.
+  The root elements are always paired. DIFF-3 stays as it is for comparing two files.
+- **DIFF-29** `[done]` A conflict is resolved by choosing **mine** (the result keeps its
   bytes), **theirs** or **base** (that side's content is taken into the result). The result
   is made again from mine and all choices, so a choice can be changed.
-- **DIFF-30** `[planned]` Both sides adding different parts at one place is a
+- **DIFF-30** `[done]` Both sides adding different parts at one place is a
   conflict with two more choices: **both, mine first** and **both, theirs first**.
-- **DIFF-31** `[planned]` Nothing is lost without a word. The XML declaration and the DOCTYPE
+- **DIFF-31** `[done]` Nothing is lost without a word. The XML declaration and the DOCTYPE
   are not compared (DIFF-2). Where theirs' differ from the base's and from mine's, that is
   a conflict whose only choice is to keep mine, so that it is seen.
-- **DIFF-32** `[planned]` The merge is refused, with a reason, when a file cannot be read or
+- **DIFF-32** `[done]` The merge is refused, with a reason, when a file cannot be read or
   is not well-formed, when the three root elements do not have one name, and when the
   result would use a namespace prefix it does not declare (the prefix is named). It lists
   every change: there is no limit as in DIFF-6. A result that mine's encoding cannot hold
@@ -244,7 +256,7 @@ DIFF-23, which change an open document.
 
 #### From the command line and git
 
-- **DIFF-33** `[planned]` `xml-atlas-cli merge3 BASE MINE THEIRS` prints the result;
+- **DIFF-33** `[done]` `xml-atlas-cli merge3 BASE MINE THEIRS` prints the result;
   `-o FILE` writes it atomically instead. Exit code 0: merged without a conflict. 1: there
   are conflicts; each is listed on stderr with its path, and **nothing is printed or
   written**. 2: refused (DIFF-32). No conflict markers are ever written: they would
@@ -300,7 +312,13 @@ DIFF-23, which change an open document.
   window of its own, also when XML Atlas runs already.
 - **DIFF-40** `[planned]` Speed: opening a file does not change (rules 1 and 2). The merge
   compares the base with each side, each on a thread, and its views draw only what is on
-  screen. Its time and memory for three 100 MiB files are to be measured and written here.
+  screen. The engine's part, measured with `xml-atlas-cli merge3` on three files of about
+  100 MiB made from `fixtures/orders.xml` (release build, Linux, 2026-11-30, three runs
+  each, the whole command with reading and writing): the same file three times, 0.91 to
+  0.94 s and 0.68 GB at peak; 846 changes, 2.3 to 2.4 s and 0.98 GB; 211,383 new
+  attributes, 3.4 s and 1.04 GB; 21,139 new elements, 2.4 to 2.5 s and 1.0 GB; the same on
+  one line, 2.3 s and 0.88 GB. With changes, part of the time reads the result to check it
+  (DIFF-32) and reads it again when it is applied. The window's part is not built.
 
 ## Order of work
 
@@ -328,6 +346,11 @@ DIFF-23, which change an open document.
 6. The three-way merge (DIFF-24 to DIFF-40), D49, each a pull request or more:
    1. These rules and D49. This step; nothing is built.
    2. The engine's merge and its tests, and `xml-atlas-cli merge3` (DIFF-24 to DIFF-33).
+      Built: `merge3::merge3` and `ThreeWay::edit`. Tests: the rules one by one, ten
+      real-world files, and documents made by chance (3000 in each run; every merge with
+      the base as one side gives the other, and every choice at every conflict gives a
+      well-formed result or a refusal); `git merge` with the driver in a repository of its
+      own.
    3. The window's view and *Tools > Three-way merge…* (DIFF-35 to DIFF-38, DIFF-40).
    4. `--merge`, the exit code and the guide's git settings (DIFF-34, DIFF-39), tried with
       `git merge` and `git mergetool` in a repository of its own.
@@ -403,6 +426,11 @@ Added in writing the three-way rules, for the owner to object to: layout changes
 are not merged (DIFF-26); the kinds of conflict (DIFF-27); the refusals (DIFF-32); nothing
 written by `merge3` with conflicts, and its exit codes (DIFF-33); the exit code of the
 window (DIFF-39).
+
+Added in building the engine's merge, for the owner to object to: text among mine's laid
+out elements (DIFF-25); when additions are at one place, and the order where both sides
+moved things (DIFF-27); when an `id` counts as a key, and that the roots are always paired
+(DIFF-28).
 
 Added in building the buttons, for the owner to object to: the comparison belongs to its tab
 and the tab's keys are off while it covers the views (DIFF-8); a long name shortened on the
