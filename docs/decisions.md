@@ -2149,6 +2149,30 @@ reference preview's comments in English; the German words for the main terms
 - **Cost:** none for opening. The engine's comparison (step 2, built) adds 8 bytes per element
   on each side while comparing; 240 ms for two 100 MiB files (DIFF-7).
 
+## D48: Merging parts of a diff (DIFF-15 to DIFF-23)
+
+- **Problem:** someone who compares two XML files or two revisions often wants some of the
+  differences in the other file too. The compare view is read-only (DIFF-11).
+- **Decided (owner, 2026-11-30):** a merge changes the open document only; the other file or
+  revision is read and never written. The first step is the rules and this decision, with
+  no code.
+- **Chosen:**
+  - The open document is the target, the other side the source; each difference is taken
+    on its own (DIFF-16), or all in one step.
+  - A take is an edit through the engine: one undo step, the source's own bytes for what is
+    inserted, every other byte kept (rule 7). The view compares again afterwards and follows
+    the tab.
+  - A difference that no longer fits, a document that is not well-formed, and a namespace
+    prefix the document does not declare are refused with a reason.
+  - A CLI `merge TARGET SOURCE` that prints, or writes with `-o`.
+- **Not chosen:** changing either side (a second file to open as a tab or write, a file the
+  user did not open to edit); building a third merged document (a new kind of document and a
+  way to start it); a three-way merge with a common ancestor (needs one, and a git revision
+  is only sometimes it).
+- **Open:** keys and buttons (DIFF-22); whether an element taken whole can be taken in
+  parts (DIFF-23).
+- **Cost:** none until built; the comparison it follows costs what DIFF-7 says.
+
 About D44 and D45, split view and localization (owner, 2026-11-26), asked one by one, all
 as proposed: one document in at most 4 views, menus and close buttons without keys, the last
 used view, no memory of the split; a language setting with English as the default, the guide
