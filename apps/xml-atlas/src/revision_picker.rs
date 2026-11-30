@@ -170,16 +170,29 @@ mod tests {
     use super::*;
     use std::process::Command;
 
+    /// `git`, started without a console window of its own: this program is built for the
+    /// Windows GUI subsystem, tests included, so every console program it starts would
+    /// otherwise open a terminal.
+    fn git_command() -> Command {
+        let mut command = Command::new("git");
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x0800_0000);
+        }
+        command
+    }
+
     /// A repository in a folder of its own with one file in two versions; `None` where git is
     /// not installed.
     fn repo(name: &str) -> Option<(PathBuf, PathBuf)> {
-        Command::new("git").arg("--version").output().ok()?;
+        git_command().arg("--version").output().ok()?;
         let dir =
             std::env::temp_dir().join(format!("xml-atlas-picker-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let git = |args: &[&str]| {
-            let out = Command::new("git")
+            let out = git_command()
                 .arg("-C")
                 .arg(&dir)
                 .args(["-c", "user.name=T", "-c", "user.email=t@example.com"])
