@@ -2,8 +2,9 @@
 
 Compare two versions of an XML file and show what changed: two files on disk, or two revisions
 of one file in git (`docs/decisions.md`, D47). The comparison is of structure, not of lines:
-a file that Format or another editor only re-laid-out has no differences. Nothing here changes
-a document (AGENTS.md, rule 7). Rules not built yet are `[planned]`.
+a file that Format or another editor only re-laid-out has no differences. The comparison
+changes nothing; only the merge commands (DIFF-15 to DIFF-21, D48) change the open document,
+and keep every other byte as it was (AGENTS.md, rule 7). Rules not built yet are `[planned]`.
 
 ## Rules
 
@@ -75,8 +76,9 @@ a document (AGENTS.md, rule 7). Rules not built yet are `[planned]`.
   the left, yellow for a part that differs, in the text's gutter and on the tree's rows,
   each also with a sign (`+`, `-`, `~`), so that colour alone says nothing (as the themes do,
   WIN-12).
-- **DIFF-11** `[built]` The compare view is read-only: typing, cutting and pasting do nothing
-  (copying works). A difference is taken over to the
+- **DIFF-11** `[built]` The texts of the compare view are read-only: typing, cutting and
+  pasting do nothing (copying works). The document changes only through the merge commands
+  of DIFF-15 to DIFF-21. A difference is taken over to the
   other side only through the document's usual edit commands and their undo; the compare
   view merges nothing itself.
 
@@ -98,6 +100,57 @@ a document (AGENTS.md, rule 7). Rules not built yet are `[planned]`.
   HEAD with the file on disk, `--rev X FILE` revision X with it, and `--rev X --rev Y FILE`
   two revisions; `X` is anything git names a commit by, taken for the file's current path.
 
+### Merging
+
+Someone who compares two files often wants some of the differences in the other file too
+(`docs/decisions.md`, D48). Only the open document changes; the other file or revision is
+read and never written.
+
+- **DIFF-15** `[planned]` In a comparison that has the open document on one side (*Compare
+  with…*, *Compare with revision…*), the document is the target and the other side the
+  source. The compare view names which is which, and *Take from <source>* applies the chosen
+  difference to the document. With two revisions from the CLI, or two files none of which is
+  a tab, there is no target and no merge.
+- **DIFF-16** `[planned]` What taking one difference does to the document, by the kind of
+  difference (DIFF-1):
+
+  | Difference | Taken from the source it |
+  |---|---|
+  | element, comment or processing instruction only in the source | inserts it |
+  | the same only in the document | deletes it |
+  | text that differs | replaces the text with the source's |
+  | attribute only in the source | adds it, after the attribute before it in the source that the element has too, else last |
+  | attribute only in the document | removes it |
+  | attribute whose value differs | gives it the source's value |
+
+  A moved element is a removal and an addition (DIFF-1), so taking both moves it.
+- **DIFF-17** `[planned]` Every other byte stays as it was (AGENTS.md, rule 7). What is
+  inserted is the source's own bytes for that part, as written there, not a copy made from
+  its values; a replaced text or value is written escaped as the document's own text is.
+  Where the new neighbours stand on lines of their own, an inserted element or comment gets a
+  line of its own with their indentation and line ending; between text it is put in place
+  without a line break. Where an inserted element goes: after the element before it in the
+  source if the document has that one (it is paired with it, DIFF-3), else at the start of
+  its parent; a parent that is not in the document makes the difference one that cannot be
+  taken until its parent has been.
+- **DIFF-18** `[planned]` Each take is one undo step of the document, named by what it does
+  (*Take element <b> from <file>*). *Take all* applies every difference in one undo step.
+  Both are edits through the engine (rule 4): the same function for the window, the CLI and
+  later the MCP server.
+- **DIFF-19** `[planned]` After a take the view compares again, on a thread (as for DIFF-4),
+  with the document as it now is: the taken difference is gone, the selection goes to the
+  next one. The document side of the view follows the tab, also for other edits made in it;
+  the tab's own undo takes a merge back and the view follows that too.
+- **DIFF-20** `[planned]` A difference that no longer fits the document (it changed since the
+  comparison, or the part's place is gone) is refused with a reason and nothing is changed; so
+  is any take while the document or the source is not well-formed, as the other commands
+  refuse (EDIT-5). An element taken from the source that uses a namespace prefix the
+  document does not declare at that place is refused as well, with the prefix named.
+- **DIFF-21** `[planned]` The CLI: `xml-atlas-cli merge TARGET SOURCE` prints TARGET with
+  every difference from SOURCE taken; `--take N` (repeatable, numbered as `diff` lists them
+  from 1) takes only those; `-o FILE` writes the result atomically instead of printing it.
+  TARGET is never changed unless `-o` names it. Exit code 0 when it merged, 1 when it refused.
+
 ## Order of work
 
 1. These rules and D47. This step.
@@ -113,6 +166,12 @@ a document (AGENTS.md, rule 7). Rules not built yet are `[planned]`.
 4. Git revisions (DIFF-12, DIFF-13). Built: the engine's `git` module, `diff --rev` and the
    revision window. Tests run git in a repository of their own, and do nothing where git is
    not installed.
+5. Merging (DIFF-15 to DIFF-21), D48. The rules and the decision come first, with no code.
+   Then the engine's take of one difference and of all, with its tests and `xml-atlas-cli
+   merge`; then the compare view's buttons and keys, and the view following the tab.
+   Tests: each kind of difference in DIFF-16, and a document with a byte order mark, CRLF
+   and non-ASCII text keeps every other byte; undo takes it back; a stale difference is
+   refused; merging every difference makes the two compare equal.
 
 ## Acceptance tests
 
@@ -123,6 +182,10 @@ a document (AGENTS.md, rule 7). Rules not built yet are `[planned]`.
   UTF-16: no differences.
 - In a repository, compare the file with its previous commit: the differences are those of
   that commit, and `git status` afterwards shows nothing changed.
+- Compare a document with a file that differs in an attribute, an element and a text, take
+  each: the document now has them, every other byte as before, the list shrinks by one each
+  time, and Undo takes the last one back. Take all on a copy: the two compare equal, and the
+  other file is unchanged on disk.
 
 ## Seen in the reference programs
 
@@ -139,9 +202,22 @@ move detection (DIFF-1, DIFF-3); dropping only whitespace between elements (DIFF
 options (DIFF-4); the CLI's exit codes (DIFF-6); signs next to the colours (DIFF-10); a
 read-only compare view (DIFF-11).
 
+From D48 (owner, 2026-11-30): a merge changes the open document only, never the other
+file or revision (DIFF-15); the first step is the rules and the decision, with no code.
+
+Added in writing the merging rules, for the owner to object to: what each difference does
+(DIFF-16); the source's own bytes are inserted, with the neighbours' indentation (DIFF-17);
+one undo step per take and for take all (DIFF-18); the view follows the tab (DIFF-19); the
+refusals, among them for an undeclared namespace prefix (DIFF-20); the CLI's form (DIFF-21).
+
 ## Decisions needed
 
-None. DIFF-14 (owner, 2026-11-30): F8 and Shift+F8, as F7 is planned for *Reparse all*.
+- **DIFF-22** Keys and buttons for *Take from <source>* and *Take all*. Proposed: a button
+  for each beside the *Next* and *Previous* ones, and no key at first, as F8 is taken and a
+  key that changes the document should not be a single unmodified one.
+- **DIFF-23** Whether a take of an element that holds differences of its own (an element
+  only in the source holds all of its content) is one difference, as proposed, or can be
+  taken in parts.
 
 ## Questions
 
