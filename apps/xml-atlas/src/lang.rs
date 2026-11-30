@@ -289,4 +289,152 @@ mod tests {
             Lang::Ja.settings_updates_days(2).replace('2', "1")
         );
     }
+
+    /// The texts of a language's file, a plural's forms joined.
+    fn texts(source: &str) -> std::collections::BTreeMap<String, String> {
+        let table: toml::Table = source.parse().unwrap();
+        table
+            .into_iter()
+            .map(|(name, value)| {
+                let text = match value {
+                    toml::Value::String(s) => s,
+                    toml::Value::Table(forms) => forms
+                        .values()
+                        .filter_map(|v| v.as_str())
+                        .collect::<Vec<_>>()
+                        .join("\n"),
+                    other => panic!("{name}: {other}"),
+                };
+                (name, text)
+            })
+            .collect()
+    }
+
+    /// The words of a text in lower case. A hyphen and a key's underscore are part of one.
+    fn words(text: &str) -> Vec<String> {
+        text.split(|c: char| !c.is_alphanumeric() && c != '-' && c != '_')
+            .filter(|w| !w.is_empty())
+            .map(str::to_lowercase)
+            .collect()
+    }
+
+    /// LANG-3: a name, or an XPath function, that an English text has is in every
+    /// translation of it.
+    #[test]
+    fn names_are_not_translated() {
+        const NAMES: [&str; 12] = [
+            "XML Atlas",
+            "XML",
+            "XPath",
+            "UTF-8",
+            "UTF-16",
+            "Windows-1252",
+            "JSON",
+            "TOML",
+            "MCP",
+            "SVG",
+            "GitHub",
+            "Claude",
+        ];
+        let english = texts(include_str!("../lang/en.toml"));
+        for source in [
+            include_str!("../lang/de.toml"),
+            include_str!("../lang/ja.toml"),
+        ] {
+            let translated = texts(source);
+            for (name, text) in &english {
+                let Some(other) = translated.get(name) else {
+                    continue;
+                };
+                let functions = text
+                    .match_indices("()")
+                    .map(|(end, _)| {
+                        let start = text[..end]
+                            .rfind(|c: char| !c.is_ascii_lowercase() && c != '-')
+                            .map_or(0, |i| i + text[i..].chars().next().unwrap().len_utf8());
+                        &text[start..end + 2]
+                    })
+                    .filter(|f| f.len() > 2);
+                for kept in NAMES
+                    .into_iter()
+                    .filter(|n| text.contains(n))
+                    .chain(functions)
+                {
+                    assert!(other.contains(kept), "{name} lacks {kept:?}: {other}");
+                }
+            }
+        }
+    }
+
+    /// LANG-18: German never says *du*.
+    #[test]
+    fn german_never_says_du() {
+        const DU: [&str; 18] = [
+            "du", "dich", "dir", "dein", "deine", "deinen", "deinem", "deiner", "deines", "euch",
+            "euer", "eure", "wähle", "klicke", "drücke", "öffne", "gib", "tippe",
+        ];
+        for (file, source) in [
+            ("de.toml", include_str!("../lang/de.toml")),
+            ("help.de.md", include_str!("../assets/help.de.md")),
+        ] {
+            for (number, line) in source.lines().enumerate() {
+                let found = words(line).into_iter().find(|w| DU.contains(&w.as_str()));
+                assert_eq!(found, None, "{file}:{}: {line}", number + 1);
+            }
+        }
+    }
+
+    /// LANG-18: a German text uses the glossary's word where the English one has the term.
+    #[test]
+    fn german_uses_the_glossarys_words() {
+        // The English term as whole words, and the beginnings of German words, one of which
+        // the German text has to contain. "Format" is also the German noun.
+        const GLOSSARY: [(&[&str], &[&str]); 22] = [
+            (&["element", "elements"], &["element"]),
+            (&["attribute", "attributes"], &["attribut"]),
+            (&["tree", "trees"], &["baum", "bäum"]),
+            (&["grid"], &["tabelle"]),
+            (&["text view"], &["textansicht"]),
+            (&["diagram"], &["diagramm"]),
+            (&["toolbar"], &["symbolleiste"]),
+            (&["tab", "tabs"], &["tab"]),
+            (&["pane", "panes"], &["bereich"]),
+            (&["format", "formatted"], &["format"]),
+            (&["compact", "compacted"], &["kompakt"]),
+            (&["find"], &["such", "find", "fund"]),
+            (&["replace", "replaced"], &["ersetz", "ersatz"]),
+            (&["drill up"], &["ebene höher"]),
+            (&["drill down"], &["ebene tiefer"]),
+            (&["bookmark", "bookmarks"], &["lesezeichen"]),
+            (&["reference", "references"], &["verweis"]),
+            (&["rules file", "rules files"], &["regeldatei"]),
+            (&["well-formed"], &["wohlgeformt"]),
+            (&["undo"], &["rückgängig"]),
+            (&["undid"], &["rückgängig"]),
+            (&["redo", "redid"], &["wiederhol"]),
+        ];
+        // XML's character reference is a *Zeichenreferenz*, not a *Verweis*; references that
+        // "find nothing" are *ohne Ziel*, which is not the command Find.
+        const OTHER_SENSE: [&str; 2] = ["ill_unclosed_reference", "switch_references_hint"];
+        let german = texts(include_str!("../lang/de.toml"));
+        let mut wrong = Vec::new();
+        for (name, text) in texts(include_str!("../lang/en.toml")) {
+            if OTHER_SENSE.contains(&name.as_str()) {
+                continue;
+            }
+            let Some(other) = german.get(&name) else {
+                continue;
+            };
+            let english = format!(" {} ", words(&text).join(" "));
+            let lower = other.to_lowercase();
+            for (terms, wanted) in GLOSSARY {
+                if terms.iter().any(|t| english.contains(&format!(" {t} ")))
+                    && !wanted.iter().any(|w| lower.contains(w))
+                {
+                    wrong.push(format!("{name} lacks {wanted:?}: {text} => {other}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
 }
