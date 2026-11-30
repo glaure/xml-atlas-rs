@@ -263,7 +263,7 @@ DIFF-23, which change an open document.
   are conflicts; each is listed on stderr with its path, and **nothing is printed or
   written**. 2: refused (DIFF-32). No conflict markers are ever written: they would
   usually make the XML invalid.
-- **DIFF-34** `[planned]` Git uses it in two ways, which the guide describes. XML Atlas
+- **DIFF-34** `[done]` Git uses it in two ways, which the guide describes. XML Atlas
   changes no git configuration itself.
   - A **merge driver**, for merges without a conflict:
 
@@ -287,20 +287,23 @@ DIFF-23, which change an open document.
         trustExitCode = true
     ```
 
-  Without a common ancestor (both sides added the file) there is no base, and the merge is
-  refused. In a rebase, git's *mine* is the branch rebased onto; the window names the files
+  Without a common ancestor (both sides added the file) git gives the merge tool an empty
+  file for the base: `--merge` takes that as none and merges the two (DIFF-41). The merge
+  driver's `merge3` refuses it, and git reports the conflict. In a rebase, git's *mine* is the branch rebased onto; the window names the files
   as given.
 
 #### In the window
 
-- **DIFF-35** `[planned]` (built from the menu) *Tools > Merge files…* asks for mine,
+- **DIFF-35** `[done]` *Tools > Merge files…* asks for mine,
   theirs and, optionally, the base, with the active tab's file filled in as mine, and says
   that they are read as saved on disk. Without a base it is a merge of two files (DIFF-41);
   with the base's field empty it is that. Each file is chosen with a button or its path is
   typed or pasted into the field beside it, where it can be corrected; spaces around a path
   are not part of it, and Enter starts the merge. When the files cannot be merged, the
-  window comes back with the paths and says why. `xml-atlas --merge BASE MINE THEIRS -o OUT` (not built) opens the same
-  view with an output. Reading and merging run on a thread. Its system file dialogs are
+  window comes back with the paths and says why. `xml-atlas --merge BASE MINE THEIRS -o OUT` opens the same
+  view with an output: `--merge` is the first argument and all six are needed, the paths
+  are taken from where the program is started, and OUT may not be the base or theirs.
+  A wrong command line is refused, said on stderr. Reading and merging run on a thread. Its system file dialogs are
   waited for on a thread too, so that the window goes on answering and the system does not
   call it not responding. The result is a new tab,
   *Merge of <mine>*, and each merge has its own; the view stands in the place of the tab's
@@ -333,9 +336,15 @@ DIFF-23, which change an open document.
   The merge keeps what it read: a choice changed after saving over mine is made from mine
   as it was. A tab that has mine open is told that its file changed (OPEN-14), and unsaved
   edits in it are no part of the merge.
-- **DIFF-39** `[planned]` Started with `--merge`, the program exits with 0 only when the
-  result was saved, and else with 1, so that git knows whether the file is merged. It is a
-  window of its own, also when XML Atlas runs already.
+- **DIFF-39** `[done]` Started with `--merge`, the program exits with 0 only when the
+  merge's result was saved to OUT, and else with 1, so that git knows whether the file is
+  merged: not for a wrong command line, files that cannot be merged, a window closed
+  without saving, a result saved only elsewhere, or another document saved over OUT.
+  Having saved it there, later changes that are discarded leave it 0: OUT holds a saved
+  result. On macOS, quitting from the system's menu ends the process from inside the
+  window's loop, so the exit code is set there too. It is a window of its own, also when
+  XML Atlas runs already: it does not let agents in, whatever the setting says, which would
+  take them from the other window, and does not look for a newer version by itself.
 - **DIFF-40** `[done]` Speed: opening a file does not change (rules 1 and 2). The merge
   compares the base with each side, each on a thread, and its views draw only what is on
   screen. The engine's part, measured with `xml-atlas-cli merge3` on three files of about
@@ -407,7 +416,12 @@ DIFF-23, which change an open document.
       are checked by tests.
       The merge of two files (DIFF-41): built, in the engine and the window.
    4. `--merge`, the exit code and the guide's git settings (DIFF-34, DIFF-39), tried with
-      `git merge` and `git mergetool` in a repository of its own.
+      `git merge` and `git mergetool` in a repository of its own. Built, with tests of the
+      command line and of the merge tool's window drawn without a display. What `git
+      mergetool` passes and does with the exit code was tried with a script in the
+      program's place. With the program's own window a run on Linux, one conflict in a file
+      with spaces and an umlaut in its name, ended with the resolved result staged;
+      closing without saving is not tried with it, and nothing is on Windows or macOS.
 
 ## Acceptance tests
 
@@ -484,6 +498,11 @@ window (DIFF-39).
 Changed after the first look at the window (owner, 2026-11-30): the choices stand in the
 order of the panes (DIFF-36); and the base file is shown beside mine and theirs. As first agreed it was shown only as the base's part of the chosen
 conflict.
+
+Added in building `--merge`, for the owner to object to: an empty base is no base
+(DIFF-34), where the rules first refused a merge without one, as there was no merge of two
+files then; what counts as saved, and the window without agents or its own look for a
+newer version (DIFF-39).
 
 Changed (owner, 2026-11-30), as proposed: the result may be saved over mine, and the save
 dialog starts with mine's file (DIFF-24, DIFF-38). First no input could be saved over.

@@ -101,6 +101,8 @@ pub struct App {
     merge_picking: Option<(usize, Receiver<Option<PathBuf>>)>,
     /// A merge being read on a thread.
     merge_loading: Option<MergeLoading>,
+    /// Set while the program is another's merge tool, which waits for it to end (DIFF-39).
+    merge_tool: Option<MergeTool>,
     /// The window that lists the file's revisions (DIFF-12).
     revisions: Option<(crate::revision_picker::Picker, crate::compare_view::Target)>,
     /// File > Settings… (WIN-11).
@@ -150,6 +152,8 @@ struct MergeDialog {
     files: [PathField; 3],
     /// Why the files that are there could not be merged.
     error: Option<String>,
+    /// Where the result is to be saved, when that was said at the start.
+    output: Option<PathBuf>,
 }
 
 /// A path that can be typed, or chosen in the system's dialog.
@@ -191,9 +195,16 @@ impl MergeDialog {
     }
 }
 
+/// What a merge tool's window owes the program that waits for it.
+struct MergeTool {
+    output: PathBuf,
+    saved: crate::command_line::Saved,
+}
+
 type MergeLoading = (
     Receiver<Result<merge_view::Loaded, merge_view::LoadError>>,
     merge_view::Files,
+    Option<PathBuf>,
 );
 
 struct Loading {
@@ -487,6 +498,7 @@ impl App {
             merge_dialog: None,
             merge_picking: None,
             merge_loading: None,
+            merge_tool: None,
             revisions: None,
             settings_window: Default::default(),
             rules_files: crate::rules_files::RulesFiles::new(
@@ -515,6 +527,18 @@ impl App {
         crate::macos_open::wake(&cc.egui_ctx);
         app.open_requested(&cc.egui_ctx);
         app
+    }
+
+    /// Merges as another program's merge tool, `xml-atlas --merge` (DIFF-34, DIFF-39).
+    pub fn run_merge_tool(&mut self, ctx: &egui::Context, tool: crate::command_line::MergeTool) {
+        // What the system asks to open is not for this window: on macOS that can be the
+        // command line's own paths.
+        self.opened = None;
+        self.merge_tool = Some(MergeTool {
+            output: tool.output.clone(),
+            saved: tool.saved,
+        });
+        self.start_merge(ctx, tool.files, Some(tool.output));
     }
 
     /// Opens the files the system asked for since the last frame, each in its own tab.
@@ -694,9 +718,12 @@ impl App {
     /// tabs (D28).
     fn serve_agents(&mut self, ctx: &egui::Context) {
         let lang = self.lang();
-        if self.settings.agents != self.agent.is_some() {
+        // Not in a merge tool's window: it would take the agents from the window that is
+        // open already, and take its way in with it when it closes (DIFF-39).
+        let wanted = self.settings.agents && self.merge_tool.is_none();
+        if wanted != self.agent.is_some() {
             self.agent = None;
-            if self.settings.agents {
+            if wanted {
                 let started = xml_atlas_mcp::bridge::endpoint_file()
                     .ok_or_else(|| lang.status_no_settings_folder().to_string())
                     .and_then(|file| {
@@ -1273,8 +1300,9 @@ impl App {
         });
         if start {
             let files = dialog.files.each_ref().map(PathField::path);
+            let output = dialog.output.take();
             self.merge_dialog = None;
-            self.start_merge(ctx, files);
+            self.start_merge(ctx, files, output);
         } else if cancel || modal.should_close() {
             self.merge_dialog = None;
             // What a system dialog that is still open gives is not wanted any more.
@@ -1302,15 +1330,20 @@ impl App {
     }
 
     /// Reads and merges the files on a thread; [`App::poll_merge`] shows the result.
-    fn start_merge(&mut self, ctx: &egui::Context, files: merge_view::Files) {
+    fn start_merge(
+        &mut self,
+        ctx: &egui::Context,
+        files: merge_view::Files,
+        output: Option<PathBuf>,
+    ) {
         self.message = None;
-        self.merge_loading = Some((merge_view::load(ctx, files.clone()), files));
+        self.merge_loading = Some((merge_view::load(ctx, files.clone()), files, output));
     }
 
     /// A merge that has been read becomes a new tab, or the window that asked for the
     /// files and the status bar say why not.
     fn poll_merge(&mut self) {
-        let Some((rx, files)) = &self.merge_loading else {
+        let Some((rx, files, output)) = &self.merge_loading else {
             return;
         };
         let loaded = match rx.try_recv() {
@@ -1320,14 +1353,15 @@ impl App {
                 xml_atlas_engine::merge3::Merge3Error::BadResult,
             )),
         };
-        let files = files.clone();
+        let (files, output) = (files.clone(), output.clone());
         self.merge_loading = None;
         let lang = self.lang();
         let made = loaded.and_then(|l| {
             merge_view::MergeView::new(l, files.clone()).map_err(merge_view::LoadError::Merge)
         });
         match made {
-            Ok((view, result)) => {
+            Ok((mut view, result)) => {
+                view.output = output;
                 self.add_document(result);
                 if let Some(open) = self.docs.active_mut() {
                     open.merge = Some(Box::new(view));
@@ -1349,6 +1383,7 @@ impl App {
                 self.merge_dialog.get_or_insert_with(|| {
                     let mut dialog = MergeDialog::new(files);
                     dialog.error = Some(why);
+                    dialog.output = output;
                     dialog
                 });
             }
@@ -1754,6 +1789,12 @@ impl App {
         match open.doc.save(&path) {
             Ok(()) => {
                 open.disk = None;
+                if let Some(tool) = &self.merge_tool
+                    && open.merge.is_some()
+                    && same_file(&path, &tool.output)
+                {
+                    tool.saved.set();
+                }
                 self.settings.add_recent(&path);
                 self.message = None;
                 true
@@ -1957,7 +1998,10 @@ impl App {
             }
         }
         let now = update::now();
-        if !self.updates.running()
+        // A merge tool's window is soon closed, and another program waits for that: it
+        // does not look by itself (DIFF-39).
+        if self.merge_tool.is_none()
+            && !self.updates.running()
             && update::due(self.settings.update_check, self.settings.update_last, now)
         {
             // Noted when asking, so a check that fails waits a day too.
@@ -2272,6 +2316,11 @@ impl eframe::App for App {
         self.window
             .finish(&mut self.settings.window, std::time::Instant::now());
         self.save_settings();
+        // On macOS, quitting from the system's menu ends the process from inside the
+        // window's loop, with 0: `main` is not come back to (DIFF-39).
+        if cfg!(target_os = "macos") && self.merge_tool.as_ref().is_some_and(|t| !t.saved.get()) {
+            std::process::exit(1);
+        }
         // Last: it replaces this program (PKG-8).
         self.installer.on_exit(self.quitting);
     }
@@ -4667,7 +4716,7 @@ mod tests {
         let cc = eframe::CreationContext::_new_kittest(ctx.clone());
         let mut app = App::new(&cc, Vec::new(), None);
         app.settings = Settings::default();
-        app.start_merge(&ctx, files.map(Some));
+        app.start_merge(&ctx, files.map(Some), None);
         settle_merge(&ctx, &mut app);
         (ctx, app, dir)
     }
@@ -5115,6 +5164,128 @@ mod tests {
         assert_eq!(field.path(), None);
     }
 
+    /// A merge tool's window for files with these contents, as `xml-atlas --merge` starts
+    /// it, and the folder they are in. The output holds what git leaves there.
+    fn merge_tool_app(
+        name: &str,
+        contents: [&str; 3],
+    ) -> (egui::Context, App, PathBuf, crate::command_line::Saved) {
+        let dir =
+            std::env::temp_dir().join(format!("xml-atlas-tool-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let files = ["basis.xml", "meine.xml", "andere.xml"].map(|n| dir.join(n));
+        for (path, content) in files.iter().zip(contents) {
+            std::fs::write(path, content).unwrap();
+        }
+        std::fs::write(dir.join("Maße.xml"), "<<<<<<< HEAD\n<r/>\n>>>>>>> other\n").unwrap();
+        let mut args = vec![std::ffi::OsString::from("--merge")];
+        args.extend(files.map(Into::into));
+        args.extend(["-o".into(), dir.join("Maße.xml").into()]);
+        let Ok(crate::command_line::Start::Merge(tool)) = crate::command_line::parse(args) else {
+            panic!("no merge");
+        };
+        let saved = tool.saved.clone();
+        let ctx = egui::Context::default();
+        ctx.set_os(egui::os::OperatingSystem::Nix);
+        let cc = eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut app = App::new(&cc, Vec::new(), None);
+        app.settings = Settings::default();
+        app.run_merge_tool(&ctx, tool);
+        settle_merge(&ctx, &mut app);
+        (ctx, app, dir, saved)
+    }
+
+    /// DIFF-38, DIFF-39: Save result writes the output the command line named, with no
+    /// dialog, and only a result saved there counts as saved.
+    #[test]
+    fn a_merge_tool_counts_only_a_result_saved_to_its_output() {
+        let contents = [MERGE_BASE, MERGE_MINE, MERGE_THEIRS];
+        let (ctx, mut app, dir, saved) = merge_tool_app("save", contents);
+        let out = dir.join("Maße.xml");
+        let markers = std::fs::read_to_string(&out).unwrap();
+        assert_eq!(
+            suggested_save(app.docs.active().unwrap()),
+            Some(out.clone())
+        );
+        // With the conflict open nothing is written.
+        assert!(!app.save());
+        assert!(!saved.get());
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), markers);
+
+        click_in_merge(&ctx, &mut app, ">");
+        click_in_merge(&ctx, &mut app, "Theirs");
+        // Saved elsewhere: git's file is as it was, so the merge is not done.
+        let merge_tab = app.docs.active().unwrap().id;
+        let elsewhere = dir.join("woanders.xml");
+        app.new_document();
+        assert!(app.save_to(elsewhere.clone()));
+        // Another document written over the output is not the merge's result either.
+        assert!(app.save_to(out.clone()));
+        assert!(!saved.get());
+        let i = app.docs.position(|o| o.id == merge_tab).unwrap();
+        app.docs.select(i);
+
+        click_in_merge(&ctx, &mut app, "Save result");
+        assert!(saved.get(), "{:?}", app.message);
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), merged_with("Weite"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// DIFF-34: where git has no base it gives an empty file, and the two others are
+    /// merged without one.
+    #[test]
+    fn a_merge_tool_without_a_base_merges_two_files() {
+        let (ctx, mut app, dir, saved) = merge_tool_app("added", ["", MERGE_MINE, MERGE_THEIRS]);
+        assert!(view(&app).two_way(), "{:?}", app.message);
+        click_in_merge(&ctx, &mut app, "All mine");
+        click_in_merge(&ctx, &mut app, "Save result");
+        assert!(saved.get());
+        assert_eq!(
+            std::fs::read_to_string(dir.join("Maße.xml")).unwrap(),
+            MERGE_MINE
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// DIFF-35, DIFF-39: files that cannot be merged bring up the window with their paths,
+    /// and a merge started from there still has the output. Cancelled, it is gone: a
+    /// merge asked for later writes nowhere unasked.
+    #[test]
+    fn a_merge_tool_keeps_its_output_over_a_refusal() {
+        let contents = [MERGE_BASE, "<r>", MERGE_THEIRS];
+        let (ctx, mut app, dir, saved) = merge_tool_app("refused", contents);
+        assert!(app.docs.is_empty() && !saved.get());
+        std::fs::write(dir.join("meine.xml"), MERGE_MINE).unwrap();
+        click_in_merge(&ctx, &mut app, "Merge");
+        assert_eq!(view(&app).output, Some(dir.join("Maße.xml")));
+
+        let (ctx, mut app, other, _) = merge_tool_app("cancelled", contents);
+        click_in_merge(&ctx, &mut app, "Cancel");
+        app.ask_for_merge();
+        assert_eq!(app.merge_dialog.as_ref().unwrap().output, None);
+        std::fs::remove_dir_all(dir).unwrap();
+        std::fs::remove_dir_all(other).unwrap();
+    }
+
+    /// DIFF-39: a merge tool's window leaves the agents to the window that is open
+    /// already, and does not look for a newer version by itself.
+    #[test]
+    fn a_merge_tool_window_stays_out_of_the_way() {
+        let contents = [MERGE_BASE, MERGE_MINE, MERGE_THEIRS];
+        let (ctx, mut app, dir, _) = merge_tool_app("quiet", contents);
+        app.settings.agents = true;
+        app.settings.update_check = true;
+        app.settings.update_last = None;
+        app.serve_agents(&ctx);
+        app.check_for_updates(&ctx);
+        assert!(app.agent.is_none());
+        // The setting is the user's and stays.
+        assert!(app.settings.agents);
+        assert!(!app.updates.running() && app.settings.update_last.is_none());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     /// DIFF-32, DIFF-35: files that cannot be merged open no tab and say why; the window
     /// that asks for them waits for mine and theirs.
     #[test]
@@ -5128,7 +5299,7 @@ mod tests {
         );
         let missing = dir.join("fehlt.xml");
         let files = [missing, dir.join("meine.xml"), dir.join("andere.xml")];
-        app.start_merge(&ctx, files.map(Some));
+        app.start_merge(&ctx, files.map(Some), None);
         settle_merge(&ctx, &mut app);
         let said = app.message.clone().unwrap();
         assert!(said.starts_with("Cannot merge: ") && said.contains("fehlt.xml"));
@@ -5157,7 +5328,7 @@ mod tests {
         let (ctx, mut app, dir) = merging_app("german-two", contents);
         app.settings.language = crate::lang::LanguageChoice::German;
         let [_, mine, theirs] = ["basis.xml", "meine.xml", "andere.xml"].map(|n| dir.join(n));
-        app.start_merge(&ctx, [None, Some(mine), Some(theirs)]);
+        app.start_merge(&ctx, [None, Some(mine), Some(theirs)], None);
         settle_merge(&ctx, &mut app);
         let mut texts = Vec::new();
         for _ in 0..5 {

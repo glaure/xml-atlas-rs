@@ -2244,6 +2244,14 @@ reference preview's comments in English; the German words for the main terms
   was merged in. Base and theirs stay protected. Not chosen: suggesting a new name and
   refusing mine, which leaves renaming to do. The system's dialog asks before replacing; no
   question of our own.
+- **Git's merge tool (built 2026-11-30):** `xml-atlas --merge` and the exit code. Tried
+  with git 2.53 and a script in the program's place: `git mergetool` passes paths relative
+  to the repository, also with spaces and umlauts, and an empty base where both added the
+  file, which is therefore a merge of two. Read in winit and eframe: quitting from the
+  macOS menu runs the app's exit handler and then ends the process with 0, which would
+  tell git that a file still full of conflict markers is resolved; the handler ends it
+  with 1 first. A second window would have taken the agents' connection file, so the merge
+  tool's window starts none.
 - **Cost:** none for opening. A merge of three 100 MiB files takes 0.9 to 3.4 s and up to
   1.04 GB with the command line (DIFF-40 has the cases). To keep it linear, finding whether
   a part stands on lines of its own now looks only at the whitespace around it; it looked

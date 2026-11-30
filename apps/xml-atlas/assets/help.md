@@ -161,6 +161,27 @@ Format and Diagram. Resting the pointer on a button names it. View > Toolbar hid
   mine's. The result may replace mine, after the system asks; it is never saved over the
   base or theirs.
 
+## Merging with git
+
+XML Atlas can be the program git runs to resolve a conflict in an XML file. It changes no git settings itself. In a repository, run these once (with `--global` for all your repositories):
+
+- `git config merge.tool xml-atlas`
+- `git config mergetool.xml-atlas.cmd 'xml-atlas --merge "$BASE" "$LOCAL" "$REMOTE" -o "$MERGED"'`
+- `git config mergetool.xml-atlas.trustExitCode true`
+
+After a merge has stopped with a conflict, run `git mergetool` with the XML files, for example `git mergetool -- orders.xml`. Without a file name, git offers every conflicted file, also those that are not XML.
+
+- A window of its own opens with the merge, also when XML Atlas runs already. Resolve the conflicts, press Save result, which writes the file git expects without asking, and close the window.
+- Git takes the file as resolved only if the result was saved there. Close the window without saving, and the file stays in conflict.
+- Where both branches added the file there is no base, and the two are merged without one. In a rebase, mine is the branch you rebase onto.
+- `xml-atlas` has to be found on the PATH. On macOS give its whole path in the command, for example `/Applications/XML Atlas.app/Contents/MacOS/xml-atlas` in quotes. Git keeps a copy of the file with `.orig` after its name unless `mergetool.keepBackup` is `false`.
+
+Git can also merge XML files by itself as it merges branches, where there is no conflict:
+
+- `git config merge.xml-atlas.driver 'xml-atlas-cli merge3 %O %A %B -o %A'`
+- In the file `.gitattributes` of the repository, add the line `*.xml merge=xml-atlas`.
+- With a conflict the file is left as your branch has it, with nothing of the other branch in it, also none of the changes that had no conflict. Do not add it as it is: run `git mergetool`.
+
 ## Formatting
 
 - Tools > Format (Ctrl+I) indents the document; it changes only whitespace between tags.
