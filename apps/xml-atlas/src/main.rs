@@ -11,6 +11,7 @@ mod app;
 mod attribute_table;
 mod bookmarks;
 mod cell_pane;
+mod compare_view;
 mod diagram;
 mod diagram_svg;
 mod disk_watch;

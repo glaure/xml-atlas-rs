@@ -76,6 +76,8 @@ menu_tools_xpath_hint = "Select nodes with an XPath 1.0 expression"
 menu_tools_format = "Format"
 menu_tools_compact = "Compact"
 menu_tools_format_options = "Format options…"
+menu_tools_compare = "Compare with…"
+menu_tools_compare_hint = "Compare this document with another file by structure: layout is not a difference"
 menu_tools_references = "References"
 menu_tools_rules_files = "Rules files…"
 menu_tools_rules_files_hint = "The rules files in Settings > References"
@@ -598,6 +600,18 @@ update_why_stopped = "the check stopped"
 update_why_unreadable = "cannot read the answer: {error}"
 update_why_no_version = "the answer names no version"
 update_why_bad_version = "{tag} is not a version"
+
+# Tools > Compare with…, the compare view (DIFF-8 to DIFF-11).
+compare_close = "Close comparison"
+compare_previous = "Previous difference"
+compare_next = "Next difference"
+compare_running = "Comparing {left} with {right}…"
+compare_failed = "Cannot compare: {why}"
+compare_none = "No differences"
+compare_count = { one = "1 difference", other = "{count} differences" }
+compare_truncated = "Only the first {count} differences are listed"
+compare_not_well_formed = "{name} is not well-formed, so it is compared as far as it goes"
+compare_only_other_side = "This is not in this document"
 
 # The names of undo steps and the settings Format names (LANG-2).
 step_typing = "Typing"

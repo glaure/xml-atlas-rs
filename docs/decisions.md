@@ -2144,8 +2144,8 @@ reference preview's comments in English; the German words for the main terms
   - Git revisions through the `git` program, read-only.
 - **Not chosen:** a diff by line (every Format breaks it); a tree edit distance with move
   detection (its cost grows faster than the file, and a clear result is not promised).
-- **Open:** the keys for next and previous difference (DIFF-14); a later switch for a text
-  diff.
+- **Keys (owner, 2026-11-30):** F8 and Shift+F8 for the next and previous difference (DIFF-14).
+- **Open:** a later switch for a text diff.
 - **Cost:** none for opening. The engine's comparison (step 2, built) adds 8 bytes per element
   on each side while comparing; 240 ms for two 100 MiB files (DIFF-7).
 
