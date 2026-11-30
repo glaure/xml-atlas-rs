@@ -2183,6 +2183,37 @@ reference preview's comments in English; the German words for the main terms
   one against a 110 MiB copy of it with other layout, 371 ms against 363 ms. A take costs a
   pass over the bytes to check them, then the edit of the parts.
 
+## D49: Three-way merge into a new file (DIFF-24 to DIFF-40)
+
+- **Problem:** two inputs changed from one earlier version are to be merged into a new
+  output file. D48 merges into the open document only, and left both a third document and a
+  common ancestor out.
+- **Decided (owner, 2026-11-30):** add it, beside D48, which stays. A base, mine and
+  theirs; none of them changed; one side's changes taken without asking, equal changes once,
+  different ones a conflict that is resolved with mine, theirs, base or by hand; the result
+  an exact copy of mine except for what is taken in. The engine and a CLI command first,
+  then the window; for git as merge driver and merge tool. In the window mine and theirs
+  side by side, the result below, base values at the chosen conflict. No saving while a
+  conflict is open, and no conflict markers. The spec comes first, with no code.
+- **Found while writing the rules (2026-11-30):** DIFF-3's pairing is not safe for a merge.
+  Tried with `xml-atlas-cli diff` on a base with orders 1 and 2 and a copy without order 1
+  and with another total in order 2: it lists order 1's `id`, customer and total as changed
+  to order 2's, and order 2 as removed. Merged change by change with a file that only added
+  an attribute to order 1, that attribute would end on order 2 with no conflict. DIFF-28
+  is the safeguard.
+- **Decided on reading the rules (owner, 2026-11-30), all as proposed:** the safeguard of
+  DIFF-28, at the price of more conflicts in files whose records have no `id`; different
+  additions at one place are a conflict that can keep both (DIFF-30); a changed declaration
+  or DOCTYPE in theirs is a conflict that can only keep mine (DIFF-31); the result is edited
+  by hand only when no conflict is open (DIFF-37).
+- **Chosen:** as DIFF-24 to DIFF-40. The result is made by the engine from mine and the
+  choices, as edits of the kind a take makes (D48), so the byte rules are the same ones and
+  there is one implementation for the window and the CLI (rule 4).
+- **Not chosen:** a merge with no base (nothing tells who changed what, so every difference
+  is a question; comparing, taking and *Save As* does that today); conflict markers in the
+  output (it would usually not be XML); a text merge by line (D47).
+- **Cost:** none for opening. The merge's time and memory are not known (DIFF-40).
+
 About D44 and D45, split view and localization (owner, 2026-11-26), asked one by one, all
 as proposed: one document in at most 4 views, menus and close buttons without keys, the last
 used view, no memory of the split; a language setting with English as the default, the guide
