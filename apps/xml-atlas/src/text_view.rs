@@ -1133,7 +1133,7 @@ fn diff_at(marks: &[Mark], line: &Range<u64>) -> Option<(Change, bool)> {
 
 /// Green for what only the right document has, red for what only the left has, amber for
 /// what changed; the sign says the same without the colour (DIFF-10).
-fn diff_color(change: Change, dark: bool) -> Color32 {
+pub(crate) fn diff_color(change: Change, dark: bool) -> Color32 {
     match (change, dark) {
         (Change::Added, false) => Color32::from_rgb(30, 140, 60),
         (Change::Added, true) => Color32::from_rgb(90, 200, 120),
@@ -1144,7 +1144,7 @@ fn diff_color(change: Change, dark: bool) -> Color32 {
     }
 }
 
-fn diff_sign(change: Change) -> &'static str {
+pub(crate) fn diff_sign(change: Change) -> &'static str {
     match change {
         Change::Added => "+",
         Change::Removed => "-",

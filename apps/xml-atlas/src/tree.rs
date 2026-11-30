@@ -7,12 +7,14 @@ use egui::KeyboardShortcut;
 use egui::{Align2, Color32, FontId, Key, Rect, Sense, Shape, Ui, pos2, vec2};
 use xml_atlas_engine::Document;
 use xml_atlas_engine::command::{self, Direction};
+use xml_atlas_engine::diff::Change;
 use xml_atlas_engine::references::{self, RefKind, Rules};
 use xml_atlas_engine::tree::{self, Label, Row, TreeOptions};
 use xml_atlas_engine::tree_rows::Rows;
 use xml_atlas_engine::xml::{NONE, NodeId, NodeKind, NodeSplice, ROOT};
 
 use crate::app::{Note, Open, Shift, What};
+use crate::compare_view::Mark;
 use crate::icons;
 use crate::keys;
 use crate::theme;
@@ -322,6 +324,16 @@ impl TreeState {
 pub type Menu<'a, C> = &'a dyn Fn(&mut Ui, &Document, Row) -> Option<C>;
 
 /// What a click did in a tree's rows this frame; `C` is what its context menu offers.
+/// What a tree is drawn with besides its rows.
+#[derive(Clone, Copy)]
+pub struct Overlay<'a> {
+    /// An element shown as broken (TEXT-10); `NONE` for no one.
+    pub stale: NodeId,
+    /// The parts that differ from the other document, in document order, for the compare
+    /// view (DIFF-10): their rows are tinted and signed.
+    pub marks: &'a [Mark],
+}
+
 pub struct Clicks<C> {
     /// An element's arrow was clicked, or its row double-clicked.
     pub toggle: Option<NodeId>,
@@ -345,7 +357,7 @@ pub fn show(ui: &mut Ui, open: &mut Open, font: Option<&FontId>, lang: Lang) {
         &mut open.tree,
         font,
         "tree",
-        stale,
+        Overlay { stale, marks: &[] },
         Some(&menu),
     );
     if clicks.toggle.is_some() || clicks.clicked.is_some() {
@@ -367,17 +379,17 @@ pub fn show(ui: &mut Ui, open: &mut Open, font: Option<&FontId>, lang: Lang) {
 }
 
 /// Draws the rows of `doc`'s tree in `state`, only those on screen, and returns what was
-/// clicked. `stale` is an element shown as broken (TEXT-10). With `menu`, a right-click marks
-/// the row and opens that menu on it.
+/// clicked. With `menu`, a right-click marks the row and opens that menu on it.
 pub fn draw<C>(
     ui: &mut Ui,
     doc: &Document,
     state: &mut TreeState,
     font: Option<&FontId>,
     id_salt: &str,
-    stale: NodeId,
+    overlay: Overlay<'_>,
     menu: Option<Menu<'_, C>>,
 ) -> Clicks<C> {
+    let Overlay { stale, marks } = overlay;
     state.rebuild(doc);
     ui.spacing_mut().item_spacing.y = 0.0;
     let font = font.cloned().unwrap_or_else(|| FontId::proportional(13.0));
@@ -408,6 +420,21 @@ pub fn draw<C>(
                 painter.rect_filled(rect, 2.0, visuals.selection.bg_fill);
             } else if resp.hovered() {
                 painter.rect_filled(rect, 2.0, visuals.widgets.hovered.weak_bg_fill);
+            }
+            // What differs from the other document (DIFF-10): the row tinted.
+            let differs = if marks.is_empty() {
+                None
+            } else {
+                let attribute = match &shown.label {
+                    Label::Attribute { name, .. } => Some(name.as_str()),
+                    _ => None,
+                };
+                diff_of(marks, doc, row, attribute)
+            };
+            let diff_color =
+                differs.map(|change| crate::text_view::diff_color(change, visuals.dark_mode));
+            if let Some(color) = diff_color {
+                painter.rect_filled(rect, 2.0, color.gamma_multiply(0.22));
             }
             // A bookmark (TREE-15): a bar at the row's left edge.
             if let Row::Node(id) = row
@@ -457,11 +484,12 @@ pub fn draw<C>(
                 }
                 continue;
             }
-            match &shown.label {
+            let end = match &shown.label {
                 Label::Element { name, hint } => {
                     let r = text(left, name, strong);
-                    if let Some(hint) = hint {
-                        text(pos2(r.right() + 8.0, left.y), hint, weak);
+                    match hint {
+                        Some(hint) => text(pos2(r.right() + 8.0, left.y), hint, weak).right(),
+                        None => r.right(),
                     }
                 }
                 Label::Attribute { name, value } => {
@@ -470,11 +498,18 @@ pub fn draw<C>(
                         pos2(r.right() + 4.0, left.y),
                         &format!("= \"{value}\""),
                         weak,
-                    );
+                    )
+                    .right()
                 }
-                Label::Text(s) => {
-                    text(left, s, weak);
-                }
+                Label::Text(s) => text(left, s, weak).right(),
+            };
+            // The sign says it without the colour.
+            if let (Some(change), Some(color)) = (differs, diff_color) {
+                text(
+                    pos2(end + 10.0, left.y),
+                    crate::text_view::diff_sign(change),
+                    color,
+                );
             }
             if let Some(menu) = menu {
                 // A right-click marks the row, then offers what can be done to it.
@@ -773,6 +808,49 @@ pub fn select_row(open: &mut Open, row: Row) {
     open.tree.scroll_to = None;
 }
 
+/// How a row differs from the other document, if it does (DIFF-10). An element is marked
+/// when it lies inside a part that is only on one side; a text, when it overlaps a part; an
+/// attribute, when a difference names it on this element. `marks` are in document order.
+fn diff_of(marks: &[Mark], doc: &Document, row: Row, attribute: Option<&str>) -> Option<Change> {
+    let overlapping = |a: u64, b: u64| {
+        let first = marks.partition_point(|m| m.range.end <= a);
+        marks[first..]
+            .iter()
+            .take_while(|m| m.range.start < b)
+            .find(|m| m.attribute.is_none())
+            .map(|m| m.change)
+    };
+    match row {
+        Row::Node(id) => {
+            let n = doc.index.node(id);
+            if n.kind == NodeKind::Element {
+                let first = marks.partition_point(|m| m.range.end <= n.start);
+                marks[first..]
+                    .iter()
+                    .take_while(|m| m.range.start <= n.start)
+                    .find(|m| m.attribute.is_none() && n.end <= m.range.end)
+                    .map(|m| m.change)
+            } else {
+                overlapping(n.start, n.end)
+            }
+        }
+        Row::FoldedText(element) => {
+            let span = doc.index.folded_span(&doc.src, element)?;
+            overlapping(span.start as u64, span.end as u64)
+        }
+        Row::Attribute { element, .. } => {
+            let (name, n) = (attribute?, doc.index.node(element));
+            let head = n.start..n.start + u64::from(n.head_len);
+            let first = marks.partition_point(|m| m.range.end <= head.start);
+            marks[first..]
+                .iter()
+                .take_while(|m| m.range.start < head.end)
+                .find(|m| m.attribute.as_deref() == Some(name) && m.range == head)
+                .map(|m| m.change)
+        }
+    }
+}
+
 fn arrow(painter: &egui::Painter, c: egui::Pos2, expanded: bool, color: Color32) {
     let s = 3.5;
     let pts = if expanded {
@@ -851,7 +929,18 @@ mod tests {
         let ctx = egui::Context::default();
         let frame = |doc: &Document, state: &mut TreeState| {
             let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
-                draw::<()>(ui, doc, state, None, "test", NONE, None);
+                draw::<()>(
+                    ui,
+                    doc,
+                    state,
+                    None,
+                    "test",
+                    Overlay {
+                        stale: NONE,
+                        marks: &[],
+                    },
+                    None,
+                );
             });
             out.textures_delta.clear();
             state.kept.worked_out()
@@ -965,6 +1054,73 @@ mod tests {
             4,
             "{:?}",
             rows.iter().map(|&r| name(&doc, r)).collect::<Vec<_>>()
+        );
+    }
+
+    /// DIFF-10: the rows that differ are told from the rest: an element inside an added part,
+    /// the attribute that changed and not its neighbour, and a text that changed.
+    #[test]
+    fn rows_that_differ_are_found() {
+        use xml_atlas_engine::diff::{DiffOptions, compare};
+        let left = Document::from_bytes(
+            b"<r a=\"1\" b=\"2\"><t>old</t><gone><in/></gone><same>s</same></r>".to_vec(),
+        );
+        let right = Document::from_bytes(
+            b"<r a=\"9\" b=\"2\"><t>new</t><same>s</same><added><in/></added></r>".to_vec(),
+        );
+        let result = compare(&left, &right, &DiffOptions::default());
+        let (lm, rm) = (
+            crate::compare_view::marks(&result, true),
+            crate::compare_view::marks(&result, false),
+        );
+        let element = |doc: &Document, name: &str| {
+            doc.index
+                .children(doc.index.root_element().unwrap())
+                .find(|&c| doc.index.name(&doc.src, c) == name.as_bytes())
+                .unwrap()
+        };
+        let r = |doc: &Document| doc.index.root_element().unwrap();
+        // Left: attribute `a` changed, `b` did not; `t`'s text changed; `gone` and what is in
+        // it are only here; `same` is not marked.
+        let attr = |element, index| Row::Attribute { element, index };
+        assert_eq!(
+            diff_of(&lm, &left, attr(r(&left), 0), Some("a")),
+            Some(Change::Changed)
+        );
+        assert_eq!(diff_of(&lm, &left, attr(r(&left), 1), Some("b")), None);
+        assert_eq!(
+            diff_of(&lm, &left, Row::FoldedText(element(&left, "t")), None),
+            Some(Change::Changed)
+        );
+        let gone = element(&left, "gone");
+        assert_eq!(
+            diff_of(&lm, &left, Row::Node(gone), None),
+            Some(Change::Removed)
+        );
+        let inside = left.index.children(gone).next().unwrap();
+        assert_eq!(
+            diff_of(&lm, &left, Row::Node(inside), None),
+            Some(Change::Removed)
+        );
+        assert_eq!(
+            diff_of(&lm, &left, Row::Node(element(&left, "same")), None),
+            None
+        );
+        assert_eq!(diff_of(&lm, &left, Row::Node(r(&left)), None), None);
+        // Right: `added` and what is in it.
+        let added = element(&right, "added");
+        assert_eq!(
+            diff_of(&rm, &right, Row::Node(added), None),
+            Some(Change::Added)
+        );
+        let inside = right.index.children(added).next().unwrap();
+        assert_eq!(
+            diff_of(&rm, &right, Row::Node(inside), None),
+            Some(Change::Added)
+        );
+        assert_eq!(
+            diff_of(&rm, &right, Row::Node(element(&right, "same")), None),
+            None
         );
     }
 }

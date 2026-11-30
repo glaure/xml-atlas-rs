@@ -133,9 +133,12 @@ Format and Diagram. Resting the pointer on a button names it. View > Toolbar hid
 - Tools > Compare with revision… compares the document with an earlier version of its file in
   git: pick the index, the file on disk or a commit from the list, newest first. Git is only
   read; nothing in the repository changes.
-- The differences are listed on the left and marked in both texts: a green plus for what only
-  the right file has, a red minus for what only the left one has, an amber tilde for what
-  changed. Click one, or press F8 and Shift+F8 for the next and the previous.
+- The differences are listed on the left and marked in both trees and texts: a green plus for
+  what only the right file has, a red minus for what only the left one has, an amber tilde for
+  what changed. Click one, or press F8 and Shift+F8 for the next and the previous; the trees
+  open up to it.
+- Ignore comments and Ignore processing instructions, above the texts, leave those out and
+  compare again.
 - Both texts are read only and nothing is changed. Close comparison goes back to the document.
 
 ## Formatting

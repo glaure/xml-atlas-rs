@@ -32,7 +32,9 @@ a document (AGENTS.md, rule 7). Rules not built yet are `[planned]`.
   then show more differences than a smallest edit script would. Two different contents are
   taken to differ by a 64-bit hash, so one in 2^64 is missed.
 - **DIFF-4** `[built]` Two options, off by default: *Ignore comments* and *Ignore
-  processing instructions*, for files that carry a tool's stamp.
+  processing instructions*, for files that carry a tool's stamp. The compare view has them
+  as two check boxes above the texts; a change compares again on a thread, keeps the old
+  list until the new one is there, and clears the selection.
 - **DIFF-5** `[built]` A document with a parse error is compared as far as its index
   goes (OPEN-10), with the error shown; nothing is hidden because of it.
 
@@ -61,14 +63,15 @@ a document (AGENTS.md, rule 7). Rules not built yet are `[planned]`.
   opened as a tab, and is not changed. The view takes the place of the tab's own views until
   *Close comparison*. Reading and comparing run on a thread; the view says so meanwhile, and
   says why when the file cannot be read.
-- **DIFF-9** `[built]` for the texts and the list, `[planned]` for the trees. Side by side:
-  the left document and the right one as text, with a list of the differences between them
-  (a row each: sign, path, and the values of a change). Choosing a difference, or the next
-  and previous one with **F8** and **Shift+F8** (going round at the ends), marks it in both
-  texts and brings each to it; a part that is only on one side has nothing to show on the
-  other, which says so. Scrolling is linked at the chosen difference only, not line by line,
-  as the sides differ in length. The tree of each side is not shown yet.
-- **DIFF-10** `[built]` in the texts, `[planned]` on the trees' rows. Marks: green for a part only on the right, red for a part only on
+- **DIFF-9** `[built]` Side by side: the left document and the right one, each as a tree
+  above its text, with a list of the differences between them (a row each: sign, path, and
+  the values of a change). Choosing a difference, or the next and previous one with **F8**
+  and **Shift+F8** (going round at the ends), marks it in both texts, brings each to it and
+  opens each tree up to it; a part that is only on one side has nothing to show on the other,
+  which says so. Scrolling is linked at the chosen difference only, not line by line, as the
+  sides differ in length. A click in a tree selects there, as in the document's own tree, and
+  takes the difference's mark off the text.
+- **DIFF-10** `[built]` Marks: green for a part only on the right, red for a part only on
   the left, yellow for a part that differs, in the text's gutter and on the tree's rows,
   each also with a sign (`+`, `-`, `~`), so that colour alone says nothing (as the themes do,
   WIN-12).
@@ -101,10 +104,12 @@ a document (AGENTS.md, rule 7). Rules not built yet are `[planned]`.
 2. The engine's comparison and its tests (DIFF-1 to DIFF-7), with `xml-atlas-cli diff` for
    two files (DIFF-6). Built. Tests: a file and its Format are equal; non-ASCII text, a byte order
    mark and CRLF; each kind of difference; swapping the sides.
-3. The compare view for two files (DIFF-8 to DIFF-11). Built for the texts and the list:
-   a window-wide view in place of the tab's views, with both texts read only, tinted and
-   signed. Left for later: the trees on both sides, and the options of DIFF-4 in the view
-   (the engine and the CLI have them).
+3. The compare view for two files (DIFF-8 to DIFF-11). Built: a window-wide view in
+   place of the tab's views, with a tree above each text, both read only, their differences
+   tinted and signed, and the options of DIFF-4. In a tree an element is marked when it lies
+   inside a part that is only on its side, an attribute when a difference names it, a text
+   when a difference overlaps it. With attribute rows turned off in the tree settings, an
+   attribute's difference shows only in the text and the list.
 4. Git revisions (DIFF-12, DIFF-13). Built: the engine's `git` module, `diff --rev` and the
    revision window. Tests run git in a repository of their own, and do nothing where git is
    not installed.

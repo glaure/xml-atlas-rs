@@ -611,6 +611,9 @@ compare_count = { one = "違い 1 件", other = "違い {count} 件" }
 compare_truncated = "最初の {count} 件の違いだけを表示しています"
 compare_not_well_formed = "{name} は整形式ではないため、読み取れる範囲まで比較します"
 compare_only_other_side = "このドキュメントにはありません"
+compare_ignore_comments = "コメントを無視"
+compare_ignore_instructions = "処理命令を無視"
+compare_again = "再比較しています…"
 
 # ツール > リビジョンと比較… (DIFF-12)。
 menu_tools_compare_revision = "リビジョンと比較…"
