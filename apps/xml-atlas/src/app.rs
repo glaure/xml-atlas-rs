@@ -5059,15 +5059,25 @@ mod tests {
 
         // The name is corrected where it stands, and Enter starts.
         let shown = settle_merge(&ctx, &mut app);
-        let found = shown.iter().find(|(t, _)| *t == wrong).expect("the path");
-        let end = egui::pos2(found.1.right() - 1.0, found.1.center().y);
+        // A long path runs out of its field, so the click is just right of the button, in
+        // the field however long the temporary folder's name is.
+        let found = shown
+            .iter()
+            .find(|(t, _)| t == "Mine…")
+            .expect("the button");
+        let inside = egui::pos2(found.1.right() + 80.0, found.1.center().y);
         let button = |pressed| egui::Event::PointerButton {
-            pos: end,
+            pos: inside,
             button: egui::PointerButton::Primary,
             pressed,
             modifiers: egui::Modifiers::NONE,
         };
-        merge_frame(&ctx, &mut app, 1280.0, vec![egui::Event::PointerMoved(end)]);
+        merge_frame(
+            &ctx,
+            &mut app,
+            1280.0,
+            vec![egui::Event::PointerMoved(inside)],
+        );
         merge_frame(&ctx, &mut app, 1280.0, vec![button(true)]);
         merge_frame(&ctx, &mut app, 1280.0, vec![button(false)]);
         let key = |key| egui::Event::Key {
