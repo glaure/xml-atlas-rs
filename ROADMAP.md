@@ -93,7 +93,7 @@ marked *after 1.0* (D20): all of 0.4 and the macOS package.
       tree. Structure, not lines (D47, DIFF-1 to DIFF-11). Built: the engine's comparison and
       `xml-atlas-cli diff` (DIFF-1 to DIFF-7), and the compare view with the texts and the list
       (DIFF-8 to DIFF-11); the trees' marks and the options in the view are not
-- [ ] Diff between git revisions of one file: the same view, with the revisions picked from
+- [x] Diff between git revisions of one file: the same view, with the revisions picked from
       the file's history; the engine calls `git`, the GUI and CLI use the engine (rule 4;
       DIFF-12, DIFF-13)
 - [ ] Memory-mapped open for files larger than RAM (D11)

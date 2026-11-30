@@ -88,6 +88,8 @@ pub struct App {
     font_dialog: Option<crate::fonts::FontDialog>,
     /// The compare view, in the place of the tab's own views while it is there (DIFF-8).
     compare: Option<crate::compare_view::State>,
+    /// The window that lists the file's revisions (DIFF-12).
+    revisions: Option<crate::revision_picker::Picker>,
     /// File > Settings… (WIN-11).
     settings_window: crate::settings_window::SettingsWindow,
     /// The rules files in the configuration folder (REF-13).
@@ -412,6 +414,7 @@ impl App {
             help: Default::default(),
             font_dialog: None,
             compare: None,
+            revisions: None,
             settings_window: Default::default(),
             rules_files: crate::rules_files::RulesFiles::new(
                 crate::settings::path().as_deref().and_then(Path::parent),
@@ -1066,12 +1069,47 @@ impl App {
             return;
         };
         let name = open.doc.path.as_deref().map(file_name).unwrap_or_default();
-        self.compare = Some(crate::compare_view::start(
+        use crate::compare_view::{Input, start};
+        let right = (file_name(&path), Input::File(path));
+        self.compare = Some(start(
             ctx,
-            Arc::clone(&open.doc.src),
-            name,
-            path,
+            (name, Input::Bytes(Arc::clone(&open.doc.src))),
+            right,
         ));
+    }
+
+    /// Tools > Compare with revision…: lists the file's commits to choose from (DIFF-12).
+    fn compare_with_revision(&mut self, ctx: &egui::Context) {
+        let Some(open) = self.docs.active() else {
+            return;
+        };
+        let Some(path) = open.doc.path.as_deref() else {
+            return;
+        };
+        self.revisions = Some(crate::revision_picker::Picker::open(
+            ctx,
+            path,
+            file_name(path),
+            Arc::clone(&open.doc.src),
+        ));
+    }
+
+    /// The revision window, and the compare view it starts.
+    fn revision_window(&mut self, ctx: &egui::Context) {
+        use crate::revision_picker::Request;
+        let lang = self.lang();
+        let Some(picker) = &mut self.revisions else {
+            return;
+        };
+        match picker.show(ctx, lang) {
+            Request::None => {}
+            Request::Close => self.revisions = None,
+            Request::Compare(choice) => {
+                let (left, right) = *choice;
+                self.revisions = None;
+                self.compare = Some(crate::compare_view::start(ctx, left, right));
+            }
+        }
     }
 
     fn format_document(&mut self) {
@@ -1901,6 +1939,7 @@ impl eframe::App for App {
             self.check_for_updates_now(&ctx);
         }
         self.font_dialog(&ctx);
+        self.revision_window(&ctx);
         if keys::consume(&ctx, &keys::SETTINGS) {
             self.settings_window.open = true;
         }

@@ -29,6 +29,7 @@ pub mod edit;
 pub mod encoding;
 pub mod find;
 pub mod format;
+pub mod git;
 pub mod grid;
 pub mod grid_cells;
 pub mod problems;

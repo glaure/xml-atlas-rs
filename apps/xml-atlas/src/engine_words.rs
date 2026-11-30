@@ -4,6 +4,7 @@
 //! build until it is given its words.
 
 use xml_atlas_engine::command::CommandError;
+use xml_atlas_engine::git::GitError;
 use xml_atlas_engine::problems::Message;
 use xml_atlas_engine::references::check::{Remark, RuleName};
 use xml_atlas_engine::references::{Invalid, PathPart, Reason};
@@ -292,6 +293,17 @@ pub fn folder_error(lang: Lang, error: &FolderError) -> String {
         FolderError::Exists(name) => lang.folder_exists(name),
         FolderError::Missing(name) => lang.folder_missing(name),
         FolderError::TooLarge(path) => lang.folder_too_large(&path.display().to_string()),
+    }
+}
+
+/// Why git could not give a file's history or a version of it (DIFF-12). Git's own message
+/// stays as it comes (LANG-4).
+pub fn git_error(lang: Lang, error: &GitError) -> String {
+    match error {
+        GitError::NotInstalled => lang.git_not_installed().into(),
+        GitError::NotRepository => lang.git_not_repository().into(),
+        GitError::BadRevision(revision) => lang.git_bad_revision(&escaped(revision)),
+        GitError::Failed(message) => lang.git_failed(message),
     }
 }
 
@@ -983,6 +995,17 @@ mod tests {
             error: "denied".into(),
         };
         assert_eq!(folder_error(Lang::De, &io), io.to_string());
+    }
+
+    /// DIFF-12: the window's English is the engine's, and git's own message stays.
+    #[test]
+    fn git_reasons_are_worded() {
+        refusal(git_error, GitError::NotInstalled, &[]);
+        refusal(git_error, GitError::NotRepository, &[]);
+        refusal(git_error, GitError::BadRevision("--x".into()), &["--x"]);
+        let failed = GitError::Failed("fatal: Pfad „Maß“ fehlt".into());
+        assert_eq!(git_error(Lang::En, &failed), failed.to_string());
+        assert_eq!(git_error(Lang::De, &failed), failed.to_string());
     }
 
     #[test]

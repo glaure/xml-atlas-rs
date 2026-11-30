@@ -14,6 +14,7 @@ use egui::{Key, KeyboardShortcut, Modifiers, RichText, ScrollArea, Ui};
 use xml_atlas_engine::Document;
 use xml_atlas_engine::FormatOptions;
 use xml_atlas_engine::diff::{Change, Comparison, DiffOptions, compare};
+use xml_atlas_engine::git::GitFile;
 
 use crate::app::Open;
 use crate::lang::Lang;
@@ -70,23 +71,64 @@ pub enum Request {
     Close,
 }
 
-/// Starts comparing `left` (the active tab's text, as it is now) with the file at `path`.
-pub fn start(ctx: &egui::Context, left: Arc<Vec<u8>>, left_name: String, path: PathBuf) -> State {
-    let right_name = crate::app::file_name(&path);
+/// Where one side's text comes from.
+pub enum Input {
+    /// A document's text as it is now.
+    Bytes(Arc<Vec<u8>>),
+    File(PathBuf),
+    /// The file at a git revision, as stored (DIFF-12).
+    Revision {
+        file: GitFile,
+        id: String,
+        path: String,
+    },
+    /// The file as staged in git's index.
+    Staged(GitFile),
+}
+
+impl Input {
+    /// Reads it; on a thread of its own, as git and the disk take their time.
+    fn load(self) -> Result<Document, String> {
+        let git = |e: xml_atlas_engine::git::GitError| e.to_string();
+        match self {
+            Input::Bytes(bytes) => Ok(Document::from_bytes(bytes.as_ref().clone())),
+            Input::File(path) => {
+                Document::open(&path).map_err(|e| format!("{}: {e}", path.display()))
+            }
+            Input::Revision { file, id, path } => file
+                .at(&id, Some(&path))
+                .map(Document::from_bytes)
+                .map_err(git),
+            Input::Staged(file) => file.staged().map(Document::from_bytes).map_err(git),
+        }
+    }
+}
+
+/// Starts comparing `left` with `right`, each with the name the view shows for it (DIFF-8,
+/// DIFF-12).
+pub fn start(
+    ctx: &egui::Context,
+    (left_name, left): (String, Input),
+    (right_name, right): (String, Input),
+) -> State {
     let (tx, rx) = channel();
     let ctx = ctx.clone();
     std::thread::spawn(move || {
-        let built = Document::open(&path)
-            .map_err(|e| format!("{}: {e}", path.display()))
-            .map(|right| {
-                let left = Document::from_bytes(left.as_ref().clone());
+        // Each side is read on a thread of its own: two files, or git and a file.
+        let (l, r) = std::thread::scope(|s| {
+            let r = s.spawn(|| right.load());
+            (left.load(), r.join().expect("reading the right side"))
+        });
+        let built = l.and_then(|left| {
+            r.map(|right| {
                 let result = compare(&left, &right, &DiffOptions::default());
                 Built {
                     left,
                     right,
                     result,
                 }
-            });
+            })
+        });
         let _ = tx.send(built);
         ctx.request_repaint();
     });
@@ -439,7 +481,11 @@ mod tests {
     fn a_missing_file_is_reported() {
         let ctx = egui::Context::default();
         let missing = std::env::temp_dir().join("xml-atlas-no-such-file.xml");
-        let mut state = start(&ctx, Arc::new(b"<a/>".to_vec()), "a.xml".into(), missing);
+        let mut state = start(
+            &ctx,
+            ("a.xml".into(), Input::Bytes(Arc::new(b"<a/>".to_vec()))),
+            ("b.xml".into(), Input::File(missing)),
+        );
         for _ in 0..500 {
             state.poll(&ctx);
             if !matches!(state, State::Running(_)) {
@@ -463,7 +509,11 @@ mod tests {
         std::fs::write(&path, "<r>\n\t<a x='1'  y='2'>t</a>\n</r>").unwrap();
         let ctx = egui::Context::default();
         let left = Arc::new(b"\xEF\xBB\xBF<r><a y=\"2\" x=\"1\">t</a></r>".to_vec());
-        let mut state = start(&ctx, left, "a.xml".into(), path);
+        let mut state = start(
+            &ctx,
+            ("a.xml".into(), Input::Bytes(left)),
+            ("b.xml".into(), Input::File(path)),
+        );
         for _ in 0..500 {
             state.poll(&ctx);
             if !matches!(state, State::Running(_)) {

@@ -36,6 +36,7 @@ mod menu_keys;
 mod nav;
 mod problems_panel;
 mod ref_preview;
+mod revision_picker;
 mod rules_editor;
 mod rules_files;
 mod rules_status;

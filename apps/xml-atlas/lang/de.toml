@@ -613,6 +613,22 @@ compare_truncated = "Nur die ersten {count} Unterschiede sind aufgelistet"
 compare_not_well_formed = "{name} ist nicht wohlgeformt und wird nur so weit verglichen, wie es lesbar ist"
 compare_only_other_side = "Das ist in diesem Dokument nicht enthalten"
 
+# Extras > Mit Revision vergleichen… (DIFF-12).
+menu_tools_compare_revision = "Mit Revision vergleichen…"
+menu_tools_compare_revision_hint = "Dieses Dokument mit einer früheren Version seiner Datei in git vergleichen"
+why_no_file = "Das Dokument zuerst in einer Datei speichern"
+revision_title = "Mit Revision vergleichen"
+revision_loading = "Der Verlauf von {name} wird gelesen…"
+revision_index = "Index (vorgemerkt)"
+revision_disk = "Datei auf dem Datenträger"
+revision_none = "Kein Commit hat diese Datei geändert"
+revision_label_index = "{name} (Index)"
+revision_label_disk = "{name} (auf dem Datenträger)"
+git_not_installed = "Git ist nicht installiert oder nicht im Suchpfad"
+git_not_repository = "Die Datei liegt nicht in einem Git-Repository"
+git_bad_revision = "Keine Revision: {revision}"
+git_failed = "git: {message}"
+
 # The names of undo steps and the settings Format names (LANG-2).
 step_typing = "Eingabe"
 step_paste = "Einfügen"
