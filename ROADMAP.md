@@ -91,7 +91,8 @@ marked *after 1.0* (D20): all of 0.4 and the macOS package.
 - [x] The diagram as an SVG file (D36, step 3; issue #124)
 - [ ] Diff between two files: side by side, with the differences marked in the text and the
       tree. Structure, not lines (D47, DIFF-1 to DIFF-11). Built: the engine's comparison and
-      `xml-atlas-cli diff` (DIFF-1 to DIFF-7); the compare view (DIFF-8 to DIFF-11) is not
+      `xml-atlas-cli diff` (DIFF-1 to DIFF-7), and the compare view with the texts and the list
+      (DIFF-8 to DIFF-11); the trees' marks and the options in the view are not
 - [ ] Diff between git revisions of one file: the same view, with the revisions picked from
       the file's history; the engine calls `git`, the GUI and CLI use the engine (rule 4;
       DIFF-12, DIFF-13)

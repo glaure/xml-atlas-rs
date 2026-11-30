@@ -11,12 +11,14 @@ use egui::{
     Align2, Color32, Event, EventFilter, FontId, Galley, IMEPurpose, ImeEvent, Key, Painter, Rect,
     Sense, Stroke, Ui, pos2, vec2,
 };
+use xml_atlas_engine::diff::Change;
 use xml_atlas_engine::problems::Problem;
 use xml_atlas_engine::text::{self, Selection, TextEdit};
 use xml_atlas_engine::wrap::{RowPos, Wrap};
 use xml_atlas_engine::{Document, FormatOptions};
 
 use crate::app::{Note, Open};
+use crate::compare_view::Mark;
 use crate::highlight::{self, after_line_break, line_job};
 use crate::problems_panel;
 use crate::scroll::{self, BAR, BarMove, RowScroll};
@@ -95,7 +97,7 @@ pub fn show(ui: &mut Ui, open: &mut Open, format: &FormatOptions, wrap: bool, fo
     let digits = open.doc.line_count().to_string().len() as f32;
     let char_w = ui.fonts_mut(|f| f.glyph_width(&font, '0'));
     // Room for a problem marker left of the line numbers, when there are problems.
-    let marker_w = if open.problems.is_empty() {
+    let marker_w = if open.problems.is_empty() && open.diff_marks.is_empty() {
         0.0
     } else {
         char_w * 2.0
@@ -342,6 +344,21 @@ pub fn show(ui: &mut Ui, open: &mut Open, format: &FormatOptions, wrap: bool, fo
             let origin = pos2(text_rect.left() + gutter - (left - from_x) as f32, y);
             let line_bytes = start as u64..(start + raw.len()) as u64;
             let whole_line = line_start as u64..(line_start + len) as u64;
+            // What differs from the other document (DIFF-10): the row tinted, and a sign
+            // in the gutter where the part starts.
+            if let Some((change, starts)) = diff_at(&open.diff_marks, &whole_line) {
+                let color = diff_color(change, visuals.dark_mode);
+                painter.rect_filled(rect, 0.0, color.gamma_multiply(0.22));
+                if row.first && starts {
+                    numbers.text(
+                        pos2(rect.left() + 2.0, rect.center().y),
+                        Align2::LEFT_CENTER,
+                        diff_sign(change),
+                        font.clone(),
+                        color,
+                    );
+                }
+            }
             if let Some(r) = &selected {
                 paint_span(
                     &painter,
@@ -959,7 +976,9 @@ fn move_to(open: &mut Open, sel: Selection) {
 
 /// Applies an edit a key made, and puts the cursor after it.
 fn apply(open: &mut Open, change: Option<TextEdit>) {
-    let Some(change) = change else { return };
+    let Some(change) = change.filter(|_| !open.read_only) else {
+        return;
+    };
     open.text_goal = None;
     let step = change.edit.label().clone();
     let t = std::time::Instant::now();
@@ -1103,6 +1122,34 @@ fn squiggle(painter: &Painter, x0: f32, x1: f32, y: f32, color: Color32) {
         x += STEP;
     }
     painter.add(egui::Shape::line(points, Stroke::new(1.0, color)));
+}
+
+/// The first part that differs and touches `line`, and whether it starts in it.
+fn diff_at(marks: &[Mark], line: &Range<u64>) -> Option<(Change, bool)> {
+    let first = marks.partition_point(|m| m.range.end <= line.start);
+    let m = marks.get(first).filter(|m| m.range.start < line.end)?;
+    Some((m.change, m.range.start >= line.start))
+}
+
+/// Green for what only the right document has, red for what only the left has, amber for
+/// what changed; the sign says the same without the colour (DIFF-10).
+fn diff_color(change: Change, dark: bool) -> Color32 {
+    match (change, dark) {
+        (Change::Added, false) => Color32::from_rgb(30, 140, 60),
+        (Change::Added, true) => Color32::from_rgb(90, 200, 120),
+        (Change::Removed, false) => Color32::from_rgb(200, 50, 50),
+        (Change::Removed, true) => Color32::from_rgb(240, 110, 110),
+        (Change::Changed, false) => Color32::from_rgb(190, 130, 0),
+        (Change::Changed, true) => Color32::from_rgb(230, 180, 60),
+    }
+}
+
+fn diff_sign(change: Change) -> &'static str {
+    match change {
+        Change::Added => "+",
+        Change::Removed => "-",
+        Change::Changed => "~",
+    }
 }
 
 /// Fills the part of `span` that lies on this line.
@@ -1434,5 +1481,20 @@ mod tests {
         // No renderer here takes the font atlas.
         out.textures_delta.clear();
         row_h
+    }
+
+    /// DIFF-11: in the compare view, typing and pasting change nothing.
+    #[test]
+    fn a_read_only_text_ignores_typing() {
+        let doc = Document::from_bytes(b"<a>x</a>".to_vec());
+        let mut open = Open::new(doc, egui::Id::unique("read-only"));
+        open.read_only = true;
+        let sel = Selection::cursor(3);
+        let typed = text::insert(&open.doc, sel, "y");
+        apply(&mut open, typed);
+        let pasted = text::paste(&open.doc, sel, "z");
+        apply(&mut open, pasted);
+        assert_eq!(*open.doc.src, b"<a>x</a>");
+        assert!(!open.doc.is_modified());
     }
 }

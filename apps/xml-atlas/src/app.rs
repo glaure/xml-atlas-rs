@@ -86,6 +86,8 @@ pub struct App {
     help: crate::help::Help,
     /// View > Font… while it is open (TEXT-25).
     font_dialog: Option<crate::fonts::FontDialog>,
+    /// The compare view, in the place of the tab's own views while it is there (DIFF-8).
+    compare: Option<crate::compare_view::State>,
     /// File > Settings… (WIN-11).
     settings_window: crate::settings_window::SettingsWindow,
     /// The rules files in the configuration folder (REF-13).
@@ -154,6 +156,11 @@ pub struct Open {
     /// Source bytes of what was clicked inside the selection (a grid row or cell, a tree text
     /// or attribute row). The text view draws it as a second highlight (TEXT-11).
     pub mark: Option<Range<u64>>,
+    /// The compare view's text is read only (DIFF-11): typing, cutting and pasting do nothing.
+    pub read_only: bool,
+    /// The parts that differ from the other document, in document order, tinted and signed
+    /// in the text view (DIFF-10); empty outside the compare view.
+    pub diff_marks: Vec<crate::compare_view::Mark>,
     /// The element Find keeps to (TEXT-26), while the Find bar is open; it stays when a match
     /// selects another element, and follows edits as the selection does.
     pub find_within: Option<NodeId>,
@@ -404,6 +411,7 @@ impl App {
             opened,
             help: Default::default(),
             font_dialog: None,
+            compare: None,
             settings_window: Default::default(),
             rules_files: crate::rules_files::RulesFiles::new(
                 crate::settings::path().as_deref().and_then(Path::parent),
@@ -1038,6 +1046,32 @@ impl App {
                 self.open_file(ctx, path);
             }
         }
+    }
+
+    /// Tools > Compare with…: asks for the second file and compares it with the active
+    /// document as it is now (DIFF-8).
+    fn compare_with(&mut self, ctx: &egui::Context) {
+        let Some(open) = self.docs.active() else {
+            return;
+        };
+        let dialog = rfd::FileDialog::new()
+            .add_filter(
+                "XML",
+                &[
+                    "xml", "xsd", "xsl", "xslt", "svg", "config", "csproj", "plist",
+                ],
+            )
+            .add_filter(self.lang().files_all(), &["*"]);
+        let Some(path) = dialog.pick_file() else {
+            return;
+        };
+        let name = open.doc.path.as_deref().map(file_name).unwrap_or_default();
+        self.compare = Some(crate::compare_view::start(
+            ctx,
+            Arc::clone(&open.doc.src),
+            name,
+            path,
+        ));
     }
 
     fn format_document(&mut self) {
@@ -1954,6 +1988,34 @@ impl eframe::App for App {
             open.set_references(library.as_ref());
         }
 
+        if self.compare.is_some() && self.docs.is_empty() {
+            self.compare = None;
+        }
+        if let Some(state) = &mut self.compare {
+            use crate::compare_view as cv;
+            state.poll(&ctx);
+            if let cv::State::Shown(c) = state {
+                // Shift+F8 first: F8 would match it too (DIFF-9, DIFF-14).
+                if keys::consume(&ctx, &cv::PREVIOUS) {
+                    c.step(-1);
+                } else if keys::consume(&ctx, &cv::NEXT) {
+                    c.step(1);
+                }
+            }
+            let font = self.settings.text_font.font_id();
+            let request = cv::show(
+                ui,
+                state,
+                lang,
+                &self.settings.format,
+                self.settings.word_wrap,
+                &font,
+            );
+            if request == cv::Request::Close {
+                self.compare = None;
+            }
+            return;
+        }
         let Some(open) = self.docs.active_mut() else {
             egui::CentralPanel::default().show(ui, |ui| {
                 ui.centered_and_justified(|ui| {
@@ -2094,6 +2156,8 @@ impl Open {
             selected: None,
             focus: None,
             mark: None,
+            read_only: false,
+            diff_marks: Vec::new(),
             find_within: None,
             find_requested: false,
             xpath: None,
@@ -2714,7 +2778,7 @@ fn disk_text(lang: Lang, change: DiskChange) -> &'static str {
     }
 }
 
-fn file_name(path: &Path) -> String {
+pub(crate) fn file_name(path: &Path) -> String {
     path.file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default()

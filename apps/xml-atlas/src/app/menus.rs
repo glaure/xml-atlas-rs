@@ -626,6 +626,17 @@ impl App {
         ) {
             self.xpath.open();
         }
+        if hinted(
+            ui,
+            lang,
+            lang.menu_tools_compare(),
+            None,
+            document,
+            lang.menu_tools_compare_hint(),
+        ) {
+            let ctx = ui.ctx().clone();
+            self.compare_with(&ctx);
+        }
         ui.separator();
         if entry(
             ui,
@@ -1012,6 +1023,7 @@ mod tests {
                 "Tools",
                 &[
                     "XPath…",
+                    "Compare with…",
                     "Format",
                     "Compact",
                     "Format options…",

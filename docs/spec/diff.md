@@ -56,18 +56,24 @@ a document (AGENTS.md, rule 7). Rules not built yet are `[planned]`.
 
 ### Two files
 
-- **DIFF-8** `[planned]` *Tools > Compare with…* picks a second file and opens the compare
-  view for the active tab; the file is read, not opened as a tab, and is not changed.
-- **DIFF-9** `[planned]` Side by side: the left document and the right one, each as text and
-  tree, with a list of the differences between them. Choosing a difference selects it on both
-  sides, and next and previous difference have keys (DIFF-14 is the question of which).
-  Scrolling is linked at the chosen difference only, not line by line, as the sides differ in
-  length.
-- **DIFF-10** `[planned]` Marks: green for a part only on the right, red for a part only on
+- **DIFF-8** `[built]` *Tools > Compare with…* picks a second file and opens the compare
+  view for the active tab, as the tab's text is now, saved or not; the file is read, not
+  opened as a tab, and is not changed. The view takes the place of the tab's own views until
+  *Close comparison*. Reading and comparing run on a thread; the view says so meanwhile, and
+  says why when the file cannot be read.
+- **DIFF-9** `[built]` for the texts and the list, `[planned]` for the trees. Side by side:
+  the left document and the right one as text, with a list of the differences between them
+  (a row each: sign, path, and the values of a change). Choosing a difference, or the next
+  and previous one with **F8** and **Shift+F8** (going round at the ends), marks it in both
+  texts and brings each to it; a part that is only on one side has nothing to show on the
+  other, which says so. Scrolling is linked at the chosen difference only, not line by line,
+  as the sides differ in length. The tree of each side is not shown yet.
+- **DIFF-10** `[built]` in the texts, `[planned]` on the trees' rows. Marks: green for a part only on the right, red for a part only on
   the left, yellow for a part that differs, in the text's gutter and on the tree's rows,
   each also with a sign (`+`, `-`, `~`), so that colour alone says nothing (as the themes do,
   WIN-12).
-- **DIFF-11** `[planned]` The compare view is read-only. A difference is taken over to the
+- **DIFF-11** `[built]` The compare view is read-only: typing, cutting and pasting do nothing
+  (copying works). A difference is taken over to the
   other side only through the document's usual edit commands and their undo; the compare
   view merges nothing itself.
 
@@ -88,7 +94,10 @@ a document (AGENTS.md, rule 7). Rules not built yet are `[planned]`.
 2. The engine's comparison and its tests (DIFF-1 to DIFF-7), with `xml-atlas-cli diff` for
    two files (DIFF-6). Built. Tests: a file and its Format are equal; non-ASCII text, a byte order
    mark and CRLF; each kind of difference; swapping the sides.
-3. The compare view for two files (DIFF-8 to DIFF-11).
+3. The compare view for two files (DIFF-8 to DIFF-11). Built for the texts and the list:
+   a window-wide view in place of the tab's views, with both texts read only, tinted and
+   signed. Left for later: the trees on both sides, and the options of DIFF-4 in the view
+   (the engine and the CLI have them).
 4. Git revisions (DIFF-12, DIFF-13).
 
 ## Acceptance tests
@@ -118,8 +127,7 @@ read-only compare view (DIFF-11).
 
 ## Decisions needed
 
-- **DIFF-14** Which keys step to the next and previous difference? F7 is listed in the
-  roadmap for *Reparse all*; F8 and Shift+F8 are free.
+None. DIFF-14 (owner, 2026-11-30): F8 and Shift+F8, as F7 is planned for *Reparse all*.
 
 ## Questions
 

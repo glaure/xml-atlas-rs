@@ -76,6 +76,8 @@ menu_tools_xpath_hint = "Knoten mit einem XPath-1.0-Ausdruck auswählen"
 menu_tools_format = "Formatieren"
 menu_tools_compact = "Kompakt"
 menu_tools_format_options = "Formatierungsoptionen…"
+menu_tools_compare = "Vergleichen mit…"
+menu_tools_compare_hint = "Dieses Dokument mit einer anderen Datei nach Struktur vergleichen: Layout ist kein Unterschied"
 menu_tools_references = "Verweise"
 menu_tools_rules_files = "Regeldateien…"
 menu_tools_rules_files_hint = "Die Regeldateien unter Einstellungen > Verweise"
@@ -598,6 +600,18 @@ update_why_stopped = "die Suche wurde abgebrochen"
 update_why_unreadable = "die Antwort kann nicht gelesen werden: {error}"
 update_why_no_version = "die Antwort nennt keine Version"
 update_why_bad_version = "{tag} ist keine Version"
+
+# Tools > Vergleichen mit…, die Vergleichsansicht (DIFF-8 bis DIFF-11).
+compare_close = "Vergleich schließen"
+compare_previous = "Vorheriger Unterschied"
+compare_next = "Nächster Unterschied"
+compare_running = "{left} wird mit {right} verglichen…"
+compare_failed = "Vergleichen nicht möglich: {why}"
+compare_none = "Keine Unterschiede"
+compare_count = { one = "1 Unterschied", other = "{count} Unterschiede" }
+compare_truncated = "Nur die ersten {count} Unterschiede sind aufgelistet"
+compare_not_well_formed = "{name} ist nicht wohlgeformt und wird nur so weit verglichen, wie es lesbar ist"
+compare_only_other_side = "Das ist in diesem Dokument nicht enthalten"
 
 # The names of undo steps and the settings Format names (LANG-2).
 step_typing = "Eingabe"

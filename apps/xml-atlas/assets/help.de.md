@@ -30,7 +30,7 @@ auch in den anderen.
   Zeilenumbruch, die Symbolleiste, die Schrift und das Farbschema.
 - Navigieren: Ebene höher und Ebene tiefer, zum Ziel eines Verweises oder zu einer Zeile
   gehen, den Tab wechseln und Lesezeichen.
-- Extras: XPath, Formatieren und Kompakt sowie Verweise.
+- Extras: XPath, Vergleichen mit, Formatieren und Kompakt sowie Verweise.
 - Ein Eintrag, der gerade nicht anwendbar ist, ist ausgegraut. Ruht der Mauszeiger darauf,
   steht dort, warum.
 
@@ -147,6 +147,19 @@ Mauszeiger auf einer Schaltfläche, erscheint ihr Name. Ansicht > Symbolleiste b
   führt die Eingabetaste die Abfrage erneut aus.
 - Namen ohne Präfix passen auch auf Elemente im Standardnamensraum des Wurzelelements. Text
   zwischen Elementen, der nur aus Leerraum besteht, ist kein Knoten.
+
+## Dateien vergleichen
+
+- Extras > Vergleichen mit… vergleicht das Dokument nach Struktur mit einer anderen Datei:
+  Layout ist kein Unterschied, eine Datei und ihre formatierte Kopie unterscheiden sich also
+  nicht. Leerraum zwischen Tags, die Reihenfolge der Attribute, Anführungszeichen,
+  Zeilenenden, die Kodierung und die Schreibweise eines Zeichens werden ignoriert.
+- Die Unterschiede stehen links in einer Liste und sind in beiden Texten markiert: ein grünes
+  Plus für das, was nur die rechte Datei hat, ein rotes Minus für das, was nur die linke hat,
+  eine gelbe Tilde für das, was sich geändert hat. Ein Klick darauf oder F8 und Umschalt+F8
+  springen zum nächsten und zum vorherigen.
+- Beide Texte sind schreibgeschützt, nichts wird geändert. Vergleich schließen führt zurück
+  zum Dokument.
 
 ## Formatieren
 

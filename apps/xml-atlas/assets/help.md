@@ -27,7 +27,7 @@ All three show the same document, and a change in one shows in the others.
   font and the theme.
 - Navigate: drill up and down, go to a reference's target or to a line, switch tabs, and
   bookmarks.
-- Tools: XPath, Format and Compact, and References.
+- Tools: XPath, Compare with, Format and Compact, and References.
 - An entry that does not apply is greyed out; resting the pointer on it says why.
 
 ## The toolbar
@@ -122,6 +122,17 @@ Format and Diagram. Resting the pointer on a button names it. View > Toolbar hid
 - A long query shows a spinner; Stop ends it. After an edit, Enter runs the query again.
 - Names without a prefix also match elements in the default namespace of the root element.
   Text that is only whitespace between elements is not a node.
+
+## Comparing files
+
+- Tools > Compare with… compares the document with another file by structure: layout is not
+  a difference, so a file and its formatted copy have none. Whitespace between tags, the
+  order of attributes, quotes, line endings, the encoding and how a character is written
+  are ignored.
+- The differences are listed on the left and marked in both texts: a green plus for what only
+  the right file has, a red minus for what only the left one has, an amber tilde for what
+  changed. Click one, or press F8 and Shift+F8 for the next and the previous.
+- Both texts are read only and nothing is changed. Close comparison goes back to the document.
 
 ## Formatting
 
