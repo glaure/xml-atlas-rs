@@ -9,37 +9,50 @@ a document (AGENTS.md, rule 7). Rules not built yet are `[planned]`.
 
 ### What is compared
 
-- **DIFF-1** `[planned]` Two documents are compared as trees of elements, attributes, text,
+- **DIFF-1** `[built]` Two documents are compared as trees of elements, attributes, text,
   comments and processing instructions. A difference is one of: an element, comment or
   processing instruction that is only on one side; text that differs; an attribute that is
   only on one side; an attribute whose value differs. A moved element is a removal and an
   addition; no move is looked for.
-- **DIFF-2** `[planned]` Layout is not a difference: whitespace between tags, indentation,
+- **DIFF-2** `[built]` Layout is not a difference: whitespace between tags, indentation,
   line endings, a byte order mark, the encoding, the order of attributes, the quote
   character of a value, `<a/>` against `<a></a>`, and how a character is written (`&#233;`,
   `&amp;`, CDATA against plain text). Text is compared with its inner whitespace as it is;
-  only text of whitespace alone between elements is dropped, as the tree does not show it.
-- **DIFF-3** `[planned]` The children of two matched elements are paired in order: a longest
-  common subsequence of their kind and name decides which are the same element, and the
-  unpaired ones are additions and removals. Pairing looks at nothing else, not at an `id`
-  attribute. It is symmetric: swapping the two files swaps additions and removals and
-  changes nothing else.
-- **DIFF-4** `[planned]` Two options, off by default: *Ignore comments* and *Ignore
+  text of whitespace alone is not compared, as the index keeps none (`<a> </a>` equals
+  `<a/>`). The XML declaration and the DOCTYPE are not compared either.
+- **DIFF-3** `[built]` The children of two matched elements are paired in order, in two
+  steps. First the children that are equal (same hash of their normalized content) by a
+  longest common subsequence, so that an element inserted among equal ones is one addition
+  and not a shifted list. Then, between those, the children of one kind and name, again by a
+  longest common subsequence. The rest are additions and removals. Pairing looks at nothing
+  else, not at an `id` attribute. It is symmetric: swapping the two files swaps additions
+  and removals and changes nothing else. A stretch of changed children with more than
+  4,000,000 pairs to try is paired by position in the second step, and not at all in the
+  first, so that cost stays bounded; a very wide parent with many scattered changes may
+  then show more differences than a smallest edit script would. Two different contents are
+  taken to differ by a 64-bit hash, so one in 2^64 is missed.
+- **DIFF-4** `[built]` Two options, off by default: *Ignore comments* and *Ignore
   processing instructions*, for files that carry a tool's stamp.
-- **DIFF-5** `[planned]` A document with a parse error is compared as far as its index
+- **DIFF-5** `[built]` A document with a parse error is compared as far as its index
   goes (OPEN-10), with the error shown; nothing is hidden because of it.
 
 ### Where it lives
 
-- **DIFF-6** `[planned]` One implementation in `crates/engine`: it takes two byte buffers
-  or two files and returns the differences as values with the node's path and byte range on
-  each side, not as text. The GUI, `xml-atlas-cli diff A B` and, later, an MCP tool call it
-  (AGENTS.md, rule 4). The CLI prints one difference per line, in English, and exits with 1
-  when there are differences and 0 when there are none.
-- **DIFF-7** `[planned]` Speed: the cost is linear in the size of both files, with no
-  per-node allocation while indexing (rule 2). Two identical 300 MiB files give no
-  differences without a second copy of either file's tree in memory. Numbers are reported
-  with the step that builds it (rule 1).
+- **DIFF-6** `[built]` One implementation in `crates/engine` (`diff::compare`): it takes two
+  documents and returns the differences as values with the node's path and byte range on
+  each side, and the changed values shortened, not as text; at most 10,000 of them unless
+  asked for more, then it says it stopped. The GUI, `xml-atlas-cli diff A B` and, later, an
+  MCP tool call it (AGENTS.md, rule 4). The CLI prints one difference per line, in English
+  (`+` only in B, `-` only in A, `~` changed), and exits with 1 when there are differences
+  and 0 when there are none; a file that cannot be read exits with 1 and says so on stderr.
+  `--ignore-comments`, `--ignore-processing-instructions` and `--limit` are its options.
+- **DIFF-7** `[built]` Speed: the cost is linear in the size of both files, and opening a
+  file does not change (rules 1 and 2). The comparison adds one hash per element on each
+  side, 8 bytes, and reads the two files on a thread each. Measured on `fixtures/orders.xml`
+  (100 MiB, release build, 2026-11-30): 240 ms for the comparison after both files are open,
+  equal files or a copy with other layout (no differences found), 0.55 s for the whole
+  command; opening one file takes 151 ms as before. Elements that differ are paired and
+  compared one by one, which is not measured yet.
 
 ### Two files
 
@@ -73,7 +86,7 @@ a document (AGENTS.md, rule 7). Rules not built yet are `[planned]`.
 
 1. These rules and D47. This step.
 2. The engine's comparison and its tests (DIFF-1 to DIFF-7), with `xml-atlas-cli diff` for
-   two files (DIFF-6). Tests: a file and its Format are equal; non-ASCII text, a byte order
+   two files (DIFF-6). Built. Tests: a file and its Format are equal; non-ASCII text, a byte order
    mark and CRLF; each kind of difference; swapping the sides.
 3. The compare view for two files (DIFF-8 to DIFF-11).
 4. Git revisions (DIFF-12, DIFF-13).

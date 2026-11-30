@@ -2146,7 +2146,8 @@ reference preview's comments in English; the German words for the main terms
   detection (its cost grows faster than the file, and a clear result is not promised).
 - **Open:** the keys for next and previous difference (DIFF-14); a later switch for a text
   diff.
-- **Cost:** none until built; DIFF-7 asks for numbers with each step.
+- **Cost:** none for opening. The engine's comparison (step 2, built) adds 8 bytes per element
+  on each side while comparing; 240 ms for two 100 MiB files (DIFF-7).
 
 About D44 and D45, split view and localization (owner, 2026-11-26), asked one by one, all
 as proposed: one document in at most 4 views, menus and close buttons without keys, the last

@@ -23,6 +23,7 @@ pub use xml_atlas_xml as xml;
 
 pub mod bookmarks;
 pub mod command;
+pub mod diff;
 pub mod disk;
 pub mod edit;
 pub mod encoding;
