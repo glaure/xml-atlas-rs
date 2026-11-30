@@ -363,6 +363,8 @@ mod tests {
             return;
         };
         let ctx = Context::default();
+        // A window fades in over a moment, which tints its colours: not while counting them.
+        ctx.all_styles_mut(|style| style.animation_time = 0.0);
         let mut picker = Picker::open(&ctx, &file, "doc.xml".into(), Arc::new(b"<r/>".to_vec()));
         settled(&ctx, &mut picker);
         let faint = ctx.global_style().visuals.faint_bg_color;
@@ -400,8 +402,14 @@ mod tests {
                 .y
         };
         let tinted = |at: f32| grounds.iter().any(|g| g.y_range().contains(at + 3.0));
-        assert!(!tinted(y("Index (staged)")), "first row is plain");
-        assert!(tinted(y("File on disk")), "second row is tinted");
+        assert!(
+            !tinted(y("Index (staged)")),
+            "first row is plain: {grounds:?}"
+        );
+        assert!(
+            tinted(y("File on disk")),
+            "second row is tinted: {grounds:?} {texts:?}"
+        );
         assert!(!tinted(y("zweite")), "third row is plain");
         assert!(tinted(y("erste")), "fourth row is tinted");
 
