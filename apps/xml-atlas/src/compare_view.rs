@@ -424,7 +424,7 @@ fn shown(
                 for i in rows {
                     let d = &c.result.differences[i];
                     let text = d.to_string();
-                    if ui.selectable_label(c.selected == Some(i), text).clicked() {
+                    if crate::zebra::row(ui, i, row_h, &text, c.selected == Some(i)) {
                         clicked = Some(i);
                     }
                 }
@@ -694,5 +694,86 @@ mod tests {
         c.step(1);
         assert!(c.left.tree.expanded_ids().any(|id| id == b(&c.left)));
         assert!(c.right.tree.expanded_ids().any(|id| id == b(&c.right)));
+    }
+
+    /// DIFF-9: the list of differences is a zebra view: every second row is tinted, and the
+    /// selected one is in the selection's colour.
+    #[test]
+    fn the_difference_list_is_a_zebra() {
+        let mut state = State::Shown(Box::new(sample()));
+        let ctx = egui::Context::default();
+        ctx.set_os(egui::os::OperatingSystem::Nix);
+        let (faint, selection) = {
+            let v = ctx.global_style().visuals.clone();
+            (v.faint_bg_color, v.selection.bg_fill)
+        };
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 820.0));
+        // The list's grounds (the left panel) and where its rows' texts are.
+        let frame = |state: &mut State| {
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| {
+                show(
+                    ui,
+                    state,
+                    Lang::En,
+                    &FormatOptions::default(),
+                    false,
+                    &egui::FontId::monospace(13.0),
+                );
+            });
+            out.textures_delta.clear();
+            let (mut faint_rows, mut selected_rows, mut texts) =
+                (Vec::new(), Vec::new(), Vec::new());
+            for shape in out.shapes {
+                match shape.shape {
+                    egui::Shape::Rect(r) if r.rect.left() < 100.0 && r.fill == faint => {
+                        faint_rows.push(r.rect)
+                    }
+                    egui::Shape::Rect(r) if r.rect.left() < 100.0 && r.fill == selection => {
+                        selected_rows.push(r.rect)
+                    }
+                    egui::Shape::Text(t) => texts.push((t.galley.text().to_owned(), t.pos)),
+                    _ => {}
+                }
+            }
+            (faint_rows, selected_rows, texts)
+        };
+        let mut seen = (Vec::new(), Vec::new(), Vec::new());
+        for _ in 0..3 {
+            seen = frame(&mut state);
+        }
+        let y = |texts: &[(String, egui::Pos2)], part: &str| {
+            texts
+                .iter()
+                .find(|(t, _)| t.contains(part))
+                .unwrap_or_else(|| panic!("{part}: {texts:?}"))
+                .1
+                .y
+        };
+        let (faint_rows, _, texts) = &seen;
+        let tinted = |at: f32| faint_rows.iter().any(|r| r.y_range().contains(at + 3.0));
+        assert!(!tinted(y(texts, "/r/@id")), "first row is plain");
+        assert!(tinted(y(texts, "/r/t/text()")), "second row is tinted");
+        assert!(!tinted(y(texts, "- /r/u")), "third row is plain");
+
+        // The selected row, the first, is in the selection's colour.
+        let State::Shown(c) = &mut state else {
+            panic!()
+        };
+        c.step(1);
+        for _ in 0..3 {
+            seen = frame(&mut state);
+        }
+        let (_, selected_rows, texts) = &seen;
+        let first = y(texts, "/r/@id");
+        assert!(
+            selected_rows
+                .iter()
+                .any(|r| r.y_range().contains(first + 3.0)),
+            "{selected_rows:?}"
+        );
     }
 }

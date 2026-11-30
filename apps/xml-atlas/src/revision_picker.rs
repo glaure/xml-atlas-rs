@@ -150,7 +150,7 @@ impl Picker {
                             )
                         }
                     };
-                    if zebra_row(ui, i, row_h, &label) {
+                    if crate::zebra::row(ui, i, row_h, &label, false) {
                         chosen = Some(side);
                     }
                 }
@@ -163,33 +163,6 @@ impl Picker {
             None => Request::None,
         }
     }
-}
-
-/// One row of the list: every second row on a tinted ground (a zebra view), the one under
-/// the pointer a little more. Returns whether it was clicked. The text is cut at the row's
-/// edge rather than wrapped, so rows keep one height for the list to be virtualized.
-fn zebra_row(ui: &mut Ui, index: usize, height: f32, label: &str) -> bool {
-    let (rect, response) = ui.allocate_exact_size(
-        egui::vec2(ui.available_width(), height),
-        egui::Sense::click(),
-    );
-    let visuals = ui.visuals();
-    if response.hovered() {
-        ui.painter()
-            .rect_filled(rect, 0.0, visuals.widgets.hovered.weak_bg_fill);
-    } else if index % 2 == 1 {
-        ui.painter().rect_filled(rect, 0.0, visuals.faint_bg_color);
-    }
-    let font = egui::TextStyle::Body.resolve(ui.style());
-    let color = ui.visuals().text_color();
-    ui.painter().with_clip_rect(rect).text(
-        egui::pos2(rect.left() + 6.0, rect.center().y),
-        egui::Align2::LEFT_CENTER,
-        label,
-        font,
-        color,
-    );
-    response.clicked()
 }
 
 #[cfg(test)]
