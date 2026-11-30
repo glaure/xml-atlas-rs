@@ -164,8 +164,13 @@ Mauszeiger auf einer Schaltfläche, erscheint ihr Name. Ansicht > Symbolleiste b
   Umschalt+F8 springen zum nächsten und zum vorherigen; die Bäume klappen bis dorthin auf.
 - Kommentare ignorieren und Verarbeitungsanweisungen ignorieren, über den Texten, lassen diese
   weg und vergleichen erneut.
-- Beide Texte sind schreibgeschützt, nichts wird geändert. Vergleich schließen führt zurück
-  zum Dokument.
+- Aus der anderen Seite übernehmen macht den ausgewählten Unterschied in Ihrem Dokument so,
+  wie er dort ist; Alle übernehmen übernimmt alle Unterschiede in einem Schritt. Nur Ihr
+  Dokument ändert sich: Die andere Datei oder Revision wird nur gelesen. Jede Übernahme lässt
+  sich rückgängig machen, und der Vergleich folgt Ihrem Dokument. Ein Element, das nur auf
+  einer Seite steht, wird ganz übernommen.
+- Beide Texte sind schreibgeschützt. Vergleich schließen führt zurück zum Dokument. Der
+  Vergleich gehört zu seinem Tab und wird mit ihm geschlossen.
 
 ## Formatieren
 

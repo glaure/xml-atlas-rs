@@ -63,7 +63,10 @@ and keep every other byte as it was (AGENTS.md, rule 7). Rules not built yet are
 - **DIFF-8** `[built]` *Tools > Compare with…* picks a second file and opens the compare
   view for the active tab, as the tab's text is now, saved or not; the file is read, not
   opened as a tab, and is not changed. The view takes the place of the tab's own views until
-  *Close comparison*. Reading and comparing run on a thread; the view says so meanwhile, and
+  *Close comparison*. It belongs to that tab: another tab shows its own views, going back
+  shows the comparison again, and closing the tab closes it. While it covers the views,
+  their keys (moving and Delete in tree and grid, Find, Go to line, XPath, the diagram) do
+  nothing. There is one comparison at a time. Reading and comparing run on a thread; the view says so meanwhile, and
   says why when the file cannot be read.
 - **DIFF-9** `[built]` Side by side: the left document and the right one, each as a tree
   above its text, with a list of the differences between them (a row each: sign, path, and
@@ -107,9 +110,10 @@ Someone who compares two files often wants some of the differences in the other 
 (`docs/decisions.md`, D48). Only the open document changes; the other file or revision is
 read and never written.
 
-- **DIFF-15** `[planned]` In a comparison that has the open document on one side (*Compare
+- **DIFF-15** `[done]` In a comparison that has the open document on one side (*Compare
   with…*, *Compare with revision…*), the document is the target and the other side the
-  source. The compare view names which is which, and *Take from <source>* applies the chosen
+  source. The compare view names which is which above each side, *(this document)* and
+  *(only read)*, and *Take from <source>* applies the chosen
   difference to the document. With two revisions from the CLI, or two files none of which is
   a tab, there is no target and no merge.
 - **DIFF-16** `[built]` What taking one difference does to the document, by the kind of
@@ -144,10 +148,13 @@ read and never written.
   (*Take all (3 differences)*). Both are edits through the engine (rule 4):
   `merge::take`, `take_all` and `take_some`, the same functions for the window, the CLI and
   later the MCP server.
-- **DIFF-19** `[planned]` After a take the view compares again, on a thread (as for DIFF-4),
+- **DIFF-19** `[done]` After a take the view compares again, on a thread (as for DIFF-4),
   with the document as it now is: the taken difference is gone, the selection goes to the
   next one. The document side of the view follows the tab, also for other edits made in it;
-  the tab's own undo takes a merge back and the view follows that too.
+  the tab's own undo takes a merge back and the view follows that too. The first difference
+  follows the last. After a change that was not a take, nothing is chosen. While the view
+  compares again, the take buttons are off, and a take is applied only to the very text
+  that was compared.
 - **DIFF-20** `[built]` A take is refused with a reason, and nothing is changed, when the
   comparison no longer matches the documents (each keeps the length and a hash of its bytes
   from when it was compared), when either is not well-formed, when only some of the
@@ -161,6 +168,17 @@ read and never written.
   instead of printing it. TARGET is never changed unless `-o` names it. Exit code 0 when it
   merged (also when there was nothing to take: TARGET comes out as it was), 1 when it
   refused, with the reason on stderr.
+- **DIFF-22** `[done]` Two buttons beside *Previous* and *Next*: *Take from <source>*, for
+  the chosen difference, and *Take all*. Each has an icon before its text: an arrow, two
+  for *Take all*, into a bar on the side of the document, so that it shows which way the
+  parts go. A long name of the source is shortened on the
+  button; its tooltip has it whole. They have no keys: F8 is taken, and a key that changes
+  the document should not be a single unmodified one. A button that cannot be used is
+  greyed and says why on hover (WIN-14); a take the engine refuses (DIFF-20) is said in the
+  status bar, in the window's language. The options and the note about a cut list are on a
+  line below the buttons.
+- **DIFF-23** `[done]` An element that is only on one side is one difference with all of its
+  content, and is taken whole. Its parts cannot be taken on their own.
 
 ## Order of work
 
@@ -177,13 +195,14 @@ read and never written.
 4. Git revisions (DIFF-12, DIFF-13). Built: the engine's `git` module, `diff --rev` and the
    revision window. Tests run git in a repository of their own, and do nothing where git is
    not installed.
-5. Merging (DIFF-15 to DIFF-21), D48. The rules and the decision, built. Then the engine's
+5. Merging (DIFF-15 to DIFF-23), D48. The rules and the decision, built. Then the engine's
    take of one difference, of some and of all, and `xml-atlas-cli merge`: built, with tests for
    each kind of difference in DIFF-16 in both directions, indentation and line endings, a
    byte order mark and non-ASCII text, undo, every refusal of DIFF-20, and a copy of each of
    ten real-world files (other encodings, mixed content, CDATA, namespaces) changed in three
    places taking and giving those changes until the two compare equal. Last, the compare
-   view's buttons and keys, and the view following the tab (DIFF-15, DIFF-19, DIFF-22).
+   view's buttons, and the view following the tab (DIFF-15, DIFF-19, DIFF-22): built, with
+   tests that click the buttons in a window drawn without a display.
 
 ## Acceptance tests
 
@@ -222,14 +241,16 @@ Added in writing the merging rules, for the owner to object to: what each differ
 one undo step per take and for take all (DIFF-18); the view follows the tab (DIFF-19); the
 refusals, among them for an undeclared namespace prefix (DIFF-20); the CLI's form (DIFF-21).
 
+Answered (owner, 2026-11-30), both as proposed: buttons without keys (DIFF-22); an element
+taken whole (DIFF-23).
+
+Added in building the buttons, for the owner to object to: the comparison belongs to its tab
+and the tab's keys are off while it covers the views (DIFF-8); a long name shortened on the
+button (DIFF-22); nothing chosen after a change that was not a take (DIFF-19).
+
 ## Decisions needed
 
-- **DIFF-22** Keys and buttons for *Take from <source>* and *Take all*. Proposed: a button
-  for each beside the *Next* and *Previous* ones, and no key at first, as F8 is taken and a
-  key that changes the document should not be a single unmodified one.
-- **DIFF-23** Whether a take of an element that holds differences of its own (an element
-  only in the source holds all of its content) is one difference, as proposed, or can be
-  taken in parts.
+None.
 
 ## Questions
 

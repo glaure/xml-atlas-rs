@@ -96,11 +96,10 @@ marked *after 1.0* (D20): all of 0.4 and the macOS package.
 - [x] Diff between git revisions of one file: the same view, with the revisions picked from
       the file's history; the engine calls `git`, the GUI and CLI use the engine (rule 4;
       DIFF-12, DIFF-13)
-- [ ] Merge parts of a diff: take some differences from the other file or revision into the
+- [x] Merge parts of a diff: take some differences from the other file or revision into the
       open document, which is the only thing that changes (D48, DIFF-15 to DIFF-23). Each
-      take is an edit through the engine, one undo step; the view follows the tab. Built:
-      the engine (`merge::take`, `take_some`, `take_all`) and `xml-atlas-cli merge`; the
-      compare view's buttons are not
+      take is an edit through the engine, one undo step; the compare view's buttons,
+      `xml-atlas-cli merge`; the view follows the tab
 - [ ] Memory-mapped open for files larger than RAM (D11)
 - [ ] Grid: move rows in the file, copy and paste elements, copy the grid for a spreadsheet,
       reorder columns (GRID-21 to GRID-24)

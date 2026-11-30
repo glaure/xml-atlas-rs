@@ -293,6 +293,11 @@ mod tests {
         let history = git.history(10).unwrap();
         let first = history.last().unwrap();
         let ctx = Context::default();
+        let target = crate::compare_view::Target {
+            tab: egui::Id::unique("tab"),
+            side: xml_atlas_engine::diff::Side::Right,
+            revision: 0,
+        };
         let mut state = crate::compare_view::start(
             &ctx,
             (
@@ -307,6 +312,7 @@ mod tests {
                 "doc.xml".into(),
                 Input::Bytes(Arc::new(std::fs::read(&file).unwrap())),
             ),
+            target,
         );
         for _ in 0..500 {
             state.poll(&ctx);

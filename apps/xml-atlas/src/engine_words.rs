@@ -4,7 +4,9 @@
 //! build until it is given its words.
 
 use xml_atlas_engine::command::CommandError;
+use xml_atlas_engine::diff::Side;
 use xml_atlas_engine::git::GitError;
+use xml_atlas_engine::merge::MergeError;
 use xml_atlas_engine::problems::Message;
 use xml_atlas_engine::references::check::{Remark, RuleName};
 use xml_atlas_engine::references::{Invalid, PathPart, Reason};
@@ -62,6 +64,21 @@ pub fn step_name(lang: Lang, step: &StepName) -> String {
         },
         StepName::TakeAll(count) => lang.step_take_all(*count as u64),
         StepName::Other(name) => name.clone(),
+    }
+}
+
+/// Why a take in the compare view was refused (DIFF-20).
+pub fn merge_error(lang: Lang, error: &MergeError) -> String {
+    match error {
+        MergeError::NotWellFormed(Side::Left) => lang.merge_left_not_well_formed().into(),
+        MergeError::NotWellFormed(Side::Right) => lang.merge_right_not_well_formed().into(),
+        MergeError::Stale => lang.merge_stale().into(),
+        MergeError::NoSuchDifference(number) => lang.merge_no_difference(&number.to_string()),
+        MergeError::Truncated => lang.merge_truncated().into(),
+        MergeError::Nothing => lang.merge_nothing().into(),
+        MergeError::RootElement => lang.merge_root().into(),
+        MergeError::UndeclaredPrefix { prefix, element } => lang.merge_prefix(prefix, element),
+        MergeError::Command(error) => command_error(lang, error),
     }
 }
 
@@ -558,6 +575,39 @@ mod tests {
         for part in given {
             assert!(german.contains(part), "{part} in {german}");
         }
+    }
+
+    #[test]
+    fn refused_takes() {
+        refusal(
+            merge_error,
+            MergeError::NotWellFormed(Side::Left),
+            &["wohlgeformt"],
+        );
+        refusal(
+            merge_error,
+            MergeError::NotWellFormed(Side::Right),
+            &["wohlgeformt"],
+        );
+        for error in [
+            MergeError::Stale,
+            MergeError::Truncated,
+            MergeError::Nothing,
+            MergeError::RootElement,
+        ] {
+            refusal(merge_error, error, &[]);
+        }
+        refusal(merge_error, MergeError::NoSuchDifference(17), &["17"]);
+        let prefix = MergeError::UndeclaredPrefix {
+            prefix: "maß".into(),
+            element: "maß:Größe".into(),
+        };
+        refusal(merge_error, prefix, &["maß", "<maß:Größe>"]);
+        refusal(
+            merge_error,
+            MergeError::Command(CommandError::NoSuchPath("/Maß".into())),
+            &["/Maß"],
+        );
     }
 
     #[test]

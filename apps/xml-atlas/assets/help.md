@@ -139,7 +139,12 @@ Format and Diagram. Resting the pointer on a button names it. View > Toolbar hid
   open up to it.
 - Ignore comments and Ignore processing instructions, above the texts, leave those out and
   compare again.
-- Both texts are read only and nothing is changed. Close comparison goes back to the document.
+- Take from the other side makes the chosen difference in your document as it is there;
+  Take all takes every difference in one step. Only your document changes: the other file or
+  revision is only read. Each take can be undone, and the comparison follows your document.
+  An element that only one side has is taken whole.
+- Both texts are read only. Close comparison goes back to the document. The comparison
+  belongs to its tab and closes with it.
 
 ## Formatting
 

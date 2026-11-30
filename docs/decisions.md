@@ -2169,8 +2169,13 @@ reference preview's comments in English; the German words for the main terms
   user did not open to edit); building a third merged document (a new kind of document and a
   way to start it); a three-way merge with a common ancestor (needs one, and a git revision
   is only sometimes it).
-- **Open:** keys and buttons (DIFF-22); whether an element taken whole can be taken in
-  parts (DIFF-23).
+- **Decided (owner, 2026-11-30), both as proposed:** a button each for *Take from* and
+  *Take all*, with no keys (DIFF-22); an element on one side only is taken whole
+  (DIFF-23).
+- **In the window:** the engine makes the edit from the copy that was compared, and the
+  window applies it only to a tab that still holds that text, so the tab's index, which
+  edits keep up to date in parts, is never matched against the comparison's. The view
+  follows the tab by its revision number, a comparison of two numbers per frame.
 - **Cost:** the comparison also keeps the length and a 64-bit hash of each document's bytes,
   so that a take can tell the documents changed (DIFF-20): computed beside the element hashes
   on a thread each. Measured 2026-11-30, release build, five runs each of `main` and this
