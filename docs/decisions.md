@@ -2171,7 +2171,12 @@ reference preview's comments in English; the German words for the main terms
   is only sometimes it).
 - **Open:** keys and buttons (DIFF-22); whether an element taken whole can be taken in
   parts (DIFF-23).
-- **Cost:** none until built; the comparison it follows costs what DIFF-7 says.
+- **Cost:** the comparison also keeps the length and a 64-bit hash of each document's bytes,
+  so that a take can tell the documents changed (DIFF-20): computed beside the element hashes
+  on a thread each. Measured 2026-11-30, release build, five runs each of `main` and this
+  change taken in turn: two 100 MiB files that are the same, median 247 ms against 264 ms;
+  one against a 110 MiB copy of it with other layout, 371 ms against 363 ms. A take costs a
+  pass over the bytes to check them, then the edit of the parts.
 
 About D44 and D45, split view and localization (owner, 2026-11-26), asked one by one, all
 as proposed: one document in at most 4 views, menus and close buttons without keys, the last

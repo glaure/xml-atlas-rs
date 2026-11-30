@@ -319,12 +319,12 @@ pub fn resolve(doc: &Document, path: &str) -> Result<NodeId, CommandError> {
 
 /// The lines a span stands on alone: from the start of its first line to after the line
 /// ending of its last, when only whitespace shares those lines with it.
-struct OwnLines {
-    lines: Range<usize>,
-    ends_with_newline: bool,
+pub(crate) struct OwnLines {
+    pub(crate) lines: Range<usize>,
+    pub(crate) ends_with_newline: bool,
 }
 
-fn own_lines(src: &[u8], span: Range<usize>) -> Option<OwnLines> {
+pub(crate) fn own_lines(src: &[u8], span: Range<usize>) -> Option<OwnLines> {
     let start = src[..span.start]
         .iter()
         .rposition(|&b| b == b'\n')
@@ -363,7 +363,7 @@ fn element(doc: &Document, id: NodeId) -> Result<&xml_atlas_xml::Node, CommandEr
     }
 }
 
-fn name(doc: &Document, id: NodeId) -> String {
+pub(crate) fn name(doc: &Document, id: NodeId) -> String {
     String::from_utf8_lossy(doc.index.name(&doc.src, id)).into_owned()
 }
 
@@ -424,7 +424,7 @@ pub(crate) fn as_parsed_chars(chars: impl Iterator<Item = char>) -> impl Iterato
 /// Text content escaped: `&`, `<` and `>` as entities, a line feed as `newline`, and a
 /// carriage return as a character reference so that it survives (a parser would turn a bare
 /// one into a line feed).
-fn escape_text(s: &str, newline: &[u8]) -> String {
+pub(crate) fn escape_text(s: &str, newline: &[u8]) -> String {
     let newline = std::str::from_utf8(newline).expect("ASCII");
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {

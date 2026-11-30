@@ -58,6 +58,20 @@ enum Command {
         #[arg(long, default_value_t = xml_atlas_engine::diff::DEFAULT_MAX_DIFFERENCES)]
         limit: usize,
     },
+    /// Take the differences of SOURCE into TARGET, by structure, and print the result; the
+    /// files are not changed unless `-o` names one. Every difference is taken, or only those
+    /// given with `--take`, numbered from 1 as `diff` lists them. Every other byte of TARGET
+    /// stays as it was. Exits with 1 when it cannot merge, and says why.
+    Merge {
+        target: PathBuf,
+        source: PathBuf,
+        /// Take only this difference; repeat for several.
+        #[arg(long = "take", value_name = "N")]
+        take: Vec<usize>,
+        /// Write the result to this file, atomically, instead of printing it.
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+    },
     /// Re-indent a file. A settings comment in the file ("Indentation Settings") overrides the
     /// options given here.
     Format {
@@ -239,6 +253,12 @@ fn main() -> anyhow::Result<()> {
     match Cli::parse().command {
         Command::Stats { file, repeat } => stats(&file, repeat.max(1)),
         Command::Mcp { window } => mcp::run(window),
+        Command::Merge {
+            target,
+            source,
+            take,
+            output,
+        } => merge(&target, &source, &take, output.as_deref()),
         Command::Diff {
             files,
             revs,
@@ -747,6 +767,52 @@ fn diff(
     }
     if !result.is_equal() {
         std::process::exit(1);
+    }
+    Ok(())
+}
+
+/// Takes differences of `source` into `target` and prints the result, or writes it (DIFF-21).
+fn merge(
+    target: &Path,
+    source: &Path,
+    take: &[usize],
+    output: Option<&Path>,
+) -> anyhow::Result<()> {
+    use std::io::Write as _;
+    use xml_atlas_engine::diff::{DiffOptions, Side, compare};
+    use xml_atlas_engine::merge;
+    let open =
+        |file: &Path| Document::open(file).with_context(|| format!("opening {}", file.display()));
+    let (mut target_doc, source_doc) = (open(target)?, open(source)?);
+    // Every difference listed: a merge of some of them would be a merge of the wrong ones.
+    let options = DiffOptions {
+        max_differences: usize::MAX,
+        ..DiffOptions::default()
+    };
+    let comparison = compare(&target_doc, &source_doc, &options);
+    if !comparison.is_equal() {
+        let edit = if take.is_empty() {
+            merge::take_all(&target_doc, &source_doc, &comparison, Side::Left)
+        } else {
+            // Numbered from 1, as `diff` lists them.
+            let indexes: Vec<usize> = take.iter().map(|n| n.wrapping_sub(1)).collect();
+            merge::take_some(&target_doc, &source_doc, &comparison, Side::Left, &indexes)
+        }
+        .map_err(|e| match e {
+            merge::MergeError::NoSuchDifference(i) => anyhow::anyhow!(
+                "there is no difference {}: {} are listed",
+                i.wrapping_add(1),
+                comparison.differences.len()
+            ),
+            other => anyhow::Error::new(other),
+        })?;
+        target_doc.apply(edit)?;
+    }
+    let bytes = target_doc.encoded()?;
+    match output {
+        Some(path) => xml_atlas_engine::save_atomic(path, &bytes)
+            .with_context(|| format!("writing {}", path.display()))?,
+        None => std::io::stdout().write_all(&bytes)?,
     }
     Ok(())
 }

@@ -18,7 +18,8 @@ and keep every other byte as it was (AGENTS.md, rule 7). Rules not built yet are
 - **DIFF-2** `[built]` Layout is not a difference: whitespace between tags, indentation,
   line endings, a byte order mark, the encoding, the order of attributes, the quote
   character of a value, `<a/>` against `<a></a>`, and how a character is written (`&#233;`,
-  `&amp;`, CDATA against plain text). Text is compared with its inner whitespace as it is;
+  `&amp;`, CDATA against plain text, a CRLF or CR in text against LF, as an XML parser reads
+  them). Text is compared with its inner whitespace as it is;
   text of whitespace alone is not compared, as the index keeps none (`<a> </a>` equals
   `<a/>`). The XML declaration and the DOCTYPE are not compared either.
 - **DIFF-3** `[built]` The children of two matched elements are paired in order, in two
@@ -111,7 +112,7 @@ read and never written.
   source. The compare view names which is which, and *Take from <source>* applies the chosen
   difference to the document. With two revisions from the CLI, or two files none of which is
   a tab, there is no target and no merge.
-- **DIFF-16** `[planned]` What taking one difference does to the document, by the kind of
+- **DIFF-16** `[built]` What taking one difference does to the document, by the kind of
   difference (DIFF-1):
 
   | Difference | Taken from the source it |
@@ -119,37 +120,47 @@ read and never written.
   | element, comment or processing instruction only in the source | inserts it |
   | the same only in the document | deletes it |
   | text that differs | replaces the text with the source's |
-  | attribute only in the source | adds it, after the attribute before it in the source that the element has too, else last |
+  | attribute only in the source | adds it, last in the start tag |
   | attribute only in the document | removes it |
   | attribute whose value differs | gives it the source's value |
 
   A moved element is a removal and an addition (DIFF-1), so taking both moves it.
-- **DIFF-17** `[planned]` Every other byte stays as it was (AGENTS.md, rule 7). What is
+- **DIFF-17** `[built]` Every other byte stays as it was (AGENTS.md, rule 7). What is
   inserted is the source's own bytes for that part, as written there, not a copy made from
-  its values; a replaced text or value is written escaped as the document's own text is.
-  Where the new neighbours stand on lines of their own, an inserted element or comment gets a
-  line of its own with their indentation and line ending; between text it is put in place
-  without a line break. Where an inserted element goes: after the element before it in the
-  source if the document has that one (it is paired with it, DIFF-3), else at the start of
-  its parent; a parent that is not in the document makes the difference one that cannot be
-  taken until its parent has been.
-- **DIFF-18** `[planned]` Each take is one undo step of the document, named by what it does
-  (*Take element <b> from <file>*). *Take all* applies every difference in one undo step.
-  Both are edits through the engine (rule 4): the same function for the window, the CLI and
+  its values, with the target's line endings; a replaced text or value is written escaped
+  as the document's own text is, and a CDATA section stays one where the new text allows it.
+  Where the new neighbours stand on lines of their own, an inserted element, comment or
+  processing instruction gets lines of its own with their indentation, and its inner lines
+  move from the source's indentation to that, except where a line begins inside text, CDATA,
+  a comment or an attribute value: that whitespace is content and stays. Without such
+  neighbours it is put in place with no line break, and into an element written `<a/>` after
+  the element is opened up (once, however many parts go in). Where it goes: after the element
+  before it in the source if the document has that one (it is paired with it, DIFF-3), else at
+  the start of its parent. Every difference is below an element that both documents have, so
+  its place always exists.
+- **DIFF-18** `[built]` Each take is one undo step of the document, named by what it does
+  (*Take <b>*, *Take comment*, *Take text of <b>*, *Take k of <b>*), without the other file's
+  name, which the engine does not know. *Take all* applies every difference in one undo step
+  (*Take all (3 differences)*). Both are edits through the engine (rule 4):
+  `merge::take`, `take_all` and `take_some`, the same functions for the window, the CLI and
   later the MCP server.
 - **DIFF-19** `[planned]` After a take the view compares again, on a thread (as for DIFF-4),
   with the document as it now is: the taken difference is gone, the selection goes to the
   next one. The document side of the view follows the tab, also for other edits made in it;
   the tab's own undo takes a merge back and the view follows that too.
-- **DIFF-20** `[planned]` A difference that no longer fits the document (it changed since the
-  comparison, or the part's place is gone) is refused with a reason and nothing is changed; so
-  is any take while the document or the source is not well-formed, as the other commands
-  refuse (EDIT-5). An element taken from the source that uses a namespace prefix the
-  document does not declare at that place is refused as well, with the prefix named.
-- **DIFF-21** `[planned]` The CLI: `xml-atlas-cli merge TARGET SOURCE` prints TARGET with
-  every difference from SOURCE taken; `--take N` (repeatable, numbered as `diff` lists them
-  from 1) takes only those; `-o FILE` writes the result atomically instead of printing it.
-  TARGET is never changed unless `-o` names it. Exit code 0 when it merged, 1 when it refused.
+- **DIFF-20** `[built]` A take is refused with a reason, and nothing is changed, when the
+  comparison no longer matches the documents (each keeps the length and a hash of its bytes
+  from when it was compared), when either is not well-formed, when only some of the
+  differences are listed (*take all*), when there is nothing to take, when the root elements
+  differ in name (a document has one), and when an element taken from the source uses a
+  namespace prefix that the document does not declare at that place or inside the element
+  itself (the prefix is named).
+- **DIFF-21** `[built]` The CLI: `xml-atlas-cli merge TARGET SOURCE` prints TARGET with
+  every difference from SOURCE taken, in TARGET's encoding; `--take N` (repeatable, numbered
+  as `diff` lists them from 1) takes only those; `-o FILE` writes the result atomically
+  instead of printing it. TARGET is never changed unless `-o` names it. Exit code 0 when it
+  merged (also when there was nothing to take: TARGET comes out as it was), 1 when it
+  refused, with the reason on stderr.
 
 ## Order of work
 
@@ -166,12 +177,13 @@ read and never written.
 4. Git revisions (DIFF-12, DIFF-13). Built: the engine's `git` module, `diff --rev` and the
    revision window. Tests run git in a repository of their own, and do nothing where git is
    not installed.
-5. Merging (DIFF-15 to DIFF-21), D48. The rules and the decision come first, with no code.
-   Then the engine's take of one difference and of all, with its tests and `xml-atlas-cli
-   merge`; then the compare view's buttons and keys, and the view following the tab.
-   Tests: each kind of difference in DIFF-16, and a document with a byte order mark, CRLF
-   and non-ASCII text keeps every other byte; undo takes it back; a stale difference is
-   refused; merging every difference makes the two compare equal.
+5. Merging (DIFF-15 to DIFF-21), D48. The rules and the decision, built. Then the engine's
+   take of one difference, of some and of all, and `xml-atlas-cli merge`: built, with tests for
+   each kind of difference in DIFF-16 in both directions, indentation and line endings, a
+   byte order mark and non-ASCII text, undo, every refusal of DIFF-20, and a copy of each of
+   ten real-world files (other encodings, mixed content, CDATA, namespaces) changed in three
+   places taking and giving those changes until the two compare equal. Last, the compare
+   view's buttons and keys, and the view following the tab (DIFF-15, DIFF-19, DIFF-22).
 
 ## Acceptance tests
 
