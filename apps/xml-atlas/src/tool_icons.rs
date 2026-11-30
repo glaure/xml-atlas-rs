@@ -1,4 +1,5 @@
-//! Toolbar icons (`docs/spec/window.md`, WIN-5).
+//! Toolbar icons (`docs/spec/window.md`, WIN-5), and the compare view's Take buttons
+//! (`docs/spec/diff.md`, DIFF-22).
 //!
 //! Drawn as shapes, as the tree's icons are (TREE-11), rather than taken from a font: the
 //! symbols the toolbar used are missing from the fonts egui finds on Windows, which showed
@@ -6,8 +7,10 @@
 //! is greyed out with a disabled button.
 
 use egui::{
-    Color32, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind, Ui, pos2, vec2,
+    Atom, Button, Color32, IdSalt, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind,
+    Ui, pos2, vec2,
 };
+use xml_atlas_engine::diff::Side;
 
 /// Width and height of a toolbar button.
 const BUTTON: f32 = 24.0;
@@ -39,12 +42,16 @@ pub enum Tool {
     FollowText,
     /// View > Diagram (D36).
     Diagram,
+    /// Take from the other side, into the document on this side (DIFF-22).
+    Take(Side),
+    /// Take all, into the document on this side.
+    TakeAll(Side),
 }
 
 impl Tool {
-    /// Every tool, in toolbar order.
+    /// Every tool, in toolbar order, then the compare view's.
     #[cfg(test)]
-    pub const ALL: [Tool; 15] = [
+    pub const ALL: [Tool; 19] = [
         Tool::New,
         Tool::Open,
         Tool::Save,
@@ -60,6 +67,10 @@ impl Tool {
         Tool::Format,
         Tool::Diagram,
         Tool::FollowText,
+        Tool::Take(Side::Left),
+        Tool::Take(Side::Right),
+        Tool::TakeAll(Side::Left),
+        Tool::TakeAll(Side::Right),
     ];
 }
 
@@ -79,6 +90,20 @@ pub fn toggle(ui: &mut Ui, enabled: bool, tool: Tool, on: bool, tip: &str) -> bo
         .on_hover_text(tip)
         .on_disabled_hover_text(tip)
         .clicked()
+}
+
+/// A button with `tool`'s icon before its `label`, greyed out unless `enabled`.
+pub fn labelled(ui: &mut Ui, enabled: bool, tool: Tool, label: &str) -> Response {
+    ui.add_enabled_ui(enabled, |ui| {
+        let icon = IdSalt::new("tool-icon");
+        let button = Button::new((Atom::custom(icon, vec2(ICON, ICON)), label)).atom_ui(ui);
+        if let Some(rect) = button.rect(icon) {
+            let color = ui.style().interact(&button.response).fg_stroke.color;
+            draw(ui.painter(), rect.center(), tool, color);
+        }
+        button.response
+    })
+    .inner
 }
 
 /// Draws `tool`'s icon centred on `center`, `color` for its lines and fills.
@@ -284,6 +309,23 @@ pub fn draw(painter: &Painter, center: Pos2, tool: Tool, color: Color32) {
                 color,
                 Stroke::NONE,
             ));
+        }
+        Tool::Take(to) | Tool::TakeAll(to) => {
+            // An arrow, or two for all, into a bar on the side of the document that takes.
+            let x = |x: f32| if to == Side::Right { l + rt - x } else { x };
+            painter.line_segment(
+                [pos2(x(l + 1.5), t + 1.0), pos2(x(l + 1.5), b - 1.0)],
+                Stroke::new(2.0, color),
+            );
+            let rows: &[f32] = if matches!(tool, Tool::TakeAll(_)) {
+                &[t + 3.5, b - 3.5]
+            } else {
+                &[t + 7.0]
+            };
+            for &y in rows {
+                line(vec![pos2(x(rt - 0.5), y), pos2(x(l + 7.0), y)]);
+                fill(arrow_head(x(l + 3.5), y, x(l + 8.0), 3.0));
+            }
         }
         Tool::Diagram => {
             // A box joined to two boxes right of it, as the diagram lays out a path's

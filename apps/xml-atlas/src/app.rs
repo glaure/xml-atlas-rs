@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use egui::{Key, KeyboardShortcut, Modifiers, RichText, ThemePreference, Ui};
 use xml_atlas_engine::command::CommandError;
+use xml_atlas_engine::diff::Side;
 use xml_atlas_engine::rules_folder::Unusable;
 use xml_atlas_engine::xml::{NodeId, NodeKind, ROOT};
 use xml_atlas_engine::{
@@ -89,7 +90,7 @@ pub struct App {
     /// The compare view, in the place of the tab's own views while it is there (DIFF-8).
     compare: Option<crate::compare_view::State>,
     /// The window that lists the file's revisions (DIFF-12).
-    revisions: Option<crate::revision_picker::Picker>,
+    revisions: Option<(crate::revision_picker::Picker, crate::compare_view::Target)>,
     /// File > Settings… (WIN-11).
     settings_window: crate::settings_window::SettingsWindow,
     /// The rules files in the configuration folder (REF-13).
@@ -1054,9 +1055,9 @@ impl App {
     /// Tools > Compare with…: asks for the second file and compares it with the active
     /// document as it is now (DIFF-8).
     fn compare_with(&mut self, ctx: &egui::Context) {
-        let Some(open) = self.docs.active() else {
+        if self.docs.is_empty() {
             return;
-        };
+        }
         let dialog = rfd::FileDialog::new()
             .add_filter(
                 "XML",
@@ -1068,6 +1069,14 @@ impl App {
         let Some(path) = dialog.pick_file() else {
             return;
         };
+        self.compare_file(ctx, path);
+    }
+
+    /// Compares the active document, on the left, with the file at `path`.
+    fn compare_file(&mut self, ctx: &egui::Context, path: PathBuf) {
+        let Some(open) = self.docs.active() else {
+            return;
+        };
         let name = open.doc.path.as_deref().map(file_name).unwrap_or_default();
         use crate::compare_view::{Input, start};
         let right = (file_name(&path), Input::File(path));
@@ -1075,6 +1084,7 @@ impl App {
             ctx,
             (name, Input::Bytes(Arc::clone(&open.doc.src))),
             right,
+            target_of(open, Side::Left),
         ));
     }
 
@@ -1086,19 +1096,21 @@ impl App {
         let Some(path) = open.doc.path.as_deref() else {
             return;
         };
-        self.revisions = Some(crate::revision_picker::Picker::open(
+        let picker = crate::revision_picker::Picker::open(
             ctx,
             path,
             file_name(path),
             Arc::clone(&open.doc.src),
-        ));
+        );
+        // The document goes on the right (DIFF-12), with the text it has now.
+        self.revisions = Some((picker, target_of(open, Side::Right)));
     }
 
     /// The revision window, and the compare view it starts.
     fn revision_window(&mut self, ctx: &egui::Context) {
         use crate::revision_picker::Request;
         let lang = self.lang();
-        let Some(picker) = &mut self.revisions else {
+        let Some((picker, target)) = &mut self.revisions else {
             return;
         };
         match picker.show(ctx, lang) {
@@ -1106,9 +1118,136 @@ impl App {
             Request::Close => self.revisions = None,
             Request::Compare(choice) => {
                 let (left, right) = *choice;
+                let target = *target;
                 self.revisions = None;
-                self.compare = Some(crate::compare_view::start(ctx, left, right));
+                // The view shows on its tab, which may not be the active one any more.
+                if let Some(i) = self.docs.position(|o| o.id == target.tab) {
+                    self.docs.select(i);
+                    self.compare = Some(crate::compare_view::start(ctx, left, right, target));
+                }
             }
+        }
+    }
+
+    /// The keys of the active tab's views: the diagram, Find, XPath, Go to line, and moving
+    /// and editing in tree and grid. While the compare view stands in their place (DIFF-8)
+    /// they do nothing, so that none changes what cannot be seen, as Delete would.
+    fn view_shortcuts(&mut self, ctx: &egui::Context) {
+        if self.comparing() {
+            return;
+        }
+        // Before Ctrl+D (Duplicate), which would match it too.
+        if !self.docs.is_empty() && ctx.input_mut(|i| i.consume_shortcut(&crate::diagram::TOGGLE)) {
+            self.settings.show_diagram(!self.settings.diagram);
+        }
+        // Before Find's: F3 steps through the XPath results while their bar is open, and
+        // through a diagram box's elements while the find bar is closed.
+        self.xpath.shortcuts(ctx, self.docs.active_mut());
+        if self.settings.diagram
+            && !self.find.visible
+            && let Some(open) = self.docs.active_mut()
+        {
+            crate::diagram::shortcuts(ctx, open);
+        }
+        self.find.shortcuts(ctx, self.docs.active_mut());
+        self.goto.shortcuts(ctx, !self.docs.is_empty());
+        if self.confirm.is_none()
+            && let Some(open) = self.docs.active_mut()
+        {
+            // A hidden grid takes no keys: they go to the tree.
+            let grid_shown = self.settings.grid;
+            if !grid_shown && open.keys == Pane::Grid {
+                open.keys = Pane::Tree;
+            }
+            crate::nav::handle(ctx, open);
+        }
+    }
+
+    /// Whether the compare view stands in the place of the active tab's views (DIFF-8).
+    fn comparing(&self) -> bool {
+        let tab = self.compare.as_ref().map(|s| s.tab());
+        tab.is_some() && self.docs.active().map(|o| o.id) == tab
+    }
+
+    /// Draws the compare view when the active tab has one, and does what was asked of it.
+    /// `false` when the tab's own views are to be drawn.
+    fn compare_views(&mut self, ui: &mut Ui) -> bool {
+        let ctx = ui.ctx().clone();
+        // A comparison closes with its tab.
+        if let Some(tab) = self.compare.as_ref().map(|s| s.tab())
+            && self.docs.position(|o| o.id == tab).is_none()
+        {
+            self.compare = None;
+        }
+        let lang = self.lang();
+        // Asked here: the menu or a tab click may have changed the tab this frame.
+        let comparing = self.comparing();
+        let (true, Some(state)) = (comparing, &mut self.compare) else {
+            return false;
+        };
+        use crate::compare_view as cv;
+        state.poll(&ctx);
+        if let cv::State::Shown(c) = state {
+            if let Some(open) = self.docs.active() {
+                c.follow(&ctx, &open.doc);
+            }
+            // Shift+F8 first: F8 would match it too (DIFF-9, DIFF-14).
+            if keys::consume(&ctx, &cv::PREVIOUS) {
+                c.step(-1);
+            } else if keys::consume(&ctx, &cv::NEXT) {
+                c.step(1);
+            }
+        }
+        let font = self.settings.text_font.font_id();
+        let request = cv::show(
+            ui,
+            state,
+            lang,
+            &self.settings.format,
+            self.settings.word_wrap,
+            &font,
+        );
+        match request {
+            cv::Request::None => {}
+            cv::Request::Close => self.compare = None,
+            cv::Request::Take => self.take_difference(false),
+            cv::Request::TakeAll => self.take_difference(true),
+        }
+        true
+    }
+
+    /// Take from the other side, or Take all, of the compare view (DIFF-15 to DIFF-20): the
+    /// engine's edit, applied to the tab as one undo step.
+    fn take_difference(&mut self, all: bool) {
+        use crate::compare_view::State;
+        let lang = self.lang();
+        let (true, Some(State::Shown(c))) = (self.comparing(), &mut self.compare) else {
+            return;
+        };
+        let Some(open) = self.docs.active_mut() else {
+            return;
+        };
+        open.settle();
+        // The tab changed since it was compared: the view compares again first.
+        if open.doc.revision() != c.target.revision {
+            return;
+        }
+        let refused = |why: &str| Note::refused(lang.status_refused(lang.cannot_take(), why));
+        let edit = match c.take(all) {
+            Ok(edit) => edit,
+            Err(e) => {
+                self.notice = Some(refused(&crate::engine_words::merge_error(lang, &e)));
+                return;
+            }
+        };
+        let step = crate::engine_words::step_name(lang, edit.label());
+        match open.edit(|doc| doc.apply(edit).map(|()| true)) {
+            Ok(_) => {
+                open.cursor_to_change();
+                c.taken(all);
+                self.notice = Some(Note::info(step));
+            }
+            Err(e) => self.notice = Some(refused(&crate::engine_words::edit_error(lang, &e))),
         }
     }
 
@@ -1973,31 +2112,7 @@ impl eframe::App for App {
         if let Some(open) = self.docs.active_mut() {
             open.scan_grid(&ctx);
         }
-        // Before Ctrl+D (Duplicate), which would match it too.
-        if !self.docs.is_empty() && ctx.input_mut(|i| i.consume_shortcut(&crate::diagram::TOGGLE)) {
-            self.settings.show_diagram(!self.settings.diagram);
-        }
-        // Before Find's: F3 steps through the XPath results while their bar is open, and
-        // through a diagram box's elements while the find bar is closed.
-        self.xpath.shortcuts(&ctx, self.docs.active_mut());
-        if self.settings.diagram
-            && !self.find.visible
-            && let Some(open) = self.docs.active_mut()
-        {
-            crate::diagram::shortcuts(&ctx, open);
-        }
-        self.find.shortcuts(&ctx, self.docs.active_mut());
-        self.goto.shortcuts(&ctx, !self.docs.is_empty());
-        if self.confirm.is_none()
-            && let Some(open) = self.docs.active_mut()
-        {
-            // A hidden grid takes no keys: they go to the tree.
-            let grid_shown = self.settings.grid;
-            if !grid_shown && open.keys == Pane::Grid {
-                open.keys = Pane::Tree;
-            }
-            crate::nav::handle(&ctx, open);
-        }
+        self.view_shortcuts(&ctx);
 
         egui::Panel::top("menu").show(ui, |ui| self.menu(ui));
         if self.settings.toolbar {
@@ -2027,32 +2142,7 @@ impl eframe::App for App {
             open.set_references(library.as_ref());
         }
 
-        if self.compare.is_some() && self.docs.is_empty() {
-            self.compare = None;
-        }
-        if let Some(state) = &mut self.compare {
-            use crate::compare_view as cv;
-            state.poll(&ctx);
-            if let cv::State::Shown(c) = state {
-                // Shift+F8 first: F8 would match it too (DIFF-9, DIFF-14).
-                if keys::consume(&ctx, &cv::PREVIOUS) {
-                    c.step(-1);
-                } else if keys::consume(&ctx, &cv::NEXT) {
-                    c.step(1);
-                }
-            }
-            let font = self.settings.text_font.font_id();
-            let request = cv::show(
-                ui,
-                state,
-                lang,
-                &self.settings.format,
-                self.settings.word_wrap,
-                &font,
-            );
-            if request == cv::Request::Close {
-                self.compare = None;
-            }
+        if self.compare_views(ui) {
             return;
         }
         let Some(open) = self.docs.active_mut() else {
@@ -2669,7 +2759,7 @@ impl Open {
 
     /// Rebuilds tree, grid and problems when `change` changed the index but not the text,
     /// keeping what is selected and expanded; nothing scrolls.
-    fn refresh(&mut self, change: impl FnOnce(&mut Document) -> bool) {
+    pub(crate) fn refresh(&mut self, change: impl FnOnce(&mut Document) -> bool) {
         let text_scroll = self.scroll_text_to;
         if let Ok(true) = self.edit(|doc| Ok(change(doc))) {
             self.scroll_text_to = text_scroll;
@@ -2798,6 +2888,15 @@ fn shorten_left(s: &str, max: usize) -> String {
     }
     let tail: String = s.chars().skip(count - (max - 1)).collect();
     format!("…{tail}")
+}
+
+/// `open` as the document of a comparison, on `side`, with the text it has now.
+fn target_of(open: &Open, side: Side) -> crate::compare_view::Target {
+    crate::compare_view::Target {
+        tab: open.id,
+        side,
+        revision: open.doc.revision(),
+    }
 }
 
 /// Whether two paths name the same file: equal, or equal once links and `..` are resolved.
@@ -3847,5 +3946,309 @@ mod tests {
         assert_eq!(written(German), english);
         assert_eq!(written(Japanese), english);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// An app that compares its one tab, holding `src`, with a file that holds `other`;
+    /// drawn until the comparison is shown.
+    fn comparing_app(name: &str, src: &str, other: &str) -> (egui::Context, App, PathBuf) {
+        let dir =
+            std::env::temp_dir().join(format!("xml-atlas-take-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("Quelle.xml");
+        std::fs::write(&path, other).unwrap();
+        let ctx = egui::Context::default();
+        let cc = eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut app = App::new(&cc, Vec::new(), None);
+        app.settings = Settings::default();
+        app.add_document(Document::from_bytes(src.as_bytes().to_vec()));
+        app.compare_file(&ctx, path);
+        settle_comparison(&ctx, &mut app);
+        (ctx, app, dir)
+    }
+
+    /// One frame of the compare view and the keys of the views it covers, without the rest
+    /// of the window, which would write the settings. The texts it drew, with where they are.
+    fn compare_frame(
+        ctx: &egui::Context,
+        app: &mut App,
+        events: Vec<egui::Event>,
+    ) -> Vec<(String, egui::Rect)> {
+        let input = egui::RawInput {
+            events,
+            focused: true,
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1280.0, 820.0),
+            )),
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| {
+            app.view_shortcuts(ui.ctx());
+            app.compare_views(ui);
+        });
+        out.textures_delta.clear();
+        drawn_texts(out.shapes)
+    }
+
+    fn drawn_texts(shapes: Vec<egui::epaint::ClippedShape>) -> Vec<(String, egui::Rect)> {
+        shapes
+            .into_iter()
+            .filter_map(|s| match s.shape {
+                egui::Shape::Text(t) => Some((
+                    t.galley.text().to_owned(),
+                    t.galley.rect.translate(t.pos.to_vec2()),
+                )),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Draws until the view has compared the tab's text as it is now.
+    fn settle_comparison(ctx: &egui::Context, app: &mut App) -> Vec<(String, egui::Rect)> {
+        use crate::compare_view::State;
+        let mut calm = 0;
+        for _ in 0..1000 {
+            let texts = compare_frame(ctx, app, Vec::new());
+            let revision = app.docs.active().map(|o| o.doc.revision());
+            let current = matches!(&app.compare, Some(State::Shown(c))
+                if Some(c.target.revision) == revision);
+            let busy = texts.iter().any(|(t, _)| t == "Comparing again…");
+            calm = if current && !busy { calm + 1 } else { 0 };
+            if calm == 3 {
+                return texts;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        panic!("the comparison did not settle");
+    }
+
+    fn click_text(ctx: &egui::Context, app: &mut App, text: &str) {
+        let texts = settle_comparison(ctx, app);
+        let found = texts.iter().find(|(t, _)| t == text);
+        let pos = found
+            .unwrap_or_else(|| panic!("no {text:?} in {texts:?}"))
+            .1
+            .center();
+        let button = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        compare_frame(ctx, app, vec![egui::Event::PointerMoved(pos)]);
+        compare_frame(ctx, app, vec![button(true)]);
+        compare_frame(ctx, app, vec![button(false)]);
+    }
+
+    fn shown(app: &App) -> &crate::compare_view::Compare {
+        match &app.compare {
+            Some(crate::compare_view::State::Shown(c)) => c,
+            _ => panic!("no comparison shown"),
+        }
+    }
+
+    /// DIFF-15, DIFF-18, DIFF-19: the buttons take into the tab, with every other byte as it
+    /// was; the view compares again and goes to the next difference; Undo takes the last
+    /// take back and the view follows; the other file is not written.
+    #[test]
+    fn the_buttons_take_into_the_tab_and_the_view_follows() {
+        let src = "\u{feff}<r id=\"1\">\r\n  <t>Größe</t>\r\n  <u/>\r\n  <v>x</v>\r\n</r>\r\n";
+        let other = "<r id='2'><t>Maß</t><v>x</v></r>";
+        let (ctx, mut app, dir) = comparing_app("buttons", src, other);
+        let bytes = |app: &App| app.docs.active().unwrap().doc.src.to_vec();
+        assert_eq!(shown(&app).result.differences.len(), 3);
+        let texts = settle_comparison(&ctx, &mut app);
+        let has = |part: &str| texts.iter().any(|(t, _)| t.contains(part));
+        assert!(
+            has("(this document)") && has("Quelle.xml (only read)"),
+            "{texts:?}"
+        );
+
+        // Nothing is chosen: the button does nothing.
+        click_text(&ctx, &mut app, "Take from Quelle.xml");
+        assert_eq!(bytes(&app), src.as_bytes());
+
+        // The attribute: its value only, in the document's own quotes.
+        let Some(crate::compare_view::State::Shown(c)) = &mut app.compare else {
+            panic!()
+        };
+        c.step(1);
+        click_text(&ctx, &mut app, "Take from Quelle.xml");
+        let first = src.replace("id=\"1\"", "id=\"2\"");
+        assert_eq!(bytes(&app), first.as_bytes());
+        assert_eq!(app.notice.as_ref().unwrap().text, "Take id of <r>");
+        settle_comparison(&ctx, &mut app);
+        assert_eq!(shown(&app).result.differences.len(), 2);
+        // The next one is chosen.
+        assert_eq!(shown(&app).selected, Some(0));
+
+        click_text(&ctx, &mut app, "Take from Quelle.xml");
+        let second = first.replace("Größe", "Maß");
+        assert_eq!(bytes(&app), second.as_bytes());
+        settle_comparison(&ctx, &mut app);
+        assert_eq!(shown(&app).result.differences.len(), 1);
+
+        // Undo takes the last one back, and the view follows the tab.
+        app.undo();
+        assert_eq!(bytes(&app), first.as_bytes());
+        settle_comparison(&ctx, &mut app);
+        assert_eq!(shown(&app).result.differences.len(), 2);
+
+        // Take all is one step.
+        click_text(&ctx, &mut app, "Take all");
+        settle_comparison(&ctx, &mut app);
+        assert!(shown(&app).result.is_equal());
+        let all = second.replace("\r\n  <u/>", "");
+        assert_eq!(bytes(&app), all.as_bytes());
+        app.undo();
+        assert_eq!(bytes(&app), first.as_bytes());
+        assert_eq!(
+            std::fs::read(dir.join("Quelle.xml")).unwrap(),
+            other.as_bytes()
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// DIFF-15, DIFF-20: a tab whose file is not UTF-8 holds UTF-8 text, and a take changes
+    /// that text; a take that is refused says why and changes nothing.
+    #[test]
+    fn a_take_works_on_a_latin_1_tab_and_a_refusal_gives_its_reason() {
+        let latin1 =
+            b"<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?>\n<r><t>Gr\xF6\xDFe</t></r>\n";
+        let (ctx, mut app, dir) = comparing_app("latin1", "<r/>", "<r><t>Maß</t></r>");
+        app.docs.close(0);
+        app.add_document(Document::from_bytes(latin1.to_vec()));
+        app.compare_file(&ctx, dir.join("Quelle.xml"));
+        let before = app.docs.active().unwrap().doc.src.to_vec();
+        click_text(&ctx, &mut app, "Take all");
+        let after = String::from_utf8(app.docs.active().unwrap().doc.src.to_vec()).unwrap();
+        assert_eq!(
+            after,
+            String::from_utf8(before).unwrap().replace("Größe", "Maß")
+        );
+
+        std::fs::write(dir.join("Quelle.xml"), "<s/>").unwrap();
+        app.compare_file(&ctx, dir.join("Quelle.xml"));
+        click_text(&ctx, &mut app, "Take all");
+        assert_eq!(
+            app.notice.as_ref().unwrap().text,
+            "Cannot take: The root elements differ, and a document has only one"
+        );
+        assert_eq!(
+            app.docs.active().unwrap().doc.src.to_vec(),
+            after.as_bytes()
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// DIFF-8, DIFF-19: the comparison belongs to its tab. Another tab shows its own views
+    /// and nothing can be taken into it; the tab's keys do nothing while the comparison
+    /// covers its views; closing the tab closes the comparison.
+    #[test]
+    fn the_comparison_belongs_to_its_tab() {
+        let src = "<r><a/><b/></r>";
+        let (ctx, mut app, dir) = comparing_app("tab", src, "<r><a/></r>");
+        let open = app.docs.active_mut().unwrap();
+        let a = xml_atlas_engine::command::resolve(&open.doc, "/r/a").unwrap();
+        open.select(a);
+        open.keys = Pane::Tree;
+        let delete = |pressed| egui::Event::Key {
+            key: Key::Delete,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        };
+        let press = |ctx: &egui::Context, app: &mut App| {
+            compare_frame(ctx, app, vec![delete(true)]);
+            compare_frame(ctx, app, vec![delete(false)]);
+        };
+        press(&ctx, &mut app);
+        assert_eq!(app.docs.active().unwrap().doc.src.to_vec(), src.as_bytes());
+        // Without the comparison the same key deletes, so the check above can fail.
+        let compare = app.compare.take();
+        press(&ctx, &mut app);
+        assert_eq!(app.docs.active().unwrap().doc.src.to_vec(), b"<r><b/></r>");
+        app.compare = compare;
+
+        app.add_document(Document::from_bytes(b"<r/>".to_vec()));
+        assert!(!app.comparing());
+        app.take_difference(true);
+        assert_eq!(app.docs.active().unwrap().doc.src.to_vec(), b"<r/>");
+
+        app.docs.select(0);
+        assert!(app.comparing());
+        app.docs.close(0);
+        compare_frame(&ctx, &mut app, Vec::new());
+        assert!(app.compare.is_none());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// DIFF-22, LANG-15: in German the buttons are German, a long name is shortened, and the
+    /// bar cuts nothing off, in a window 900 wide too.
+    #[test]
+    fn the_compare_bar_in_german_stays_in_the_window() {
+        use crate::compare_view::{Input, State, Target, show, start};
+        let ctx = egui::Context::default();
+        let long = "ein-sehr-langer-Dateiname-mit-Größe-und-Maß-2026.xml";
+        let bytes = |text: &str| Input::Bytes(Arc::new(text.as_bytes().to_vec()));
+        let mut state = start(
+            &ctx,
+            ("a.xml".into(), bytes("<r a='1'/>")),
+            (long.into(), bytes("<r a='2'/>")),
+            Target {
+                tab: egui::Id::unique("tab"),
+                side: Side::Left,
+                revision: 0,
+            },
+        );
+        for _ in 0..500 {
+            state.poll(&ctx);
+            if matches!(state, State::Shown(_)) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        for width in [1280.0, 900.0] {
+            let mut texts = Vec::new();
+            for _ in 0..4 {
+                let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, 700.0));
+                let input = egui::RawInput {
+                    screen_rect: Some(screen),
+                    ..Default::default()
+                };
+                let mut out = ctx.run_ui(input, |ui| {
+                    let font = egui::FontId::monospace(13.0);
+                    let format = FormatOptions::default();
+                    show(ui, &mut state, Lang::De, &format, false, &font);
+                });
+                out.textures_delta.clear();
+                texts = drawn_texts(out.shapes);
+            }
+            let bar: Vec<_> = texts.iter().filter(|(_, r)| r.top() < 60.0).collect();
+            for part in [
+                "Aus ein-sehr-langer-Dateiname-mit-Gr… übernehmen",
+                "Alle übernehmen",
+                "Vergleich schließen",
+                "Verarbeitungsanweisungen ignorieren",
+            ] {
+                assert!(
+                    bar.iter().any(|(t, _)| t == part),
+                    "{width} {part}: {bar:?}"
+                );
+            }
+            for (i, (text, rect)) in bar.iter().enumerate() {
+                assert!(
+                    rect.left() >= -1.0 && rect.right() <= width + 1.0,
+                    "{width}: {text:?} leaves the window: {rect:?}"
+                );
+                for (other, o) in bar.iter().skip(i + 1) {
+                    assert!(
+                        !rect.shrink(1.0).intersects(o.shrink(1.0)),
+                        "{width}: {text:?} overlaps {other:?}"
+                    );
+                }
+            }
+        }
     }
 }

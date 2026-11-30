@@ -1,9 +1,11 @@
-//! The compare view (`docs/spec/diff.md`, DIFF-8 to DIFF-11): the active document on the left,
-//! another file on the right, the differences between them in a list and marked in both texts.
+//! The compare view (`docs/spec/diff.md`, DIFF-8 to DIFF-23): a tab's document beside
+//! another file or revision, the differences between them in a list and marked in both texts.
 //!
 //! Both sides are the text view, read only, with the differences tinted and signed in the
-//! gutter. The comparison and the second file's reading run on a thread of their own; the view
-//! says so until they are done. Nothing here changes either document.
+//! gutter. The comparison and the other side's reading run on a thread of their own; the view
+//! says so until they are done. The document's side is a copy of the tab's text, compared
+//! again when the tab changes (DIFF-19). Nothing here changes a document: a take is made as
+//! an edit by the engine from the compared copy, and the app applies it to the tab.
 
 use std::ops::Range;
 use std::path::PathBuf;
@@ -11,14 +13,20 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use egui::{Key, KeyboardShortcut, Modifiers, RichText, ScrollArea, Ui};
-use xml_atlas_engine::Document;
-use xml_atlas_engine::FormatOptions;
-use xml_atlas_engine::diff::{Change, Comparison, DiffOptions, Part, compare, compare_indexed};
+use xml_atlas_engine::diff::{
+    Change, Comparison, DiffOptions, Part, Side, compare, compare_indexed,
+};
 use xml_atlas_engine::git::GitFile;
+use xml_atlas_engine::merge::{self, MergeError};
 use xml_atlas_engine::xml::{NONE, NodeKind, ROOT};
 
 use crate::app::Open;
 use crate::lang::Lang;
+use crate::tool_icons::{self, Tool};
+use xml_atlas_engine::{Document, Edit, FormatOptions};
+
+/// The most of the source's name that the button to take from it shows (DIFF-22).
+const NAME_ON_BUTTON: usize = 32;
 
 /// The next difference (DIFF-9, DIFF-14).
 pub const NEXT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::F8);
@@ -35,19 +43,34 @@ pub struct Mark {
     pub attribute: Option<String>,
 }
 
+/// The open document of a comparison, which takes change (DIFF-15).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Target {
+    /// The tab's [`Open::id`].
+    pub tab: egui::Id,
+    /// The side that shows it.
+    pub side: Side,
+    /// The tab's [`Document::revision`] whose text that side holds.
+    pub revision: u64,
+}
+
 /// What the compare view is doing.
 pub enum State {
     /// Reading the second file and comparing, on a thread.
     Running(Running),
     Shown(Box<Compare>),
-    /// The second file could not be read.
-    Failed(String),
+    /// The other side could not be read.
+    Failed {
+        tab: egui::Id,
+        why: String,
+    },
 }
 
 pub struct Running {
     rx: Receiver<Result<Built, String>>,
     left_name: String,
     right_name: String,
+    target: Target,
 }
 
 struct Built {
@@ -64,12 +87,22 @@ pub struct Compare {
     pub selected: Option<usize>,
     left_name: String,
     right_name: String,
+    pub target: Target,
+    /// The difference to choose when the comparison after a take is there (DIFF-19).
+    then_select: Option<usize>,
     /// The list shows this row on the next frame.
     reveal: bool,
     /// What is left out of the comparison (DIFF-4).
     options: DiffOptions,
-    /// The comparison with other options, on a thread, until it is done.
-    pending: Option<Receiver<Comparison>>,
+    /// A new comparison, on a thread, until it is done.
+    pending: Option<Receiver<Again>>,
+}
+
+/// What comparing again gives.
+struct Again {
+    result: Comparison,
+    /// The document's side read anew, with the tab's revision it was read at.
+    document: Option<(Box<Document>, u64)>,
 }
 
 /// What the user asked of the view this frame.
@@ -77,6 +110,10 @@ pub struct Compare {
 pub enum Request {
     None,
     Close,
+    /// Take the chosen difference into the document (DIFF-15).
+    Take,
+    /// Take every difference, as one step (DIFF-18).
+    TakeAll,
 }
 
 /// Where one side's text comes from.
@@ -114,11 +151,12 @@ impl Input {
 }
 
 /// Starts comparing `left` with `right`, each with the name the view shows for it (DIFF-8,
-/// DIFF-12).
+/// DIFF-12). `target` says which of them is the tab's document.
 pub fn start(
     ctx: &egui::Context,
     (left_name, left): (String, Input),
     (right_name, right): (String, Input),
+    target: Target,
 ) -> State {
     let (tx, rx) = channel();
     let ctx = ctx.clone();
@@ -145,10 +183,21 @@ pub fn start(
         rx,
         left_name,
         right_name,
+        target,
     })
 }
 
 impl State {
+    /// The tab the comparison belongs to: the view shows while it is the active one, and
+    /// closes with it (DIFF-8).
+    pub fn tab(&self) -> egui::Id {
+        match self {
+            State::Running(run) => run.target.tab,
+            State::Shown(c) => c.target.tab,
+            State::Failed { tab, .. } => *tab,
+        }
+    }
+
     /// Takes the result when the thread is done.
     pub fn poll(&mut self, ctx: &egui::Context) {
         let State::Running(run) = self else { return };
@@ -158,21 +207,29 @@ impl State {
                     std::mem::take(&mut run.left_name),
                     std::mem::take(&mut run.right_name),
                 );
-                *self = State::Shown(Box::new(Compare::new(built, l, r)));
+                *self = State::Shown(Box::new(Compare::new(built, l, r, run.target)));
             }
-            Ok(Err(e)) => *self = State::Failed(e),
+            Ok(Err(why)) => {
+                *self = State::Failed {
+                    tab: run.target.tab,
+                    why,
+                }
+            }
             Err(TryRecvError::Empty) => {
                 ctx.request_repaint_after(std::time::Duration::from_millis(100))
             }
             Err(TryRecvError::Disconnected) => {
-                *self = State::Failed("the comparison stopped".into())
+                *self = State::Failed {
+                    tab: run.target.tab,
+                    why: "the comparison stopped".into(),
+                }
             }
         }
     }
 }
 
 impl Compare {
-    fn new(built: Built, left_name: String, right_name: String) -> Self {
+    fn new(built: Built, left_name: String, right_name: String, target: Target) -> Self {
         let (lm, rm) = (marks(&built.result, true), marks(&built.result, false));
         let side = |doc: Document, name: &str, marks: Vec<Mark>| {
             let mut open = Open::new(doc, egui::Id::unique(name));
@@ -187,15 +244,74 @@ impl Compare {
             selected: None,
             left_name,
             right_name,
+            target,
+            then_select: None,
             reveal: false,
             options: DiffOptions::default(),
             pending: None,
         }
     }
 
-    /// Compares again with other options, on a thread (DIFF-4); the old result stays until the
-    /// new one is there.
-    fn compare_again(&mut self, ctx: &egui::Context) {
+    /// The tab's document is `doc` now: when its text is not the one compared, reads and
+    /// compares it again (DIFF-19). Call every frame; it costs nothing while nothing
+    /// changed.
+    pub fn follow(&mut self, ctx: &egui::Context, doc: &Document) {
+        if self.pending.is_none() && doc.revision() != self.target.revision {
+            self.compare_again(ctx, Some((Arc::clone(&doc.src), doc.revision())));
+        }
+    }
+
+    /// The edit for the tab's document that takes the chosen difference, or all of them
+    /// (DIFF-16 to DIFF-18). It fits the text of [`Target::revision`].
+    pub fn take(&self, all: bool) -> Result<Edit, MergeError> {
+        let (left, right) = (&self.left.doc, &self.right.doc);
+        let side = self.target.side;
+        match (all, self.selected) {
+            (true, _) => merge::take_all(left, right, &self.result, side),
+            (false, Some(i)) => merge::take(left, right, &self.result, side, i),
+            (false, None) => Err(MergeError::Nothing),
+        }
+    }
+
+    /// A take was applied to the tab: the next difference is chosen once the view has
+    /// compared again (DIFF-19). The taken one is gone then, so the next has its number.
+    pub fn taken(&mut self, all: bool) {
+        self.then_select = if all { None } else { self.selected };
+    }
+
+    /// Why the chosen difference, or all of them, cannot be taken now, in the window's
+    /// language; `None` when the button is on.
+    fn why_not(&self, lang: Lang, all: bool) -> Option<String> {
+        let error = |e: MergeError| crate::engine_words::merge_error(lang, &e);
+        if self.pending.is_some() {
+            Some(lang.compare_again().to_owned())
+        } else if self.result.left_error.is_some() {
+            Some(error(MergeError::NotWellFormed(Side::Left)))
+        } else if self.result.right_error.is_some() {
+            Some(error(MergeError::NotWellFormed(Side::Right)))
+        } else if all && self.result.truncated {
+            Some(error(MergeError::Truncated))
+        } else if self.result.differences.is_empty() {
+            Some(error(MergeError::Nothing))
+        } else if !all && self.selected.is_none() {
+            Some(lang.compare_choose_first().to_owned())
+        } else {
+            None
+        }
+    }
+
+    /// The name of the side that is not the tab's document (DIFF-15).
+    fn source_name(&self) -> &str {
+        match self.target.side {
+            Side::Left => &self.right_name,
+            Side::Right => &self.left_name,
+        }
+    }
+
+    /// Compares again on a thread, with the options as they are now (DIFF-4) and, when
+    /// `text` is given, with the tab's new text on the document's side; the old result stays
+    /// until the new one is there.
+    fn compare_again(&mut self, ctx: &egui::Context, text: Option<(Arc<Vec<u8>>, u64)>) {
         let (tx, rx) = channel();
         let (ls, li) = (
             Arc::clone(&self.left.doc.src),
@@ -206,8 +322,23 @@ impl Compare {
             Arc::clone(&self.right.doc.index),
         );
         let (options, ctx) = (self.options, ctx.clone());
+        let side = self.target.side;
         std::thread::spawn(move || {
-            let _ = tx.send(compare_indexed(&ls, &li, &rs, &ri, &options));
+            let document = text.map(|(text, revision)| {
+                let doc = Document::from_utf8(text.as_ref().clone());
+                (Box::new(doc), revision)
+            });
+            let new = document.as_ref().map(|(d, _)| (&d.src, &d.index));
+            let (ls, li) = match new {
+                Some(new) if side == Side::Left => new,
+                _ => (&ls, &li),
+            };
+            let (rs, ri) = match new {
+                Some(new) if side == Side::Right => new,
+                _ => (&rs, &ri),
+            };
+            let result = compare_indexed(ls, li, rs, ri, &options);
+            let _ = tx.send(Again { result, document });
             ctx.request_repaint();
         });
         self.pending = Some(rx);
@@ -217,14 +348,34 @@ impl Compare {
     fn poll_again(&mut self, ctx: &egui::Context) {
         let Some(rx) = &self.pending else { return };
         match rx.try_recv() {
-            Ok(result) => {
+            Ok(Again { result, document }) => {
                 self.pending = None;
+                let followed = document.is_some();
+                if let Some((fresh, revision)) = document {
+                    let open = match self.target.side {
+                        Side::Left => &mut self.left,
+                        Side::Right => &mut self.right,
+                    };
+                    // As for a file read again: what is expanded and scrolled to stays.
+                    open.refresh(|doc| {
+                        doc.reload_from(*fresh);
+                        true
+                    });
+                    self.target.revision = revision;
+                }
                 self.left.diff_marks = marks(&result, true);
                 self.right.diff_marks = marks(&result, false);
                 self.result = result;
                 self.selected = None;
                 self.left.mark = None;
                 self.right.mark = None;
+                // The tab may have changed again meanwhile: the next frame follows.
+                ctx.request_repaint();
+                if followed && let Some(i) = self.then_select.take() {
+                    let n = self.result.differences.len();
+                    // After the last one comes the first, as for Next.
+                    self.select(if i < n { i } else { 0 });
+                }
             }
             Err(TryRecvError::Empty) => {
                 ctx.request_repaint_after(std::time::Duration::from_millis(100));
@@ -262,6 +413,14 @@ impl Compare {
             None => 0,
         };
         self.select(next as usize);
+    }
+}
+
+/// A name as the button shows it: its start, with `…` for the rest.
+fn shortened(name: &str) -> String {
+    match name.char_indices().nth(NAME_ON_BUTTON) {
+        Some((at, _)) => format!("{}…", &name[..at]),
+        None => name.to_owned(),
     }
 }
 
@@ -324,7 +483,7 @@ pub fn show(
                 }
             });
         }
-        State::Failed(why) => {
+        State::Failed { why, .. } => {
             egui::CentralPanel::default().show(ui, |ui| {
                 ui.label(lang.compare_failed(why));
                 if ui.button(lang.compare_close()).clicked() {
@@ -375,6 +534,45 @@ fn shown(
             {
                 c.step(1);
             }
+            // Take from the other side, and Take all (DIFF-15, DIFF-22): no keys.
+            let source = c.source_name();
+            // The arrows point to the side that takes.
+            let to = c.target.side;
+            for (all, icon, label, tip, asked) in [
+                (
+                    false,
+                    Tool::Take(to),
+                    lang.compare_take(&shortened(source)),
+                    lang.compare_take_tip(source),
+                    Request::Take,
+                ),
+                (
+                    true,
+                    Tool::TakeAll(to),
+                    lang.compare_take_all().to_owned(),
+                    lang.compare_take_all_tip(source),
+                    Request::TakeAll,
+                ),
+            ] {
+                let why = c.why_not(lang, all);
+                let mut button =
+                    tool_icons::labelled(ui, why.is_none(), icon, &label).on_hover_text(tip);
+                if let Some(why) = why {
+                    button = button.on_disabled_hover_text(why);
+                }
+                if button.clicked() {
+                    request = asked;
+                }
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.button(lang.compare_close()).clicked() {
+                    request = Request::Close;
+                }
+            });
+        });
+        // What is listed and what is left out, on a line of their own.
+        ui.horizontal_wrapped(|ui| {
+            let n = c.result.differences.len();
             if c.result.truncated {
                 ui.label(RichText::new(lang.compare_truncated(&n.to_string())).weak());
             }
@@ -387,17 +585,12 @@ fn shown(
             );
             if options != c.options {
                 c.options = options;
-                c.compare_again(ui.ctx());
+                c.compare_again(ui.ctx(), None);
             }
             if c.pending.is_some() {
                 ui.spinner();
                 ui.label(RichText::new(lang.compare_again()).weak());
             }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button(lang.compare_close()).clicked() {
-                    request = Request::Close;
-                }
-            });
         });
         for (name, error) in [
             (&c.left_name, &c.result.left_error),
@@ -440,11 +633,17 @@ fn shown(
             let selected = c.selected;
             ui.columns(2, |cols| {
                 let [left, right] = cols else { return };
-                for (ui, name, open) in [
-                    (left, &c.left_name, &mut c.left),
-                    (right, &c.right_name, &mut c.right),
+                for (ui, side, name, open) in [
+                    (left, Side::Left, &c.left_name, &mut c.left),
+                    (right, Side::Right, &c.right_name, &mut c.right),
                 ] {
-                    ui.label(RichText::new(name).strong());
+                    // Which side a take changes, and which is only read (DIFF-15).
+                    let title = if side == c.target.side {
+                        lang.compare_side_document(name)
+                    } else {
+                        lang.compare_side_source(name)
+                    };
+                    ui.add(egui::Label::new(RichText::new(title).strong()).truncate());
                     if open.mark.is_none() && selected.is_some() {
                         ui.label(RichText::new(lang.compare_only_other_side()).weak());
                     }
@@ -498,12 +697,25 @@ mod tests {
         }
     }
 
+    /// The left side is a tab's document, as for Compare with….
+    fn target() -> Target {
+        Target {
+            tab: egui::Id::unique("tab"),
+            side: Side::Left,
+            revision: 0,
+        }
+    }
+
+    fn compared(left: &str, right: &str) -> Compare {
+        Compare::new(built(left, right), "a.xml".into(), "b.xml".into(), target())
+    }
+
     fn sample() -> Compare {
         // Non-ASCII text, a byte order mark and CRLF on the left; the right is laid out
         // differently and differs in three places.
         let left = "\u{feff}<r id=\"1\">\r\n  <t>Größe</t>\r\n  <u/>\r\n</r>\r\n";
         let right = "<r id='2'><t>Grösse</t></r>";
-        Compare::new(built(left, right), "a.xml".into(), "b.xml".into())
+        compared(left, right)
     }
 
     /// DIFF-9: F8 and Shift+F8 step through the differences in order and go round; each
@@ -602,6 +814,7 @@ mod tests {
             &ctx,
             ("a.xml".into(), Input::Bytes(Arc::new(b"<a/>".to_vec()))),
             ("b.xml".into(), Input::File(missing)),
+            target(),
         );
         for _ in 0..500 {
             state.poll(&ctx);
@@ -610,7 +823,7 @@ mod tests {
             }
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
-        let State::Failed(why) = &state else {
+        let State::Failed { why, .. } = &state else {
             panic!("not failed");
         };
         assert!(why.contains("no-such-file.xml"), "{why}");
@@ -630,6 +843,7 @@ mod tests {
             &ctx,
             ("a.xml".into(), Input::Bytes(left)),
             ("b.xml".into(), Input::File(path)),
+            target(),
         );
         for _ in 0..500 {
             state.poll(&ctx);
@@ -649,13 +863,13 @@ mod tests {
     fn the_options_compare_again() {
         let left = "<r><!--a--><?p 1?><x k=\"1\"/></r>";
         let right = "<r><!--b--><?p 2?><x k=\"2\"/></r>";
-        let mut c = Compare::new(built(left, right), "a.xml".into(), "b.xml".into());
+        let mut c = compared(left, right);
         assert_eq!(c.result.differences.len(), 3);
         c.step(1);
         let ctx = egui::Context::default();
         c.options.ignore_comments = true;
         c.options.ignore_processing_instructions = true;
-        c.compare_again(&ctx);
+        c.compare_again(&ctx, None);
         for _ in 0..500 {
             c.poll_again(&ctx);
             if c.pending.is_none() {
@@ -683,7 +897,7 @@ mod tests {
     fn choosing_a_difference_opens_the_trees() {
         let left = "<a><b><c x=\"1\"><d/></c></b></a>";
         let right = "<a><b><c x=\"2\"><d/></c></b></a>";
-        let mut c = Compare::new(built(left, right), "a.xml".into(), "b.xml".into());
+        let mut c = compared(left, right);
         let b = |open: &Open| {
             open.doc
                 .index
@@ -796,6 +1010,7 @@ mod tests {
             &ctx,
             ("a.xml".into(), Input::Bytes(Arc::new(tab.src.to_vec()))),
             ("b.xml".into(), Input::File(path)),
+            target(),
         );
         for _ in 0..500 {
             state.poll(&ctx);
