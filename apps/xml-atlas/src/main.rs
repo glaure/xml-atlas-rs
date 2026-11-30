@@ -11,6 +11,7 @@ mod app;
 mod attribute_table;
 mod bookmarks;
 mod cell_pane;
+mod command_line;
 mod compare_view;
 mod diagram;
 mod diagram_svg;
@@ -71,11 +72,16 @@ const ICON_PNG: &[u8] = include_bytes!("../assets/icon-64.png");
 
 fn main() -> eframe::Result {
     env_logger::init();
-    // Each file named opens in its own tab (OPEN-1, OPEN-5).
-    let paths: Vec<std::path::PathBuf> = std::env::args_os()
-        .skip(1)
-        .map(std::path::PathBuf::from)
-        .collect();
+    let (paths, merge_tool) = match command_line::parse(std::env::args_os().skip(1).collect()) {
+        Ok(command_line::Start::Open(paths)) => (paths, None),
+        Ok(command_line::Start::Merge(tool)) => (Vec::new(), Some(tool)),
+        Err(e) => {
+            log::error!("{e}");
+            std::process::exit(1);
+        }
+    };
+    // For git's merge tool the exit code says whether the result was saved (DIFF-39).
+    let saved = merge_tool.as_ref().map(|tool| tool.saved.clone());
     // Files from Finder, the Dock and `open` (D26); elsewhere they come as arguments.
     #[cfg(target_os = "macos")]
     let opened = Some(macos_open::listen());
@@ -115,7 +121,11 @@ fn main() -> eframe::Result {
         Box::new(move |cc| {
             app_started.store(true, std::sync::atomic::Ordering::Relaxed);
             let opened = app_opened.lock().ok().and_then(|mut o| o.take());
-            Ok(Box::new(app::App::new(cc, paths, opened)))
+            let mut app = app::App::new(cc, paths, opened);
+            if let Some(tool) = merge_tool {
+                app.run_merge_tool(&cc.egui_ctx, tool);
+            }
+            Ok(Box::new(app))
         }),
     );
     // OpenGL failed before there was a window: start again with wgpu. A second event loop is
@@ -144,6 +154,9 @@ fn main() -> eframe::Result {
             Ok(s) => std::process::exit(s.code().unwrap_or(1)),
             Err(e) => log::error!("cannot start again with wgpu: {e}"),
         }
+    }
+    if result.is_ok() && saved.is_some_and(|saved| !saved.get()) {
+        std::process::exit(1);
     }
     result
 }

@@ -190,6 +190,27 @@ Mauszeiger auf einer Schaltfläche, erscheint ihr Name. Ansicht > Symbolleiste b
   Ergebnis darf Meine ersetzen, wenn Sie die Rückfrage des Systems bestätigen; über der
   Basis oder der anderen Datei wird es nie gespeichert.
 
+## Zusammenführen mit git
+
+XML Atlas kann das Programm sein, das git startet, um einen Konflikt in einer XML-Datei zu lösen. Es ändert selbst keine git-Einstellungen. Dazu im Repository einmal Folgendes ausführen (mit `--global` für alle Repositorys):
+
+- `git config merge.tool xml-atlas`
+- `git config mergetool.xml-atlas.cmd 'xml-atlas --merge "$BASE" "$LOCAL" "$REMOTE" -o "$MERGED"'`
+- `git config mergetool.xml-atlas.trustExitCode true`
+
+Wenn ein Merge mit einem Konflikt angehalten hat, `git mergetool` mit den XML-Dateien ausführen, zum Beispiel `git mergetool -- orders.xml`. Ohne Dateinamen bietet git jede Datei mit Konflikt an, auch solche, die kein XML sind.
+
+- Ein eigenes Fenster mit der Zusammenführung öffnet sich, auch wenn XML Atlas schon läuft. Die Konflikte lösen, Ergebnis speichern wählen, was ohne Rückfrage die Datei schreibt, die git erwartet, und das Fenster schließen.
+- Git hält die Datei nur dann für gelöst, wenn das Ergebnis dort gespeichert wurde. Wird das Fenster ohne Speichern geschlossen, bleibt die Datei im Konflikt.
+- Haben beide Branches die Datei neu angelegt, gibt es keine Basis, und die zwei werden ohne eine zusammengeführt. Bei einem Rebase ist Meine der Branch, auf den umgesetzt wird.
+- `xml-atlas` muss im PATH zu finden sein. Unter macOS im Befehl den ganzen Pfad angeben, zum Beispiel `/Applications/XML Atlas.app/Contents/MacOS/xml-atlas` in Anführungszeichen. Git behält eine Kopie der Datei mit `.orig` hinter dem Namen, außer `mergetool.keepBackup` ist `false`.
+
+Git kann XML-Dateien beim Zusammenführen von Branches auch selbst zusammenführen, wo es keinen Konflikt gibt:
+
+- `git config merge.xml-atlas.driver 'xml-atlas-cli merge3 %O %A %B -o %A'`
+- In der Datei `.gitattributes` des Repositorys die Zeile `*.xml merge=xml-atlas` ergänzen.
+- Bei einem Konflikt bleibt die Datei so, wie sie im eigenen Branch ist, ohne irgendetwas aus dem anderen, auch ohne die Änderungen ohne Konflikt. So nicht hinzufügen, sondern `git mergetool` ausführen.
+
 ## Formatieren
 
 - Extras > Formatieren (Strg+I) rückt das Dokument ein; geändert wird nur der Leerraum
