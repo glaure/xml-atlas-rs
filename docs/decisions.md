@@ -2126,6 +2126,28 @@ number separators in the window's own texts; the setting first in Settings > App
 reference preview's comments in English; the German words for the main terms
 (`docs/spec/language.md`).
 
+## D47: Diff compares structure (DIFF-1 to DIFF-14)
+
+- **Problem:** the roadmap lists a diff between two files and between git revisions of one,
+  and asked first whether to compare text or structure.
+- **Decided (owner, 2026-11-30):** structure, not lines; the first step is the spec and this
+  decision only.
+- **Chosen:**
+  - Elements, attributes, text, comments and processing instructions are compared. Layout
+    (whitespace between tags, indentation, line endings, byte order mark, encoding,
+    attribute order, quote style, `<a/>` against `<a></a>`, how a character is written) is
+    not a difference, so a file and its Format are equal.
+  - One engine function; the CLI, the GUI and later MCP call it (rule 4). The CLI exits with
+    1 when there are differences.
+  - Children are paired in order by kind and name, with no move detection: simple, linear
+    and symmetric.
+  - Git revisions through the `git` program, read-only.
+- **Not chosen:** a diff by line (every Format breaks it); a tree edit distance with move
+  detection (its cost grows faster than the file, and a clear result is not promised).
+- **Open:** the keys for next and previous difference (DIFF-14); a later switch for a text
+  diff.
+- **Cost:** none until built; DIFF-7 asks for numbers with each step.
+
 About D44 and D45, split view and localization (owner, 2026-11-26), asked one by one, all
 as proposed: one document in at most 4 views, menus and close buttons without keys, the last
 used view, no memory of the split; a language setting with English as the default, the guide

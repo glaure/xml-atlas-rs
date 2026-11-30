@@ -1,0 +1,114 @@
+# Diff
+
+Compare two versions of an XML file and show what changed: two files on disk, or two revisions
+of one file in git (`docs/decisions.md`, D47). The comparison is of structure, not of lines:
+a file that Format or another editor only re-laid-out has no differences. Nothing here changes
+a document (AGENTS.md, rule 7). Rules not built yet are `[planned]`.
+
+## Rules
+
+### What is compared
+
+- **DIFF-1** `[planned]` Two documents are compared as trees of elements, attributes, text,
+  comments and processing instructions. A difference is one of: an element, comment or
+  processing instruction that is only on one side; text that differs; an attribute that is
+  only on one side; an attribute whose value differs. A moved element is a removal and an
+  addition; no move is looked for.
+- **DIFF-2** `[planned]` Layout is not a difference: whitespace between tags, indentation,
+  line endings, a byte order mark, the encoding, the order of attributes, the quote
+  character of a value, `<a/>` against `<a></a>`, and how a character is written (`&#233;`,
+  `&amp;`, CDATA against plain text). Text is compared with its inner whitespace as it is;
+  only text of whitespace alone between elements is dropped, as the tree does not show it.
+- **DIFF-3** `[planned]` The children of two matched elements are paired in order: a longest
+  common subsequence of their kind and name decides which are the same element, and the
+  unpaired ones are additions and removals. Pairing looks at nothing else, not at an `id`
+  attribute. It is symmetric: swapping the two files swaps additions and removals and
+  changes nothing else.
+- **DIFF-4** `[planned]` Two options, off by default: *Ignore comments* and *Ignore
+  processing instructions*, for files that carry a tool's stamp.
+- **DIFF-5** `[planned]` A document with a parse error is compared as far as its index
+  goes (OPEN-10), with the error shown; nothing is hidden because of it.
+
+### Where it lives
+
+- **DIFF-6** `[planned]` One implementation in `crates/engine`: it takes two byte buffers
+  or two files and returns the differences as values with the node's path and byte range on
+  each side, not as text. The GUI, `xml-atlas-cli diff A B` and, later, an MCP tool call it
+  (AGENTS.md, rule 4). The CLI prints one difference per line, in English, and exits with 1
+  when there are differences and 0 when there are none.
+- **DIFF-7** `[planned]` Speed: the cost is linear in the size of both files, with no
+  per-node allocation while indexing (rule 2). Two identical 300 MiB files give no
+  differences without a second copy of either file's tree in memory. Numbers are reported
+  with the step that builds it (rule 1).
+
+### Two files
+
+- **DIFF-8** `[planned]` *Tools > Compare with…* picks a second file and opens the compare
+  view for the active tab; the file is read, not opened as a tab, and is not changed.
+- **DIFF-9** `[planned]` Side by side: the left document and the right one, each as text and
+  tree, with a list of the differences between them. Choosing a difference selects it on both
+  sides, and next and previous difference have keys (DIFF-14 is the question of which).
+  Scrolling is linked at the chosen difference only, not line by line, as the sides differ in
+  length.
+- **DIFF-10** `[planned]` Marks: green for a part only on the right, red for a part only on
+  the left, yellow for a part that differs, in the text's gutter and on the tree's rows,
+  each also with a sign (`+`, `-`, `~`), so that colour alone says nothing (as the themes do,
+  WIN-12).
+- **DIFF-11** `[planned]` The compare view is read-only. A difference is taken over to the
+  other side only through the document's usual edit commands and their undo; the compare
+  view merges nothing itself.
+
+### Two revisions
+
+- **DIFF-12** `[planned]` For a file inside a git working tree, *Tools > Compare with
+  revision…* lists the file's commits (the engine runs `git log --follow` for its path) and
+  compares the chosen one, the index or the working copy with the open document. `git` is
+  found on the path; without it, or outside a repository, the entry is greyed with its
+  reason (WIN-14). The revision's bytes come from `git show`; no file in the working tree is
+  touched and no git command that writes is run.
+- **DIFF-13** `[planned]` The same from the CLI: `xml-atlas-cli diff --rev <A> [--rev <B>]
+  FILE`; by default HEAD against the working copy.
+
+## Order of work
+
+1. These rules and D47. This step.
+2. The engine's comparison and its tests (DIFF-1 to DIFF-7), with `xml-atlas-cli diff` for
+   two files (DIFF-6). Tests: a file and its Format are equal; non-ASCII text, a byte order
+   mark and CRLF; each kind of difference; swapping the sides.
+3. The compare view for two files (DIFF-8 to DIFF-11).
+4. Git revisions (DIFF-12, DIFF-13).
+
+## Acceptance tests
+
+- Open an indented file, Format it with other settings, compare the two: no differences.
+- Change an attribute value, remove an element and add a comment: three differences, marked
+  on both sides, and the next-difference key steps through them in document order.
+- Compare a file that has CRLF, a byte order mark and non-ASCII text with a copy saved as
+  UTF-16: no differences.
+- In a repository, compare the file with its previous commit: the differences are those of
+  that commit, and `git status` afterwards shows nothing changed.
+
+## Seen in the reference programs
+
+Not looked at. Whether XML Marker or the Qt XML Atlas offer a comparison, and how they treat
+attribute order and whitespace, is to observe before step 3 (clean room, rule 3).
+
+## Decided
+
+From D47 (owner, 2026-11-30): a comparison of structure, not of text (DIFF-1, DIFF-2); the
+spec and the decision come first, with no code in this step.
+
+Added in writing these rules, for the owner to object to: pairing by order and name with no
+move detection (DIFF-1, DIFF-3); dropping only whitespace between elements (DIFF-2); the two
+options (DIFF-4); the CLI's exit codes (DIFF-6); signs next to the colours (DIFF-10); a
+read-only compare view (DIFF-11).
+
+## Decisions needed
+
+- **DIFF-14** Which keys step to the next and previous difference? F7 is listed in the
+  roadmap for *Reparse all*; F8 and Shift+F8 are free.
+
+## Questions
+
+- Is a text diff by line also wanted, as a switch, later? D47 leaves it out.
+- Should a difference in an attribute's order ever be shown? DIFF-2 says never.
