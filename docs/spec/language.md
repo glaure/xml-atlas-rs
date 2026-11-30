@@ -18,7 +18,7 @@ own texts, in what the engine says and in the guide. A rule that is not built ye
   parse errors included, why a reference finds nothing, XPath's messages and results'
   words, and the names of undo steps as *Undo* and *Redo* show them, also for a change an
   agent made.
-- **LANG-3** `[planned]` Never translated:
+- **LANG-3** `[built]` Never translated:
   - anything from a document: names, values, text, file names and paths;
   - what the CLI prints, what the MCP tools answer, the logs, and the keys and values in
     `settings.toml`, in rules files and in a document's Format settings comment (FMT-15);
@@ -28,12 +28,19 @@ own texts, in what the engine says and in the guide. A rule that is not built ye
   - the comments the reference preview adds to its text, such as `<!-- XML Atlas: finds
     nothing -->` (REF-5): they are part of that text, which can be copied and which the
     CLI's `preview` prints too. The same reason in the problems list is translated (LANG-2).
+
+  Tests hold that German keeps a document's names where the engine's messages have them,
+  that German and Japanese keep XML Atlas, XML, XPath, the encodings they name, JSON, TOML,
+  MCP, SVG, GitHub, Claude and XPath functions wherever English has them, and that the
+  preview's comment stays English. The rest is known from the code only: the CLI, the MCP
+  tools and the engine have no access to the window's language, and where a log has one of
+  the window's messages it asks for the English one.
 - **LANG-4** `[built]` Texts that come from outside the program are shown as they come,
   after a translated lead that says what failed: messages of the operating system, of the
   regular expression library and of the JSON library, and of the XML parser library where XML Atlas does not
   know the kind of error. The parser errors it knows are translated (LANG-2). The file
   dialogs are the system's and follow its language, not this setting.
-- **LANG-5** `[planned]` The language never changes a document: the bytes that Format, an
+- **LANG-5** `[done]` The language never changes a document: the bytes that Format, an
   edit or Save write are the same in every language (AGENTS.md, rule 7).
 
 ### Choosing the language
@@ -114,7 +121,7 @@ own texts, in what the engine says and in the guide. A rule that is not built ye
   in English with a comma (`1.000`, today in the diagram). No grouping is added where there
   is none. Line and column numbers, what Go to line takes, an XPath's number result and
   every value from a document are the same in every language.
-- **LANG-18** `[planned]` German uses *Sie* where it addresses the user (*Wählen Sie zuerst
+- **LANG-18** `[done]` German uses *Sie* where it addresses the user (*Wählen Sie zuerst
   ein Element aus*), and no address where that reads as well (*Zuerst ein Element wählen*).
   Never *du*. All texts and the guide use these words:
 
@@ -132,6 +139,10 @@ own texts, in what the engine says and in the guide. A rule that is not built ye
   | reference, rules file | Verweis, Regeldatei |
   | well-formed | wohlgeformt |
   | undo, redo | Rückgängig, Wiederholen |
+
+  Tests look for *du* in `de.toml` and the German guide, and for these words in each text of
+  `de.toml` whose English one has the term. Whether a text reads as well without an address
+  is a matter of judgement, which no test makes.
 
 - **LANG-19** `[built]` Japanese: `ja.toml` and `help.ja.md`. egui's own fonts have no
   Japanese characters, so while the window is Japanese a font installed on the system that

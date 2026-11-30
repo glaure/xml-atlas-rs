@@ -3789,4 +3789,63 @@ mod tests {
         );
         assert_eq!(*app.docs.active().unwrap().doc.src, broken);
     }
+
+    /// LANG-5: the same edits, Format, Compact and Save write the same bytes in every
+    /// language, and keep the names in the document's settings comment (FMT-15).
+    #[test]
+    fn saved_bytes_are_the_same_in_every_language() {
+        use crate::lang::LanguageChoice::{English, German, Japanese};
+        let src = "\u{feff}<!--Indentation Settings\r\nXML Marker: Indent Size = 3\r\n-->\r\n\
+                   <r><!-- Maß -->\r\n<Größe a=\"ü\"  b='1.5'> 1,000 </Größe><leer></leer></r>\r\n";
+        let dir = std::env::temp_dir().join(format!("xml-atlas-lang-bytes-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let written = |language: crate::lang::LanguageChoice| {
+            let ctx = egui::Context::default();
+            let cc = eframe::CreationContext::_new_kittest(ctx.clone());
+            let mut app = App::new(&cc, Vec::new(), None);
+            app.settings = Settings {
+                language,
+                ..Default::default()
+            };
+            app.add_document(Document::from_bytes(src.as_bytes().to_vec()));
+            let lang = app.lang();
+            app.docs.active_mut().unwrap().lang = lang;
+            let file = dir.join("doc.xml");
+            let mut saved = Vec::new();
+            let mut save = |app: &mut App| {
+                assert!(app.save_to(file.clone()), "{:?}", app.message);
+                saved.push(std::fs::read(&file).unwrap());
+            };
+
+            let open = app.docs.active_mut().unwrap();
+            let element = xml_atlas_engine::command::resolve(&open.doc, "/r/Größe").unwrap();
+            open.command(
+                What::Rename,
+                |d| xml_atlas_engine::command::rename(d, element, "Länge").map(Some),
+                Shift::None,
+            );
+            save(&mut app);
+            app.format_document();
+            save(&mut app);
+            app.compact_document();
+            save(&mut app);
+            app.undo();
+            save(&mut app);
+            saved
+        };
+        let english = written(English);
+        assert_eq!(
+            english[0],
+            src.replace("Größe", "Länge").as_bytes(),
+            "only the names change"
+        );
+        // Format and Compact did something, and Undo took the second back.
+        assert_ne!(english[1], english[0]);
+        assert_ne!(english[2], english[1]);
+        assert_eq!(english[3], english[1]);
+        assert!(String::from_utf8_lossy(&english[1]).contains("XML Marker: Indent Size = 3"));
+        assert_eq!(written(German), english);
+        assert_eq!(written(Japanese), english);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }
