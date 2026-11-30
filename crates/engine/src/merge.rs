@@ -55,8 +55,9 @@ pub fn take(
         .ok_or(MergeError::NoSuchDifference(index))?;
     let (t, s) = sides(left, right, target);
     let planned = plan(t, s, difference, target)?;
-    let edit = open_parents(t, planned.edit, planned.opens.into_iter().collect());
-    Ok(edit.relabel(StepName::Take(planned.taken)))
+    let mut parts = Parts::new(StepName::Take(planned.taken));
+    parts.add(planned.edit, planned.opens);
+    Ok(parts.finish(t))
 }
 
 /// Takes every difference of `comparison` into the `target` side in one edit (DIFF-18).
@@ -101,18 +102,16 @@ fn take_listed(
         return Err(MergeError::Nothing);
     }
     let (t, s) = sides(left, right, target);
-    let mut all = Edit::new(StepName::TakeAll(indexes.len()));
-    let mut opens = std::collections::BTreeSet::new();
+    let mut parts = Parts::new(StepName::TakeAll(indexes.len()));
     for index in indexes {
         let difference = comparison
             .differences
             .get(index)
             .ok_or(MergeError::NoSuchDifference(index))?;
         let planned = plan(t, s, difference, target)?;
-        opens.extend(planned.opens);
-        all = all.and(planned.edit);
+        parts.add(planned.edit, planned.opens);
     }
-    Ok(open_parents(t, all, opens))
+    Ok(parts.finish(t))
 }
 
 /// What a take does, what to call it, and the element written `<a/>` that it puts something
@@ -133,23 +132,58 @@ impl Planned {
     }
 }
 
-/// Opens up each of the elements written `<a/>`: the `/` goes, and an end tag is put after
-/// what was inserted at the end of the element.
-fn open_parents(t: &Document, edit: Edit, parents: std::collections::BTreeSet<NodeId>) -> Edit {
-    let mut closers = Edit::new(StepName::Other(String::new()));
-    let mut edit = edit;
-    for parent in parents {
-        let Some(tag) = self_closing(t, parent) else {
-            continue;
-        };
-        edit = edit.replace(tag.start..tag.start + 1, "");
-        let mut end_tag = b"</".to_vec();
-        end_tag.extend_from_slice(t.index.name(&t.src, parent));
-        end_tag.push(b'>');
-        closers = closers.replace(tag.end..tag.end, end_tag);
+/// The edits of several parts, put together into one. An element written `<a/>` that gets
+/// something is opened up once, however many parts go in: the `/` goes, and an end tag
+/// follows what is put in.
+struct Parts {
+    label: StepName,
+    /// What goes into an element that is opened up.
+    inside: Edit,
+    /// Everything else.
+    outside: Edit,
+    opens: std::collections::BTreeSet<NodeId>,
+}
+
+impl Parts {
+    fn new(label: StepName) -> Self {
+        let none = || Edit::new(StepName::Other(String::new()));
+        Self {
+            label,
+            inside: none(),
+            outside: none(),
+            opens: Default::default(),
+        }
     }
-    // Last, so that they follow what was put in at the same place.
-    edit.and(closers)
+
+    /// Adds one part's edit; `opens` is the element written `<a/>` that it goes into.
+    fn add(&mut self, edit: Edit, opens: Option<NodeId>) {
+        let none = || Edit::new(StepName::Other(String::new()));
+        match opens {
+            Some(parent) => {
+                self.opens.insert(parent);
+                self.inside = std::mem::replace(&mut self.inside, none()).and(edit);
+            }
+            None => self.outside = std::mem::replace(&mut self.outside, none()).and(edit),
+        }
+    }
+
+    fn finish(self, t: &Document) -> Edit {
+        let mut opened = Edit::new(self.label);
+        let mut closers = Edit::new(StepName::Other(String::new()));
+        for parent in self.opens {
+            let Some(tag) = self_closing(t, parent) else {
+                continue;
+            };
+            opened = opened.replace(tag.start..tag.start + 1, "");
+            let mut end_tag = b"</".to_vec();
+            end_tag.extend_from_slice(t.index.name(&t.src, parent));
+            end_tag.push(b'>');
+            closers = closers.replace(tag.end..tag.end, end_tag);
+        }
+        // At the byte after `<a/>` come, in this order, what goes into it, its end tag and
+        // what goes after it: changes at one place keep the order they are added in.
+        opened.and(self.inside).and(closers).and(self.outside)
+    }
 }
 
 /// The target and the source.
@@ -783,6 +817,24 @@ mod tests {
             ),
             "<r><a x=\"1\"><b/></a></r>"
         );
+    }
+
+    /// DIFF-17: what goes into an element written `<a/>` and what goes right after that
+    /// element, at the same byte, stay where they belong.
+    #[test]
+    fn what_follows_an_opened_element_stays_outside_it() {
+        for source in [
+            "<r><c><x/></c>text</r>",
+            "<r><c><x/></c><y/></r>",
+            "<r><c><x/>in</c>out<c2/></r>",
+        ] {
+            let target = if source.contains("c2") {
+                "<r><c/><c2/></r>"
+            } else {
+                "<r><c/></r>"
+            };
+            assert_eq!(merged(target, source, Side::Left), source);
+        }
     }
 
     /// DIFF-18: a take is one undo step with a name, and undo takes it back.
