@@ -150,7 +150,7 @@ impl Picker {
                             )
                         }
                     };
-                    if ui.selectable_label(false, label).clicked() {
+                    if zebra_row(ui, i, row_h, &label) {
                         chosen = Some(side);
                     }
                 }
@@ -163,6 +163,33 @@ impl Picker {
             None => Request::None,
         }
     }
+}
+
+/// One row of the list: every second row on a tinted ground (a zebra view), the one under
+/// the pointer a little more. Returns whether it was clicked. The text is cut at the row's
+/// edge rather than wrapped, so rows keep one height for the list to be virtualized.
+fn zebra_row(ui: &mut Ui, index: usize, height: f32, label: &str) -> bool {
+    let (rect, response) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), height),
+        egui::Sense::click(),
+    );
+    let visuals = ui.visuals();
+    if response.hovered() {
+        ui.painter()
+            .rect_filled(rect, 0.0, visuals.widgets.hovered.weak_bg_fill);
+    } else if index % 2 == 1 {
+        ui.painter().rect_filled(rect, 0.0, visuals.faint_bg_color);
+    }
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let color = ui.visuals().text_color();
+    ui.painter().with_clip_rect(rect).text(
+        egui::pos2(rect.left() + 6.0, rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        label,
+        font,
+        color,
+    );
+    response.clicked()
 }
 
 #[cfg(test)]
@@ -322,6 +349,74 @@ mod tests {
             .map(ToString::to_string)
             .collect();
         assert_eq!(lines, ["~ /r/t/text(): \"Größe\" -> \"Grösse\""]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Every second row of the list is on a tinted ground, and a click on a row still
+    /// chooses it.
+    #[test]
+    fn the_rows_are_a_zebra_and_a_click_chooses() {
+        let Some((dir, file)) = repo("zebra") else {
+            return;
+        };
+        let ctx = Context::default();
+        let mut picker = Picker::open(&ctx, &file, "doc.xml".into(), Arc::new(b"<r/>".to_vec()));
+        settled(&ctx, &mut picker);
+        let faint = ctx.global_style().visuals.faint_bg_color;
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1000.0, 700.0));
+        // A frame with the given events; the grounds of the rows and where each text is.
+        let run = |picker: &mut Picker, events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                events,
+                ..Default::default()
+            };
+            let mut request = Request::None;
+            let mut out = ctx.run_ui(input, |ui| {
+                request = picker.show(ui.ctx(), Lang::En);
+            });
+            out.textures_delta.clear();
+            let (mut grounds, mut texts) = (Vec::new(), Vec::new());
+            for shape in out.shapes {
+                match shape.shape {
+                    egui::Shape::Rect(r) if r.fill == faint => grounds.push(r.rect),
+                    egui::Shape::Text(t) => texts.push((t.galley.text().to_owned(), t.pos)),
+                    _ => {}
+                }
+            }
+            (request, grounds, texts)
+        };
+        let (_, grounds, texts) = run(&mut picker, Vec::new());
+        // Index, file on disk, two commits: the second and the fourth are tinted.
+        let y = |part: &str| {
+            texts
+                .iter()
+                .find(|(t, _)| t.contains(part))
+                .unwrap_or_else(|| panic!("{part}: {texts:?}"))
+                .1
+                .y
+        };
+        let tinted = |at: f32| grounds.iter().any(|g| g.y_range().contains(at + 3.0));
+        assert!(!tinted(y("Index (staged)")), "first row is plain");
+        assert!(tinted(y("File on disk")), "second row is tinted");
+        assert!(!tinted(y("zweite")), "third row is plain");
+        assert!(tinted(y("erste")), "fourth row is tinted");
+
+        // A click on the second row chooses the file on disk.
+        let at = egui::pos2(300.0, y("File on disk") + 5.0);
+        let press = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        run(&mut picker, vec![egui::Event::PointerMoved(at)]);
+        run(&mut picker, vec![press(true)]);
+        let (request, _, _) = run(&mut picker, vec![press(false)]);
+        let Request::Compare(choice) = request else {
+            panic!("the click chose nothing");
+        };
+        assert_eq!(choice.0.0, "doc.xml (on disk)");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
