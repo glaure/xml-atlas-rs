@@ -51,7 +51,7 @@ Things to try:
 
 ## Status
 
-Version 1.4, for Windows, Linux and macOS. What it does:
+Version 1.5, for Windows, Linux and macOS. What it does:
 
 - Opens large files on background threads: a 100 MiB file with 2.3 M elements is indexed in
   about 0.1 s (`xml-atlas-cli stats`). Views are virtualized: their work per frame depends on
@@ -70,6 +70,12 @@ Version 1.4, for Windows, Linux and macOS. What it does:
 - Several documents as tabs, recent files, light and dark theme, a notice when a file changes
   on disk.
 - Save is atomic: a crash while saving leaves the old file intact.
+- Compare two files, or a file with an earlier version in git, by structure, so that a file
+  and its formatted copy have no difference. Take single differences, or all of them, into
+  the open document. Also `xml-atlas-cli diff` and `merge`.
+- Merge two files into a new one, or three with the version both were changed from
+  (Tools > Merge files…), choosing at each conflict. Works as git's merge tool and merge
+  driver (see the built-in guide); also `xml-atlas-cli merge3`.
 - XPath 1.0 queries (Tools > XPath, and `xml-atlas-cli xpath`): checked as you type, the
   nodes in a list to step through, or a count, sum or text; well under a second on a
   300 MiB file. Agents have them too.
@@ -86,6 +92,7 @@ Version 1.4, for Windows, Linux and macOS. What it does:
 - File > Settings… with every setting; a softer light theme, and an example of each theme; a
   font of your choice for text, tree and grid; a toolbar; a built-in guide (F1). The sizes
   of the window and its panes are remembered.
+- The window in English, German or Japanese (File > Settings > Localization).
 - A notice in the status bar when a newer version is released: once a day the program asks
   GitHub for the latest release, sending nothing but its version. *Download and install…*
   there fetches the package, checks it and opens the system's installer; nothing is
