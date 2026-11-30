@@ -135,7 +135,7 @@ impl Planned {
 /// The edits of several parts, put together into one. An element written `<a/>` that gets
 /// something is opened up once, however many parts go in: the `/` goes, and an end tag
 /// follows what is put in.
-struct Parts {
+pub(crate) struct Parts {
     label: StepName,
     /// What goes into an element that is opened up.
     inside: Edit,
@@ -145,7 +145,7 @@ struct Parts {
 }
 
 impl Parts {
-    fn new(label: StepName) -> Self {
+    pub(crate) fn new(label: StepName) -> Self {
         let none = || Edit::new(StepName::Other(String::new()));
         Self {
             label,
@@ -156,7 +156,7 @@ impl Parts {
     }
 
     /// Adds one part's edit; `opens` is the element written `<a/>` that it goes into.
-    fn add(&mut self, edit: Edit, opens: Option<NodeId>) {
+    pub(crate) fn add(&mut self, edit: Edit, opens: Option<NodeId>) {
         let none = || Edit::new(StepName::Other(String::new()));
         match opens {
             Some(parent) => {
@@ -167,7 +167,7 @@ impl Parts {
         }
     }
 
-    fn finish(self, t: &Document) -> Edit {
+    pub(crate) fn finish(self, t: &Document) -> Edit {
         let mut opened = Edit::new(self.label);
         let mut closers = Edit::new(StepName::Other(String::new()));
         for parent in self.opens {
@@ -226,11 +226,11 @@ fn plan(t: &Document, s: &Document, d: &Difference, target: Side) -> Result<Plan
     match (in_target, in_source) {
         (None, Some(source)) => insert(t, s, d, source),
         (Some(target), None) => {
-            let (edit, taken) = delete(t, d, target)?;
+            let (edit, taken) = delete(t, &d.part, target)?;
             Ok(Planned::new(edit, taken))
         }
         (Some(target), Some(source)) => {
-            let (edit, taken) = replace(t, s, d, target, source)?;
+            let (edit, taken) = replace(t, s, &d.part, target, source)?;
             Ok(Planned::new(edit, taken))
         }
         (None, None) => Err(MergeError::Stale),
@@ -294,18 +294,18 @@ fn element_at(doc: &Document, head: &Range<usize>) -> Result<NodeId, MergeError>
 
 // --- a part only in the target: delete it ----------------------------------------------
 
-fn delete(
+pub(crate) fn delete(
     t: &Document,
-    d: &Difference,
+    part: &Part,
     target: &Range<usize>,
 ) -> Result<(Edit, TakenPart), MergeError> {
-    if d.part == Part::Text {
+    if *part == Part::Text {
         let element = parent_element(t, target.start);
         let edit = Edit::new(StepName::Other(String::new())).replace(target.clone(), "");
         return Ok((edit, TakenPart::Text { element }));
     }
     let id = node_at(t, target)?;
-    let taken = match d.part {
+    let taken = match part {
         Part::Element => TakenPart::Element(command::name(t, id)),
         Part::Comment => TakenPart::Comment,
         _ => TakenPart::ProcessingInstruction,
@@ -318,7 +318,7 @@ fn delete(
 }
 
 /// The node that spans exactly `range`.
-fn node_at(doc: &Document, range: &Range<usize>) -> Result<NodeId, MergeError> {
+pub(crate) fn node_at(doc: &Document, range: &Range<usize>) -> Result<NodeId, MergeError> {
     let id = doc.index.innermost_at(range.start as u64);
     if id != ROOT && doc.index.node(id).span() == *range {
         Ok(id)
@@ -339,18 +339,18 @@ fn parent_element(doc: &Document, at: usize) -> String {
 
 // --- a part that differs ---------------------------------------------------------------
 
-fn replace(
+pub(crate) fn replace(
     t: &Document,
     s: &Document,
-    d: &Difference,
+    part: &Part,
     target: &Range<usize>,
     source: &Range<usize>,
 ) -> Result<(Edit, TakenPart), MergeError> {
     let label = StepName::Other(String::new());
-    match d.part {
+    match part {
         Part::Comment | Part::ProcessingInstruction => {
             let bytes = normalized(t, &s.src[source.clone()]);
-            let taken = if d.part == Part::Comment {
+            let taken = if *part == Part::Comment {
                 TakenPart::Comment
             } else {
                 TakenPart::ProcessingInstruction
@@ -431,7 +431,11 @@ fn insert(
                 Part::Comment => TakenPart::Comment,
                 _ => TakenPart::ProcessingInstruction,
             };
-            (taken, lines_or_inline(t, s, id, label, &place, source))
+            let kids: Vec<NodeId> = t.index.children(place.parent).collect();
+            (
+                taken,
+                lines_or_inline(t, s, id, label, &place, source, &kids),
+            )
         }
     };
     Ok(Planned { edit, taken, opens })
@@ -439,7 +443,12 @@ fn insert(
 
 /// Puts `bytes` at the place, with no line break of their own; in an element written `<a/>`
 /// at its end, and the element is to be opened up (the second of the pair).
-fn inline(t: &Document, label: StepName, place: &Place, bytes: Vec<u8>) -> (Edit, Option<NodeId>) {
+pub(crate) fn inline(
+    t: &Document,
+    label: StepName,
+    place: &Place,
+    bytes: Vec<u8>,
+) -> (Edit, Option<NodeId>) {
     if let Some(tag) = self_closing(t, place.parent) {
         return (
             Edit::new(label).replace(tag.end..tag.end, bytes),
@@ -461,19 +470,25 @@ fn self_closing(t: &Document, element: NodeId) -> Option<Range<usize>> {
 /// An element, comment or processing instruction goes on lines of its own with the
 /// indentation of its new neighbours when they stand on lines of their own, and else in
 /// place (DIFF-17).
-fn lines_or_inline(
+pub(crate) fn lines_or_inline(
     t: &Document,
     s: &Document,
     part: NodeId,
     label: StepName,
     place: &Place,
     source: &Range<usize>,
+    // The children of `place.parent`, in order.
+    kids: &[NodeId],
 ) -> (Edit, Option<NodeId>) {
     let index = &t.index;
-    let kids: Vec<NodeId> = index.children(place.parent).collect();
     let span = |id: NodeId| index.node(id).span();
-    let prev = kids.iter().copied().find(|&k| span(k).end == place.at);
-    let next = kids.iter().copied().find(|&k| span(k).start >= place.at);
+    let prev = kids
+        .get(kids.partition_point(|&k| span(k).end < place.at))
+        .copied()
+        .filter(|&k| span(k).end == place.at);
+    let next = kids
+        .get(kids.partition_point(|&k| span(k).start < place.at))
+        .copied();
     let newline = t.newline();
     let own = |range: Range<usize>| own_lines(&t.src, range);
     let indent_of = |lines_start: usize, node_start: usize| t.src[lines_start..node_start].to_vec();
@@ -527,8 +542,38 @@ fn lines_or_inline(
     inline(t, label, place, normalized(t, &s.src[source.clone()]))
 }
 
+/// The element, comment or processing instruction `target` of `t` becomes `source` of `s`,
+/// moved from the indentation it has there to the one it has here.
+pub(crate) fn replace_element(
+    t: &Document,
+    target: &Range<usize>,
+    s: &Document,
+    source: &Range<usize>,
+) -> Result<Edit, MergeError> {
+    let part = node_at(s, source)?;
+    node_at(t, target)?;
+    let indent = |d: &Document, span: &Range<usize>| {
+        own_lines(&d.src, span.clone()).map(|l| d.src[l.lines.start..span.start].to_vec())
+    };
+    let raw = &s.src[source.clone()];
+    let bytes = match (indent(s, source), indent(t, target)) {
+        (Some(from), Some(to)) => {
+            let keep = unchanged_ranges(s, part);
+            let layout = Layout {
+                from: Some(&from),
+                to: &to,
+                offset: source.start,
+                keep: &keep,
+            };
+            rendered(t, raw, Some(&layout))
+        }
+        _ => normalized(t, raw),
+    };
+    Ok(Edit::new(StepName::Other(String::new())).replace(target.clone(), bytes))
+}
+
 /// `raw` with the target's line endings.
-fn normalized(t: &Document, raw: &[u8]) -> Vec<u8> {
+pub(crate) fn normalized(t: &Document, raw: &[u8]) -> Vec<u8> {
     rendered(t, raw, None)
 }
 

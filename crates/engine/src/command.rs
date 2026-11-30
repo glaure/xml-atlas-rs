@@ -325,22 +325,28 @@ pub(crate) struct OwnLines {
 }
 
 pub(crate) fn own_lines(src: &[u8], span: Range<usize>) -> Option<OwnLines> {
-    let start = src[..span.start]
-        .iter()
-        .rposition(|&b| b == b'\n')
-        .map_or(0, |i| i + 1);
-    if !src[start..span.start]
-        .iter()
-        .all(|&b| b == b' ' || b == b'\t')
-    {
+    // Only the whitespace around the span is looked at: in a file on one line, the nearest
+    // line break may be the whole file away, and a merge asks once for each part.
+    let blank = |b: &u8| matches!(b, b' ' | b'\t');
+    let start = span.start
+        - src[..span.start]
+            .iter()
+            .rev()
+            .take_while(|b| blank(b))
+            .count();
+    if start > 0 && src[start - 1] != b'\n' {
         return None;
     }
     let rest = &src[span.end..];
-    let line_end = rest.iter().position(|&b| b == b'\n');
-    let tail = &rest[..line_end.unwrap_or(rest.len())];
-    if !tail.iter().all(|&b| is_space(b)) {
-        return None;
-    }
+    let tail = rest
+        .iter()
+        .take_while(|&&b| b != b'\n' && is_space(b))
+        .count();
+    let line_end = match rest.get(tail) {
+        Some(b'\n') => Some(tail),
+        None => None,
+        Some(_) => return None,
+    };
     Some(OwnLines {
         lines: start..line_end.map_or(src.len(), |i| span.end + i + 1),
         ends_with_newline: line_end.is_some(),

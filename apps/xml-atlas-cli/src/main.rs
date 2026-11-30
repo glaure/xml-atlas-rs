@@ -72,6 +72,19 @@ enum Command {
         #[arg(short, long)]
         output: Option<PathBuf>,
     },
+    /// Merge two files that were changed from one earlier version, by structure, and print
+    /// the result: it starts as MINE, and takes what only THEIRS changed. The three files
+    /// are not changed unless `-o` names one. Exit code 0: merged; 1: there are conflicts,
+    /// which are listed, and nothing is printed or written; 2: the files cannot be merged.
+    /// As git's merge driver: `xml-atlas-cli merge3 %O %A %B -o %A`.
+    Merge3 {
+        base: PathBuf,
+        mine: PathBuf,
+        theirs: PathBuf,
+        /// Write the result to this file, atomically, instead of printing it.
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+    },
     /// Re-indent a file. A settings comment in the file ("Indentation Settings") overrides the
     /// options given here.
     Format {
@@ -259,6 +272,19 @@ fn main() -> anyhow::Result<()> {
             take,
             output,
         } => merge(&target, &source, &take, output.as_deref()),
+        Command::Merge3 {
+            base,
+            mine,
+            theirs,
+            output,
+        } => {
+            // Whatever goes wrong is 2: 1 says that there are conflicts (DIFF-33).
+            if let Err(e) = merge3([&base, &mine, &theirs], output.as_deref()) {
+                eprintln!("Error: {e:#}");
+                std::process::exit(2);
+            }
+            Ok(())
+        }
         Command::Diff {
             files,
             revs,
@@ -809,6 +835,39 @@ fn merge(
         target_doc.apply(edit)?;
     }
     let bytes = target_doc.encoded()?;
+    match output {
+        Some(path) => xml_atlas_engine::save_atomic(path, &bytes)
+            .with_context(|| format!("writing {}", path.display()))?,
+        None => std::io::stdout().write_all(&bytes)?,
+    }
+    Ok(())
+}
+
+/// Merges `mine` and `theirs`, changed from `base`, and prints the result, or writes it
+/// (DIFF-33). With conflicts it lists them and exits with 1.
+fn merge3(files: [&Path; 3], output: Option<&Path>) -> anyhow::Result<()> {
+    use std::io::Write as _;
+    use xml_atlas_engine::merge3;
+    let open =
+        |file: &Path| Document::open(file).with_context(|| format!("opening {}", file.display()));
+    let [base, mine, theirs] = files;
+    let (base, mut mine, theirs) = (open(base)?, open(mine)?, open(theirs)?);
+    let started = Instant::now();
+    let merged = merge3::merge3(&base, &mine, &theirs)?;
+    log::info!("compared in {:?}", started.elapsed());
+    let conflicts = merged.conflicts().count();
+    if conflicts > 0 {
+        for (_, conflict) in merged.conflicts() {
+            eprintln!("conflict: {conflict}");
+        }
+        eprintln!("{conflicts} conflict(s); nothing was merged");
+        std::process::exit(1);
+    }
+    if let Some(edit) = merged.edit(&base, &mine, &theirs, &Default::default())? {
+        mine.apply(edit)?;
+    }
+    log::info!("merged in {:?}", started.elapsed());
+    let bytes = mine.encoded()?;
     match output {
         Some(path) => xml_atlas_engine::save_atomic(path, &bytes)
             .with_context(|| format!("writing {}", path.display()))?,

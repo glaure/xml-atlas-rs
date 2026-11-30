@@ -33,6 +33,7 @@ pub mod git;
 pub mod grid;
 pub mod grid_cells;
 pub mod merge;
+pub mod merge3;
 pub mod problems;
 pub mod references;
 pub mod repeat;

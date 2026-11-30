@@ -2212,7 +2212,18 @@ reference preview's comments in English; the German words for the main terms
 - **Not chosen:** a merge with no base (nothing tells who changed what, so every difference
   is a question; comparing, taking and *Save As* does that today); conflict markers in the
   output (it would usually not be XML); a text merge by line (D47).
-- **Cost:** none for opening. The merge's time and memory are not known (DIFF-40).
+- **The engine (built 2026-11-30):** `merge3` walks the three trees itself, with the
+  comparison's hashes and pairing, rather than combining two comparisons: the safeguard
+  changes the pairing, and where theirs' parts go depends on what the choices remove. The
+  bytes are written by the code of a take. Testing documents made by chance found two
+  faults: text that theirs put among mine's indented elements took the indentation with it
+  (DIFF-25 now says what happens); and in the code of a take, which *Take all* and `merge`
+  had on `main`, a part put after an element written `<a/>` ended up inside it when the
+  same step put something into that element. Both are fixed, each with a test.
+- **Cost:** none for opening. A merge of three 100 MiB files takes 0.9 to 3.4 s and up to
+  1.04 GB with the command line (DIFF-40 has the cases). To keep it linear, finding whether
+  a part stands on lines of its own now looks only at the whitespace around it; it looked
+  up to the next line break, which in a file on one line is the whole file.
 
 About D44 and D45, split view and localization (owner, 2026-11-26), asked one by one, all
 as proposed: one document in at most 4 views, menus and close buttons without keys, the last
