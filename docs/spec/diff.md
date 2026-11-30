@@ -187,9 +187,11 @@ started from, the **base**, and the two changed files, **mine** and **theirs**, 
 new **result** with the changes of both (`docs/decisions.md`, D49). It is not DIFF-15 to
 DIFF-23, which change an open document.
 
-- **DIFF-24** `[planned]` (built for the CLI) The three inputs are only read. The result is written to an output
-  file, and no input is changed unless the CLI's `-o` names it (as in DIFF-21; git's merge
-  driver does that, DIFF-33). The window's Save refuses the file of an input.
+- **DIFF-24** `[done]` Merging only reads its inputs. The result is written to an output
+  file, and no input is changed unless the result is saved there: by the CLI's `-o` (as in
+  DIFF-21; git's merge driver does that, DIFF-33), or in the window **over mine**, which the
+  result is made from. The window's Save refuses the files of the base and of theirs, by
+  whatever path they are named.
 - **DIFF-25** `[done]` The result starts as the bytes of mine, and only what is taken from
   theirs, or from the base where chosen, changes it, as a take does (DIFF-17): mine's
   encoding, byte order mark, line endings, layout, XML declaration and DOCTYPE stay, and so
@@ -291,26 +293,50 @@ DIFF-23, which change an open document.
 
 #### In the window
 
-- **DIFF-35** `[planned]` *Tools > Three-way merge…* asks for the three files;
-  `xml-atlas --merge BASE MINE THEIRS -o OUT` opens the same view with an output. Reading
-  and merging run on a thread.
-- **DIFF-36** `[planned]` Mine and theirs side by side, the result below them, and a list of
-  conflicts and of changes taken without asking, each marked as which, and from which side.
-  Choosing an entry shows it in the three texts; for a conflict, the base's content is shown
-  with the choices of DIFF-29 and DIFF-30. The next and previous **unresolved** conflict
+- **DIFF-35** `[planned]` (built from the menu) *Tools > Merge files…* asks for mine,
+  theirs and, optionally, the base, with the active tab's file filled in as mine, and says
+  that they are read as saved on disk. Without a base it is a merge of two files (DIFF-41);
+  with the base's field empty it is that. Each file is chosen with a button or its path is
+  typed or pasted into the field beside it, where it can be corrected; spaces around a path
+  are not part of it, and Enter starts the merge. When the files cannot be merged, the
+  window comes back with the paths and says why. `xml-atlas --merge BASE MINE THEIRS -o OUT` (not built) opens the same
+  view with an output. Reading and merging run on a thread. Its system file dialogs are
+  waited for on a thread too, so that the window goes on answering and the system does not
+  call it not responding. The result is a new tab,
+  *Merge of <mine>*, and each merge has its own; the view stands in the place of the tab's
+  views for as long as the tab is there, also after saving. To see the result in tree and
+  grid, close its tab and open the saved file; while the tab is there, opening that file
+  shows it.
+- **DIFF-36** `[done]` Base, mine and theirs side by side, the result below them, and a
+  list of conflicts and of changes taken without asking, each marked as which, and from
+  which side; a row the list cuts off is whole on hover. Base's text marks the conflicts,
+  mine's and theirs' also what that side changed. Choosing an entry shows and highlights it
+  in each of the four texts that has it, and says so above a file that does not; for a
+  conflict the choices of DIFF-29 and DIFF-30 are shown above them, in the order of the
+  panes: base, mine, theirs, then both. No element is
+  highlighted otherwise. The next and previous **unresolved** conflict
   have buttons, and F8 and Shift+F8 step through the list as in DIFF-14. The header says how
   many conflicts are left.
-- **DIFF-37** `[planned]` The result is read only while conflicts are open. When
+- **DIFF-37** `[done]` The result is read only while conflicts are open. When
   all are resolved it can be edited by hand, with the usual commands and undo. From the
   first hand edit the choices are fixed; undoing back to before it frees them again. To
-  resolve a conflict by hand, choose any side, then edit.
-- **DIFF-38** `[planned]` *Save result* is off, saying why, while a conflict is open. It
-  writes to the output named at the start, or else asks for a file, atomically. Closing a
-  merge with choices or edits that are not saved asks first.
+  resolve a conflict by hand, choose any side, then edit. The lock is the engine's, so
+  that it holds against every command, and agents do not see a merge's tab. The result is
+  edited in its text: tree, grid, Find, Go to line and XPath are not in the merge view,
+  and their keys do nothing.
+- **DIFF-38** `[done]` *Save result* is off, saying why, while a conflict is open; File >
+  Save, Save As, their keys and the Save of the closing question are refused with the same
+  reason. It writes to the output named at the start, or else asks for a file, in the
+  system's dialog, which starts in mine's folder with mine's name (DIFF-24) and asks before
+  it replaces a file. It writes atomically, and later saves go to that file, also after a choice is changed. A result that is not
+  saved counts as modified, also one without conflicts or choices: closing it asks first.
+  The merge keeps what it read: a choice changed after saving over mine is made from mine
+  as it was. A tab that has mine open is told that its file changed (OPEN-14), and unsaved
+  edits in it are no part of the merge.
 - **DIFF-39** `[planned]` Started with `--merge`, the program exits with 0 only when the
   result was saved, and else with 1, so that git knows whether the file is merged. It is a
   window of its own, also when XML Atlas runs already.
-- **DIFF-40** `[planned]` Speed: opening a file does not change (rules 1 and 2). The merge
+- **DIFF-40** `[done]` Speed: opening a file does not change (rules 1 and 2). The merge
   compares the base with each side, each on a thread, and its views draw only what is on
   screen. The engine's part, measured with `xml-atlas-cli merge3` on three files of about
   100 MiB made from `fixtures/orders.xml` (release build, Linux, 2026-11-30, three runs
@@ -318,7 +344,31 @@ DIFF-23, which change an open document.
   0.94 s and 0.68 GB at peak; 846 changes, 2.3 to 2.4 s and 0.98 GB; 211,383 new
   attributes, 3.4 s and 1.04 GB; 21,139 new elements, 2.4 to 2.5 s and 1.0 GB; the same on
   one line, 2.3 s and 0.88 GB. With changes, part of the time reads the result to check it
-  (DIFF-32) and reads it again when it is applied. The window's part is not built.
+  (DIFF-32); the command line reads it a second time when it applies it.
+
+  The window, measured once with a test that draws it without a display (release build,
+  the same machine, two files of about 100 MiB against their base, 211,383 changes of
+  theirs and one conflict, before the base was shown as a third text; not measured again
+  since, nor for a merge of two files): the merge's tab is there after 3.1 s, the longest frame until
+  then 102 ms; a frame at rest takes 0.13 ms; after a choice the result is there again
+  after 0.8 s, made on a thread, with a longest frame of 67 ms where it is put into the
+  tab. A frame's cost does not follow the number of changes: the list draws the rows on
+  screen, and the texts find their marks by halving.
+
+#### Without a base
+
+- **DIFF-41** `[done]` Two files can be merged with no base. Nothing then tells who changed
+  what, so **every difference** between mine and theirs is a conflict, resolved with
+  **mine** or **theirs**: something only theirs has comes in with theirs, something only
+  mine has goes with theirs. The result starts as mine and takes theirs' parts as a take
+  does (DIFF-25). Records whose `xml:id` or `id` differ are never paired (DIFF-28); its
+  second rule needs a base and does not apply. The XML declaration and the DOCTYPE stay
+  mine's and are not listed, as in a comparison (DIFF-2). The refusals of DIFF-32, the lock,
+  the saving and the files that are never saved over are those of a merge with a base. The
+  window shows mine and theirs side by side, and has *All mine* and *All theirs*, which
+  resolve the conflicts that are still open and leave those already chosen. One
+  implementation: `merge3::merge2`. `xml-atlas-cli merge3` still takes three files; for two,
+  `merge` takes differences into a copy (DIFF-21).
 
 ## Order of work
 
@@ -343,7 +393,7 @@ DIFF-23, which change an open document.
    places taking and giving those changes until the two compare equal. Last, the compare
    view's buttons, and the view following the tab (DIFF-15, DIFF-19, DIFF-22): built, with
    tests that click the buttons in a window drawn without a display.
-6. The three-way merge (DIFF-24 to DIFF-40), D49, each a pull request or more:
+6. The merge into a new file (DIFF-24 to DIFF-41), D49, each a pull request or more:
    1. These rules and D49. This step; nothing is built.
    2. The engine's merge and its tests, and `xml-atlas-cli merge3` (DIFF-24 to DIFF-33).
       Built: `merge3::merge3` and `ThreeWay::edit`. Tests: the rules one by one, ten
@@ -351,7 +401,11 @@ DIFF-23, which change an open document.
       the base as one side gives the other, and every choice at every conflict gives a
       well-formed result or a refusal); `git merge` with the driver in a repository of its
       own.
-   3. The window's view and *Tools > Three-way merge…* (DIFF-35 to DIFF-38, DIFF-40).
+   3. The window's view and *Tools > Merge files…* (DIFF-35 to DIFF-38, DIFF-40).
+      Built, with tests that merge files in a window drawn without a display; the owner
+      has tried it on a screen, which does not confirm every change made after that; those
+      are checked by tests.
+      The merge of two files (DIFF-41): built, in the engine and the window.
    4. `--merge`, the exit code and the guide's git settings (DIFF-34, DIFF-39), tried with
       `git merge` and `git mergetool` in a repository of its own.
 
@@ -426,6 +480,22 @@ Added in writing the three-way rules, for the owner to object to: layout changes
 are not merged (DIFF-26); the kinds of conflict (DIFF-27); the refusals (DIFF-32); nothing
 written by `merge3` with conflicts, and its exit codes (DIFF-33); the exit code of the
 window (DIFF-39).
+
+Changed after the first look at the window (owner, 2026-11-30): the choices stand in the
+order of the panes (DIFF-36); and the base file is shown beside mine and theirs. As first agreed it was shown only as the base's part of the chosen
+conflict.
+
+Changed (owner, 2026-11-30), as proposed: the result may be saved over mine, and the save
+dialog starts with mine's file (DIFF-24, DIFF-38). First no input could be saved over.
+
+Asked for after that (owner, 2026-11-30): paths that can be edited (DIFF-35); a merge of two files too, depending on whether
+a third is chosen (DIFF-41). Added in building it, for the owner to object to: the third is
+the base; every difference is a conflict; *All mine* and *All theirs*; the declaration and
+the DOCTYPE left to mine without a word in the list; the CLI unchanged.
+
+Added in building the merge's window, for the owner to object to: the result as a tab of
+its own that stays a merge view (DIFF-35); no tree, grid, Find or XPath in it, and agents
+not seeing it (DIFF-37); closing asks for every result not saved (DIFF-38).
 
 Added in building the engine's merge, for the owner to object to: text among mine's laid
 out elements (DIFF-25); when additions are at one place, and the order where both sides

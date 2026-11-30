@@ -5,6 +5,9 @@
 //! change: those of one side, those both made alike, and the conflicts. [`ThreeWay::edit`]
 //! then makes the edit for mine from the changes of *theirs* and the choices at the
 //! conflicts, with the byte rules of a take ([`crate::merge`]). Nothing is written here.
+//!
+//! Without a base, [`merge2`] lists every difference between mine and theirs as a conflict:
+//! nothing tells who changed what (DIFF-41).
 
 use std::collections::{BTreeSet, HashMap};
 use std::fmt;
@@ -52,7 +55,7 @@ pub enum Merge3Error {
     /// A document is not the bytes that were merged.
     #[error("The documents have changed since they were merged")]
     Stale,
-    #[error("The three root elements do not have one name")]
+    #[error("The root elements do not have one name")]
     RootElement,
     #[error("The result would use the prefix {0} without declaring it")]
     UndeclaredPrefix(String),
@@ -96,6 +99,10 @@ pub enum Conflict {
     /// Theirs changed the XML declaration or the DOCTYPE (DIFF-31).
     Declaration,
     DocType,
+    /// Without a base (DIFF-41): both have the part, and it differs.
+    Unlike,
+    OnlyInMine,
+    OnlyInTheirs,
 }
 
 /// Whose change an entry is.
@@ -129,15 +136,19 @@ pub struct Entry {
 }
 
 impl Entry {
-    /// What can be chosen: nothing for a change that is no conflict.
+    /// What can be chosen: nothing for a change that is no conflict. In the order the window
+    /// has the three files in, base, mine and theirs.
     pub fn choices(&self) -> &'static [Choice] {
         use Choice::*;
         match self.origin {
             Origin::Conflict(Conflict::BothAdded) => {
-                &[Mine, Theirs, Base, BothMineFirst, BothTheirsFirst]
+                &[Base, Mine, Theirs, BothMineFirst, BothTheirsFirst]
             }
             Origin::Conflict(Conflict::Declaration | Conflict::DocType) => &[Mine],
-            Origin::Conflict(_) => &[Mine, Theirs, Base],
+            Origin::Conflict(Conflict::Unlike | Conflict::OnlyInMine | Conflict::OnlyInTheirs) => {
+                &[Mine, Theirs]
+            }
+            Origin::Conflict(_) => &[Base, Mine, Theirs],
             _ => &[],
         }
     }
@@ -159,12 +170,23 @@ impl fmt::Display for Entry {
             Origin::Conflict(Conflict::BothAdded) => "both added something different here",
             Origin::Conflict(Conflict::Declaration) => "theirs changed the XML declaration",
             Origin::Conflict(Conflict::DocType) => "theirs changed the DOCTYPE",
+            Origin::Conflict(Conflict::Unlike) => "mine and theirs differ",
+            Origin::Conflict(Conflict::OnlyInMine) => "only in mine",
+            Origin::Conflict(Conflict::OnlyInTheirs) => "only in theirs",
         };
         write!(f, "{}: {what}", self.path)
     }
 }
 
-/// The result of [`merge3`].
+/// A result, as [`ThreeWay::result`] makes it.
+pub struct Merged {
+    /// Not saved yet, with nothing to undo.
+    pub document: Document,
+    /// What made it from mine; `None` when it is mine as it is.
+    pub edit: Option<Edit>,
+}
+
+/// The result of [`merge3`] or [`merge2`].
 #[derive(Debug)]
 pub struct ThreeWay {
     /// In the order of the documents.
@@ -184,9 +206,8 @@ impl ThreeWay {
     }
 
     /// The edit that makes mine the result, with `choices` for the conflicts by their places
-    /// in [`ThreeWay::entries`]; `None` when the result is mine as it is. The documents are
-    /// those that were merged. The result is checked to be well-formed and to declare the
-    /// prefixes it uses (DIFF-32).
+    /// in [`ThreeWay::entries`]; `None` when the result is mine as it is. As
+    /// [`ThreeWay::result`], which makes the result too.
     pub fn edit(
         &self,
         base: &Document,
@@ -194,6 +215,20 @@ impl ThreeWay {
         theirs: &Document,
         choices: &HashMap<usize, Choice>,
     ) -> Result<Option<Edit>, Merge3Error> {
+        Ok(self.result(base, mine, theirs, choices)?.edit)
+    }
+
+    /// The result with `choices` for the conflicts: a document of its own that is not saved
+    /// yet, with mine's encoding, and the edit that made it from mine. The documents are
+    /// those that were merged; after [`merge2`], mine stands for the base. The result is checked to be well-formed and to declare the
+    /// prefixes it uses (DIFF-32).
+    pub fn result(
+        &self,
+        base: &Document,
+        mine: &Document,
+        theirs: &Document,
+        choices: &HashMap<usize, Choice>,
+    ) -> Result<Merged, Merge3Error> {
         let docs = [base, mine, theirs];
         for (doc, print) in docs.iter().zip(self.fingerprints) {
             if Fingerprint::of(&doc.src) != print {
@@ -217,15 +252,25 @@ impl ThreeWay {
             return Err(Merge3Error::Unresolved(unresolved));
         }
         let ops = self.operations(choices);
-        if ops.is_empty() {
-            return Ok(None);
+        let mut document = mine.copy_unnamed();
+        let mut edit = None;
+        if !ops.is_empty() {
+            let made = self.build(&docs, &ops)?;
+            match document.apply(made.clone()) {
+                Ok(()) => {
+                    check_result(mine, &document)?;
+                    edit = Some(made);
+                }
+                // Every choice leaves mine as it is.
+                Err(crate::EditError::Empty) => {}
+                Err(_) => return Err(Merge3Error::BadResult),
+            }
+            log::debug!("three-way merge: {} changes to mine", ops.len());
         }
-        let edit = self.build(&docs, &ops)?;
-        if edit.is_empty() {
-            return Ok(None);
-        }
-        check_result(mine, &ops, edit.clone())?;
-        Ok(Some(edit))
+        // It starts with nothing to undo, and with no file that holds it.
+        document.history = crate::History::new();
+        document.history.mark_unsaved();
+        Ok(Merged { document, edit })
     }
 
     /// What is to be done to mine, in the order of the entries.
@@ -359,45 +404,92 @@ pub fn merge3(
     theirs: &Document,
 ) -> Result<ThreeWay, Merge3Error> {
     let docs = [base, mine, theirs];
-    for (doc, input) in docs.iter().zip([Input::Base, Input::Mine, Input::Theirs]) {
-        if doc.index.error.is_some() {
-            return Err(Merge3Error::NotWellFormed(input));
-        }
-    }
-    let roots = docs.map(|d| d.index.root_element().map(|r| d.index.name(&d.src, r)));
-    if roots[BASE].is_none() || roots[BASE] != roots[MINE] || roots[BASE] != roots[THEIRS] {
-        return Err(Merge3Error::RootElement);
-    }
+    check_inputs(&docs, [Input::Base, Input::Mine, Input::Theirs])?;
     let options = DiffOptions::default();
-    let readers = docs.map(|d| Reader {
-        src: &d.src,
-        index: &d.index,
-        options: &options,
-    });
+    let readers = docs.map(|d| reader(d, &options));
     // Each document is read by one thread (D25).
     let (hashes, fingerprints) = std::thread::scope(|s| {
         let threads = [BASE, MINE, THEIRS].map(|k| {
             let reader = readers[k];
-            s.spawn(move || (reader.hashes(), Fingerprint::of(reader.src)))
+            s.spawn(move || read(reader))
         });
         let mut done = threads.map(|t| Some(t.join().expect("reading a document")));
         let mut take = |k: usize| done[k].take().expect("each once");
         let ((a, x), (b, y), (c, z)) = (take(BASE), take(MINE), take(THEIRS));
         ([a, b, c], [x, y, z])
     });
-    let mut walk = Walk {
-        readers,
-        hashes,
-        segments: Vec::new(),
-        out: ThreeWay {
-            entries: Vec::new(),
-            parents: Vec::new(),
-            fingerprints,
-        },
-    };
+    let mut walk = Walk::new(readers, hashes, fingerprints);
     walk.prolog();
     walk.run();
     Ok(walk.out)
+}
+
+/// Merges `mine` and `theirs` without a base (DIFF-41): every difference is a conflict,
+/// resolved with mine or theirs. The XML declaration and the DOCTYPE stay mine's, as the
+/// comparison leaves them out (DIFF-2). [`ThreeWay::result`] takes mine for the base too.
+pub fn merge2(mine: &Document, theirs: &Document) -> Result<ThreeWay, Merge3Error> {
+    check_inputs(&[mine, theirs], [Input::Mine, Input::Theirs])?;
+    let options = DiffOptions::default();
+    let [m, t] = [mine, theirs].map(|d| reader(d, &options));
+    let ((mine_hashes, mine_print), (theirs_hashes, theirs_print)) = std::thread::scope(|s| {
+        let other = s.spawn(move || read(t));
+        (read(m), other.join().expect("reading a document"))
+    });
+    // The walk with mine for the base finds what makes mine theirs, one change at a time.
+    let mut walk = Walk::new(
+        [m, m, t],
+        [mine_hashes.clone(), mine_hashes, theirs_hashes],
+        [mine_print, mine_print, theirs_print],
+    );
+    walk.run();
+    let mut out = walk.out;
+    for entry in &mut out.entries {
+        // With mine for the base, every change is one of theirs.
+        let Action::Taken(ops) = std::mem::replace(&mut entry.action, Action::Nothing) else {
+            return Err(Merge3Error::BadResult);
+        };
+        entry.action = Action::Choose {
+            theirs: ops,
+            base: Vec::new(),
+        };
+        entry.base = None;
+        entry.origin = Origin::Conflict(match (&entry.mine, &entry.theirs) {
+            (_, None) => Conflict::OnlyInMine,
+            (None, _) => Conflict::OnlyInTheirs,
+            _ => Conflict::Unlike,
+        });
+    }
+    Ok(out)
+}
+
+/// All are well-formed, with root elements of one name.
+fn check_inputs<const N: usize>(
+    docs: &[&Document; N],
+    inputs: [Input; N],
+) -> Result<(), Merge3Error> {
+    for (doc, input) in docs.iter().zip(inputs) {
+        if doc.index.error.is_some() {
+            return Err(Merge3Error::NotWellFormed(input));
+        }
+    }
+    let roots = docs.map(|d| d.index.root_element().map(|r| d.index.name(&d.src, r)));
+    if roots[0].is_none() || roots.iter().any(|r| *r != roots[0]) {
+        return Err(Merge3Error::RootElement);
+    }
+    Ok(())
+}
+
+fn reader<'a>(doc: &'a Document, options: &'a DiffOptions) -> Reader<'a> {
+    Reader {
+        src: &doc.src,
+        index: &doc.index,
+        options,
+    }
+}
+
+/// What a walk needs of a document before it begins.
+fn read(reader: Reader) -> (Vec<u64>, Fingerprint) {
+    (reader.hashes(), Fingerprint::of(reader.src))
 }
 
 // --- what is to be done ----------------------------------------------------------------
@@ -512,7 +604,24 @@ struct Walk<'a> {
     out: ThreeWay,
 }
 
-impl Walk<'_> {
+impl<'a> Walk<'a> {
+    fn new(
+        readers: [Reader<'a>; 3],
+        hashes: [Vec<u64>; 3],
+        fingerprints: [Fingerprint; 3],
+    ) -> Self {
+        Walk {
+            readers,
+            hashes,
+            segments: Vec::new(),
+            out: ThreeWay {
+                entries: Vec::new(),
+                parents: Vec::new(),
+                fingerprints,
+            },
+        }
+    }
+
     /// The XML declaration and the DOCTYPE are not compared: a change of theirs that mine
     /// has not too is shown, so that it is not lost without a word (DIFF-31).
     fn prolog(&mut self) {
@@ -1191,23 +1300,12 @@ fn part_of(kind: Kind) -> Part {
 
 /// The result is well-formed and declares every prefix it uses that mine declared where
 /// mine used it (DIFF-32).
-fn check_result(mine: &Document, ops: &[&Op], edit: Edit) -> Result<(), Merge3Error> {
-    let mut src = mine.src.to_vec();
-    match crate::History::new().apply(&mut src, edit) {
-        Ok(_) => {}
-        Err(crate::EditError::Empty) => return Ok(()),
-        Err(_) => return Err(Merge3Error::BadResult),
-    }
-    let result = Document::from_utf8(src);
+fn check_result(mine: &Document, result: &Document) -> Result<(), Merge3Error> {
     if result.index.error.is_some() {
         return Err(Merge3Error::BadResult);
     }
-    log::debug!("three-way merge: {} changes to mine", ops.len());
     let before = undeclared(mine);
-    match undeclared(&result)
-        .into_iter()
-        .find(|p| !before.contains(p))
-    {
+    match undeclared(result).into_iter().find(|p| !before.contains(p)) {
         Some(prefix) => Err(Merge3Error::UndeclaredPrefix(prefix)),
         None => Ok(()),
     }

@@ -26,8 +26,10 @@ pub struct WindowDocs<'a> {
 }
 
 impl WindowDocs<'_> {
+    /// The tab with this number. The result of a merge is the user's to resolve: agents
+    /// do not see it (DIFF-37).
     fn index(&self, id: u64) -> Option<usize> {
-        self.docs.position(|o| o.number == id)
+        self.docs.position(|o| o.number == id && o.merge.is_none())
     }
 }
 
@@ -36,6 +38,9 @@ impl Documents for WindowDocs<'_> {
     /// thread (about a second per 100 MiB, D28).
     fn open(&mut self, path: &Path) -> std::io::Result<u64> {
         let open_already = self.docs.position(|o| {
+            if o.merge.is_some() {
+                return false;
+            }
             o.doc
                 .path
                 .as_deref()
@@ -69,7 +74,11 @@ impl Documents for WindowDocs<'_> {
     }
 
     fn ids(&self) -> Vec<u64> {
-        self.docs.iter().map(|o| o.number).collect()
+        self.docs
+            .iter()
+            .filter(|o| o.merge.is_none())
+            .map(|o| o.number)
+            .collect()
     }
 
     fn get(&self, id: u64) -> Option<&Document> {

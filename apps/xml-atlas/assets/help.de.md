@@ -171,6 +171,24 @@ Mauszeiger auf einer Schaltfläche, erscheint ihr Name. Ansicht > Symbolleiste b
   einer Seite steht, wird ganz übernommen.
 - Beide Texte sind schreibgeschützt. Vergleich schließen führt zurück zum Dokument. Der
   Vergleich gehört zu seinem Tab und wird mit ihm geschlossen.
+- Extras > Dateien zusammenführen… führt zwei Dateien in eine neue zusammen: Meine und
+  Andere und, wenn gewünscht, die Basis, also die frühere Version, aus der beide entstanden
+  sind. Das Ergebnis ist ein neuer Tab und beginnt als Meine. Das Zusammenführen ändert
+  keine der Dateien. Jede Datei mit ihrer Schaltfläche wählen oder ihren Pfad eintippen oder
+  einfügen; für zwei Dateien das Feld bei Basis leer lassen.
+- Mit einer Basis übernimmt es, was nur die andere geändert hat; ein Konflikt ist, wo beide
+  dasselbe geändert haben.
+- Ohne Basis sagt nichts, wer was geändert hat, daher ist jeder Unterschied ein Konflikt.
+  Alle: meine und Alle: andere lösen die noch offenen auf einmal.
+- Die Dateien stehen nebeneinander, darunter das Ergebnis. Links stehen die Änderungen und
+  Konflikte. Die Pfeile springen zu den offenen Konflikten, F8 und Umschalt+F8 durch die
+  ganze Liste. Einen Konflikt mit Basis, Meine oder Andere lösen; wo beide etwas
+  hinzugefügt haben, behält Beide beides.
+- Solange ein Konflikt offen ist, lässt sich das Ergebnis weder bearbeiten noch speichern.
+  Danach lässt es sich von Hand bearbeiten; um eine Wahl wieder zu ändern, die Änderungen
+  rückgängig machen. Ergebnis speichern fragt nach einer Datei und schlägt Meine vor. Das
+  Ergebnis darf Meine ersetzen, wenn Sie die Rückfrage des Systems bestätigen; über der
+  Basis oder der anderen Datei wird es nie gespeichert.
 
 ## Formatieren
 

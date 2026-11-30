@@ -654,6 +654,16 @@ impl App {
             let ctx = ui.ctx().clone();
             self.compare_with_revision(&ctx);
         }
+        if hinted(
+            ui,
+            lang,
+            lang.menu_tools_merge(),
+            None,
+            None,
+            lang.menu_tools_merge_hint(),
+        ) {
+            self.ask_for_merge();
+        }
         ui.separator();
         if entry(
             ui,
@@ -1042,6 +1052,7 @@ mod tests {
                     "XPath…",
                     "Compare with…",
                     "Compare with revision…",
+                    "Merge files…",
                     "Format",
                     "Compact",
                     "Format options…",

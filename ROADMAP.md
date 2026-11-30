@@ -100,10 +100,11 @@ marked *after 1.0* (D20): all of 0.4 and the macOS package.
       open document, which is the only thing that changes (D48, DIFF-15 to DIFF-23). Each
       take is an edit through the engine, one undo step; the compare view's buttons,
       `xml-atlas-cli merge`; the view follows the tab
-- [ ] Three-way merge of a base, mine and theirs into a new file, also as git's merge driver
-      and merge tool (D49, DIFF-24 to DIFF-40). Built: the engine and
-      `xml-atlas-cli merge3`, which works as git's merge driver; the window, the merge tool
-      and the guide are not
+- [ ] Merge of two files, or of three with their base, into a new file, also as git's merge
+      driver and merge tool (D49, DIFF-24 to DIFF-41). Built: the engine,
+      `xml-atlas-cli merge3`, which works as git's merge driver, and the window's view with
+      *Tools > Merge files…*; `--merge` for git's merge tool and the guide's git
+      settings are not
 - [ ] Memory-mapped open for files larger than RAM (D11)
 - [ ] Grid: move rows in the file, copy and paste elements, copy the grid for a spreadsheet,
       reorder columns (GRID-21 to GRID-24)
