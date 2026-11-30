@@ -33,6 +33,22 @@ enum Command {
         #[arg(long, default_value_t = 1)]
         repeat: u32,
     },
+    /// Compare two files by structure: layout (whitespace, attribute order, line endings,
+    /// encoding) is not a difference. Prints one difference per line (`+` only in the second
+    /// file, `-` only in the first, `~` changed); exits with 1 when there are any.
+    Diff {
+        left: PathBuf,
+        right: PathBuf,
+        /// Leave comments out of the comparison.
+        #[arg(long)]
+        ignore_comments: bool,
+        /// Leave processing instructions out of the comparison.
+        #[arg(long)]
+        ignore_processing_instructions: bool,
+        /// Print at most this many differences.
+        #[arg(long, default_value_t = xml_atlas_engine::diff::DEFAULT_MAX_DIFFERENCES)]
+        limit: usize,
+    },
     /// Re-indent a file. A settings comment in the file ("Indentation Settings") overrides the
     /// options given here.
     Format {
@@ -214,6 +230,21 @@ fn main() -> anyhow::Result<()> {
     match Cli::parse().command {
         Command::Stats { file, repeat } => stats(&file, repeat.max(1)),
         Command::Mcp { window } => mcp::run(window),
+        Command::Diff {
+            left,
+            right,
+            ignore_comments,
+            ignore_processing_instructions,
+            limit,
+        } => diff(
+            &left,
+            &right,
+            &xml_atlas_engine::diff::DiffOptions {
+                ignore_comments,
+                ignore_processing_instructions,
+                max_differences: limit,
+            },
+        ),
         Command::Format {
             file,
             indent,
@@ -676,6 +707,41 @@ fn within_range(
         }
         None => Ok(0..doc.src.len()),
     }
+}
+
+/// Prints the differences of two files and exits with 1 when there are any (DIFF-6).
+fn diff(
+    left: &Path,
+    right: &Path,
+    options: &xml_atlas_engine::diff::DiffOptions,
+) -> anyhow::Result<()> {
+    let open =
+        |file: &Path| Document::open(file).with_context(|| format!("opening {}", file.display()));
+    let (l, r) = (open(left)?, open(right)?);
+    let started = Instant::now();
+    let result = xml_atlas_engine::diff::compare(&l, &r, options);
+    for (file, error) in [(left, &result.left_error), (right, &result.right_error)] {
+        if let Some(e) = error {
+            eprintln!(
+                "{}: not well-formed, compared as far as it goes: {e}",
+                file.display()
+            );
+        }
+    }
+    for d in &result.differences {
+        println!("{d}");
+    }
+    log::info!("compared in {:?}", started.elapsed());
+    if result.truncated {
+        println!(
+            "... more differences, not listed (--limit {})",
+            options.max_differences
+        );
+    }
+    if !result.is_equal() {
+        std::process::exit(1);
+    }
+    Ok(())
 }
 
 fn stats(file: &PathBuf, repeat: u32) -> anyhow::Result<()> {
