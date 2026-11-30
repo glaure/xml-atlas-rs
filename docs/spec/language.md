@@ -1,6 +1,6 @@
 # Language
 
-The language of the window's texts: English and German now, French and Spanish later
+The language of the window's texts: English, German and Japanese now, French and Spanish later
 (`docs/decisions.md`, D45; issue #183). The order of work is built: German in the window's
 own texts, in what the engine says and in the guide. A rule that is not built yet stays
 `[planned]`.
@@ -38,15 +38,16 @@ own texts, in what the engine says and in the guide. A rule that is not built ye
 
 ### Choosing the language
 
-- **LANG-6** `[built]` Settings offers *System*, *English* and *Deutsch*, in a section of
+- **LANG-6** `[built]` Settings offers *System*, *English*, *Deutsch* and *日本語*, in a section of
   its own, *Localization* (German *Lokalisierung*), listed after *Appearance*, with no
   menu entry. The row's label reads *Language / Sprache* in every language, so that it is found by someone who cannot read the window.
   Each language is named in itself, whatever the window shows. The default is *English*. The choice is
-  remembered with the other settings (WIN-3) as `system`, `english` or `german`; a value
+  remembered with the other settings (WIN-3) as `system`, `english`, `german` or `japanese`; a value
   that cannot be read counts as the default. *Reset to defaults* of its section puts it
   back to *English* (WIN-11).
 - **LANG-7** `[done]` *System* shows German when the system's language is German, of any
-  country (`de-DE`, `de-AT`, `de-CH`), and English for every other language and when the
+  country (`de-DE`, `de-AT`, `de-CH`), Japanese when it is Japanese (`ja`, `ja-JP`), and
+  English for every other language and when the
   system's language cannot be read. It is read at the start; a change of the system's
   language counts from the next start.
 - **LANG-8** `[built]` A change applies at once, without a restart, to every tab (WIN-11).
@@ -131,6 +132,21 @@ own texts, in what the engine says and in the guide. A rule that is not built ye
   | reference, rules file | Verweis, Regeldatei |
   | well-formed | wohlgeformt |
   | undo, redo | Rückgängig, Wiederholen |
+
+- **LANG-19** `[built]` Japanese: `ja.toml` and `help.ja.md`. egui's own fonts have no
+  Japanese characters, so while the window is Japanese a font installed on the system that
+  has them (Yu Gothic UI, Meiryo, Hiragino Sans, Noto Sans CJK JP, and a few more) is put
+  behind every family; no font is added or read in other languages, and none is bundled
+  (D46). If none is installed the window logs it and shows boxes for those characters.
+  Keys keep their English names, as Japanese programs show them (*Ctrl*, *Shift*,
+  *Delete*), and numbers are written as in English. Japanese has one plural form, so a text
+  that has `one` and `other` gives the same words in both. No space is put between Japanese
+  and Latin text. Menu entries and buttons are short nouns or verbs, sentences end in
+  です・ます. The glossary: 要素 (element), 属性 (attribute), ツリー (tree), グリッド (grid),
+  テキストビュー, ダイアグラム, ペイン (pane), 整形 (Format), 圧縮 (Compact), 検索 (Find),
+  置換 (Replace), 一つ上へ / 一つ下へ (Drill Up / Down), ブックマーク, 参照 (reference),
+  ルールファイル, 整形式 (well-formed), 元に戻す (Undo), やり直し (Redo). No one has
+  proofread the Japanese yet.
 
 ## Order of work
 

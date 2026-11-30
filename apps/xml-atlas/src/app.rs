@@ -418,7 +418,8 @@ impl App {
             unencodable: None,
             disk_watch: DiskWatch::start(cc.egui_ctx.clone()),
         };
-        if let Err(e) = crate::fonts::apply(&cc.egui_ctx, &mut app.settings.text_font) {
+        let lang = app.lang();
+        if let Err(e) = crate::fonts::apply(&cc.egui_ctx, &mut app.settings.text_font, lang) {
             // Logs are in English (LANG-3).
             log::warn!("{}; the text view uses the built-in font", e.text(Lang::En));
             app.settings.text_font.family = None;
@@ -1420,10 +1421,13 @@ impl App {
                 open.tree.set_attributes(self.settings.tree_attributes);
             }
         }
-        if self.settings.text_font != before.text_font {
-            // Only Reset to defaults changes it here; the font dialog applies its own.
+        let language_changed =
+            before.language.language(self.system_language.as_deref()) != self.lang();
+        if self.settings.text_font != before.text_font || language_changed {
+            // Reset to defaults changes the font here, the font dialog applies its own; a
+            // language with other characters needs its font behind the others (LANG-19).
             let mut font = self.settings.text_font.clone();
-            match crate::fonts::apply(ctx, &mut font) {
+            match crate::fonts::apply(ctx, &mut font, self.lang()) {
                 Ok(()) => self.settings.text_font = font,
                 Err(e) => {
                     let lang = self.lang();
@@ -1500,7 +1504,7 @@ impl App {
             Some(crate::fonts::Answer::Cancel) => self.font_dialog = None,
             Some(crate::fonts::Answer::Use(mut font)) => {
                 self.font_dialog = None;
-                match crate::fonts::apply(ctx, &mut font) {
+                match crate::fonts::apply(ctx, &mut font, lang) {
                     Ok(()) => self.settings.text_font = font,
                     Err(e) => {
                         self.message = Some(lang.status_cannot_font(&e.text(lang)));

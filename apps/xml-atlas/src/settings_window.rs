@@ -337,6 +337,7 @@ fn language_row(ui: &mut Ui, lang: Lang, s: &mut Settings) {
             (LanguageChoice::System, lang.settings_language_system()),
             (LanguageChoice::English, "English"),
             (LanguageChoice::German, "Deutsch"),
+            (LanguageChoice::Japanese, "日本語"),
         ] {
             ui.radio_value(&mut s.language, value, name);
         }

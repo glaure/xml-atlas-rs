@@ -183,9 +183,14 @@ impl TextFont {
 /// Gives egui the chosen font, behind egui's own monospaced fonts for characters it lacks,
 /// and notes where it was found in `font.file`. A font that cannot be found or read leaves
 /// egui's fonts as they are and says why.
-pub fn apply(ctx: &egui::Context, font: &mut TextFont) -> Result<(), FontError> {
+///
+/// In a language whose characters egui's fonts lack, a system font that has them comes last in
+/// every family (LANG-19).
+pub fn apply(ctx: &egui::Context, font: &mut TextFont, lang: Lang) -> Result<(), FontError> {
     let Some(name) = font.family.clone() else {
-        ctx.set_fonts(FontDefinitions::default());
+        let mut defs = FontDefinitions::default();
+        add_script_fallback(&mut defs, lang);
+        ctx.set_fonts(defs);
         font.file = None;
         return Ok(());
     };
@@ -213,9 +218,53 @@ pub fn apply(ctx: &egui::Context, font: &mut TextFont) -> Result<(), FontError> 
     let mut chain = vec![FAMILY.to_string()];
     chain.extend(defs.families[&FontFamily::Monospace].iter().cloned());
     defs.families.insert(FontFamily::Name(FAMILY.into()), chain);
+    add_script_fallback(&mut defs, lang);
     ctx.set_fonts(defs);
     log::debug!("text font {name} loaded in {:?}", started.elapsed());
     Ok(())
+}
+
+/// Installed families that have Japanese characters, the first found is used: Windows, macOS,
+/// then Linux (LANG-19).
+const JAPANESE_FAMILIES: [&str; 12] = [
+    "Yu Gothic UI",
+    "Meiryo UI",
+    "Meiryo",
+    "Yu Gothic",
+    "MS Gothic",
+    "Hiragino Sans",
+    "Hiragino Kaku Gothic ProN",
+    "Noto Sans CJK JP",
+    "Noto Sans JP",
+    "IPAexGothic",
+    "TakaoPGothic",
+    "VL Gothic",
+];
+
+/// Puts a system font with the language's script behind every family, so that characters
+/// egui's own fonts lack are drawn instead of boxes. Nothing for languages whose characters
+/// egui has; no font installed leaves the families as they are and logs it.
+fn add_script_fallback(defs: &mut FontDefinitions, lang: Lang) {
+    let families: &[&str] = match lang {
+        Lang::Ja => &JAPANESE_FAMILIES,
+        Lang::En | Lang::De => return,
+    };
+    let started = std::time::Instant::now();
+    let Some((name, data, index)) = families
+        .iter()
+        .find_map(|name| load(name, Face::Regular).map(|(d, i, _)| ((*name).to_owned(), d, i)))
+    else {
+        log::warn!("no installed font has Japanese characters");
+        return;
+    };
+    let key = format!("{FAMILY}-script");
+    let mut data = FontData::from_owned(data);
+    data.index = index;
+    defs.font_data.insert(key.clone(), Arc::new(data));
+    for chain in defs.families.values_mut() {
+        chain.push(key.clone());
+    }
+    log::debug!("script font {name} loaded in {:?}", started.elapsed());
 }
 
 /// The system's monospaced families and their faces, sorted by name. It reads every family's

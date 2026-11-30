@@ -210,6 +210,7 @@ impl Settings {
             LanguageChoice::System => "system",
             LanguageChoice::English => "english",
             LanguageChoice::German => "german",
+            LanguageChoice::Japanese => "japanese",
         };
         let layout = match self.layout {
             Layout::GridAbove => "grid-above",
@@ -378,6 +379,7 @@ impl Settings {
                         Some("system") => Some(LanguageChoice::System),
                         Some("english") => Some(LanguageChoice::English),
                         Some("german") => Some(LanguageChoice::German),
+                        Some("japanese") => Some(LanguageChoice::Japanese),
                         _ => None,
                     },
                 ),
