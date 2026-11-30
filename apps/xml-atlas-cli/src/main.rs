@@ -33,12 +33,21 @@ enum Command {
         #[arg(long, default_value_t = 1)]
         repeat: u32,
     },
-    /// Compare two files by structure: layout (whitespace, attribute order, line endings,
-    /// encoding) is not a difference. Prints one difference per line (`+` only in the second
-    /// file, `-` only in the first, `~` changed); exits with 1 when there are any.
+    /// Compare two files, or two versions of one file in git, by structure: layout
+    /// (whitespace, attribute order, line endings, encoding) is not a difference. Prints one
+    /// difference per line (`+` only in the second, `-` only in the first, `~` changed); exits
+    /// with 1 when there are any.
+    ///
+    /// `diff A B` compares two files. `diff FILE` compares the file's HEAD with the file on
+    /// disk; `diff --rev X FILE`, revision X with the file on disk; `diff --rev X --rev Y
+    /// FILE`, the two revisions. Git is only read.
     Diff {
-        left: PathBuf,
-        right: PathBuf,
+        /// Two files, or one file with git.
+        #[arg(required = true, num_args = 1..=2)]
+        files: Vec<PathBuf>,
+        /// A git revision of the file: a commit, branch, tag or `HEAD~2`; once or twice.
+        #[arg(long = "rev")]
+        revs: Vec<String>,
         /// Leave comments out of the comparison.
         #[arg(long)]
         ignore_comments: bool,
@@ -231,14 +240,14 @@ fn main() -> anyhow::Result<()> {
         Command::Stats { file, repeat } => stats(&file, repeat.max(1)),
         Command::Mcp { window } => mcp::run(window),
         Command::Diff {
-            left,
-            right,
+            files,
+            revs,
             ignore_comments,
             ignore_processing_instructions,
             limit,
         } => diff(
-            &left,
-            &right,
+            &files,
+            &revs,
             &xml_atlas_engine::diff::DiffOptions {
                 ignore_comments,
                 ignore_processing_instructions,
@@ -711,21 +720,19 @@ fn within_range(
 
 /// Prints the differences of two files and exits with 1 when there are any (DIFF-6).
 fn diff(
-    left: &Path,
-    right: &Path,
+    files: &[PathBuf],
+    revs: &[String],
     options: &xml_atlas_engine::diff::DiffOptions,
 ) -> anyhow::Result<()> {
-    let open =
-        |file: &Path| Document::open(file).with_context(|| format!("opening {}", file.display()));
-    let (l, r) = (open(left)?, open(right)?);
+    let ((left, left_label), (right, right_label)) = diff_sides(files, revs)?;
     let started = Instant::now();
-    let result = xml_atlas_engine::diff::compare(&l, &r, options);
-    for (file, error) in [(left, &result.left_error), (right, &result.right_error)] {
+    let result = xml_atlas_engine::diff::compare(&left, &right, options);
+    for (label, error) in [
+        (&left_label, &result.left_error),
+        (&right_label, &result.right_error),
+    ] {
         if let Some(e) = error {
-            eprintln!(
-                "{}: not well-formed, compared as far as it goes: {e}",
-                file.display()
-            );
+            eprintln!("{label}: not well-formed, compared as far as it goes: {e}");
         }
     }
     for d in &result.differences {
@@ -742,6 +749,46 @@ fn diff(
         std::process::exit(1);
     }
     Ok(())
+}
+
+/// The two documents of a `diff`, each with a name for messages (DIFF-6, DIFF-13).
+fn diff_sides(
+    files: &[PathBuf],
+    revs: &[String],
+) -> anyhow::Result<((Document, String), (Document, String))> {
+    use xml_atlas_engine::git;
+    let open =
+        |file: &Path| Document::open(file).with_context(|| format!("opening {}", file.display()));
+    if revs.is_empty() && files.len() == 2 {
+        let (a, b) = (&files[0], &files[1]);
+        return Ok((
+            (open(a)?, a.display().to_string()),
+            (open(b)?, b.display().to_string()),
+        ));
+    }
+    anyhow::ensure!(
+        files.len() == 1 && revs.len() <= 2,
+        "give two files, or one file with at most two --rev"
+    );
+    let file = &files[0];
+    let in_git = git::locate(file).with_context(|| format!("{}", file.display()))?;
+    let at = |rev: &str| -> anyhow::Result<(Document, String)> {
+        let bytes = in_git
+            .at(rev, None)
+            .with_context(|| format!("{} at {rev}", in_git.path()))?;
+        Ok((
+            Document::from_bytes(bytes),
+            format!("{}@{rev}", file.display()),
+        ))
+    };
+    let working =
+        || -> anyhow::Result<(Document, String)> { Ok((open(file)?, file.display().to_string())) };
+    Ok(match revs {
+        [] => (at("HEAD")?, working()?),
+        [rev] => (at(rev)?, working()?),
+        [a, b] => (at(a)?, at(b)?),
+        _ => unreachable!("checked above"),
+    })
 }
 
 fn stats(file: &PathBuf, repeat: u32) -> anyhow::Result<()> {

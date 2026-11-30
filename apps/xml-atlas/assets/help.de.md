@@ -30,7 +30,8 @@ auch in den anderen.
   Zeilenumbruch, die Symbolleiste, die Schrift und das Farbschema.
 - Navigieren: Ebene höher und Ebene tiefer, zum Ziel eines Verweises oder zu einer Zeile
   gehen, den Tab wechseln und Lesezeichen.
-- Extras: XPath, Vergleichen mit, Formatieren und Kompakt sowie Verweise.
+- Extras: XPath, Vergleichen mit und Mit Revision vergleichen, Formatieren und Kompakt
+  sowie Verweise.
 - Ein Eintrag, der gerade nicht anwendbar ist, ist ausgegraut. Ruht der Mauszeiger darauf,
   steht dort, warum.
 
@@ -154,6 +155,9 @@ Mauszeiger auf einer Schaltfläche, erscheint ihr Name. Ansicht > Symbolleiste b
   Layout ist kein Unterschied, eine Datei und ihre formatierte Kopie unterscheiden sich also
   nicht. Leerraum zwischen Tags, die Reihenfolge der Attribute, Anführungszeichen,
   Zeilenenden, die Kodierung und die Schreibweise eines Zeichens werden ignoriert.
+- Extras > Mit Revision vergleichen… vergleicht das Dokument mit einer früheren Version seiner
+  Datei in git: der Index, die Datei auf dem Datenträger oder ein Commit aus der Liste, der
+  neueste zuerst. Git wird nur gelesen, im Repository ändert sich nichts.
 - Die Unterschiede stehen links in einer Liste und sind in beiden Texten markiert: ein grünes
   Plus für das, was nur die rechte Datei hat, ein rotes Minus für das, was nur die linke hat,
   eine gelbe Tilde für das, was sich geändert hat. Ein Klick darauf oder F8 und Umschalt+F8

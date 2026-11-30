@@ -613,6 +613,22 @@ compare_truncated = "Only the first {count} differences are listed"
 compare_not_well_formed = "{name} is not well-formed, so it is compared as far as it goes"
 compare_only_other_side = "This is not in this document"
 
+# Tools > Compare with revision… (DIFF-12).
+menu_tools_compare_revision = "Compare with revision…"
+menu_tools_compare_revision_hint = "Compare this document with an earlier version of its file in git"
+why_no_file = "Save the document to a file first"
+revision_title = "Compare with revision"
+revision_loading = "Reading the history of {name}…"
+revision_index = "Index (staged)"
+revision_disk = "File on disk"
+revision_none = "No commit has touched this file"
+revision_label_index = "{name} (index)"
+revision_label_disk = "{name} (on disk)"
+git_not_installed = "Git is not installed, or not on the path"
+git_not_repository = "The file is not in a git repository"
+git_bad_revision = "Not a revision: {revision}"
+git_failed = "git: {message}"
+
 # The names of undo steps and the settings Format names (LANG-2).
 step_typing = "Typing"
 step_paste = "Paste"

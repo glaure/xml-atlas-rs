@@ -612,6 +612,22 @@ compare_truncated = "最初の {count} 件の違いだけを表示していま�
 compare_not_well_formed = "{name} は整形式ではないため、読み取れる範囲まで比較します"
 compare_only_other_side = "このドキュメントにはありません"
 
+# ツール > リビジョンと比較… (DIFF-12)。
+menu_tools_compare_revision = "リビジョンと比較…"
+menu_tools_compare_revision_hint = "このドキュメントを git にあるファイルの以前のバージョンと比較します"
+why_no_file = "先にドキュメントをファイルに保存してください"
+revision_title = "リビジョンと比較"
+revision_loading = "{name} の履歴を読み込んでいます…"
+revision_index = "インデックス (ステージ済み)"
+revision_disk = "ディスク上のファイル"
+revision_none = "このファイルを変更したコミットはありません"
+revision_label_index = "{name} (インデックス)"
+revision_label_disk = "{name} (ディスク上)"
+git_not_installed = "Git がインストールされていないか、パスにありません"
+git_not_repository = "このファイルは git リポジトリにありません"
+git_bad_revision = "リビジョンではありません: {revision}"
+git_failed = "git: {message}"
+
 # The names of undo steps and the settings Format names (LANG-2).
 step_typing = "入力"
 step_paste = "貼り付け"

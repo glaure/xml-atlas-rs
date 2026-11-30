@@ -79,14 +79,21 @@ a document (AGENTS.md, rule 7). Rules not built yet are `[planned]`.
 
 ### Two revisions
 
-- **DIFF-12** `[planned]` For a file inside a git working tree, *Tools > Compare with
-  revision…* lists the file's commits (the engine runs `git log --follow` for its path) and
-  compares the chosen one, the index or the working copy with the open document. `git` is
-  found on the path; without it, or outside a repository, the entry is greyed with its
-  reason (WIN-14). The revision's bytes come from `git show`; no file in the working tree is
-  touched and no git command that writes is run.
-- **DIFF-13** `[planned]` The same from the CLI: `xml-atlas-cli diff --rev <A> [--rev <B>]
-  FILE`; by default HEAD against the working copy.
+- **DIFF-12** `[built]` For a document that has a file, *Tools > Compare with revision…*
+  opens a window that lists *Index (staged)*, *File on disk* and the file's commits (the
+  engine runs `git log --follow` for its name, so renames are followed; at most 500, newest
+  first, each with its hash, date, author and first line of the message). The one chosen is
+  the left side and the open document, as it is now, the right. `git` is found on the path.
+  Without it, outside a repository, or for a file git does not know, the window says why
+  (the entry itself is greyed only for a document without a file: it takes running git to
+  know the rest, which a menu does not wait for). The revision's bytes come from
+  `git cat-file blob`, as stored, with no line-ending or other filter. Only `rev-parse`,
+  `log` and `cat-file` are run, with `GIT_OPTIONAL_LOCKS=0`; no file in the working tree, the
+  index or the repository is touched, and a revision that begins with `-` or holds a line
+  break is refused before git sees it.
+- **DIFF-13** `[built]` The same from the CLI: `xml-atlas-cli diff FILE` compares the file's
+  HEAD with the file on disk, `--rev X FILE` revision X with it, and `--rev X --rev Y FILE`
+  two revisions; `X` is anything git names a commit by, taken for the file's current path.
 
 ## Order of work
 
@@ -98,7 +105,9 @@ a document (AGENTS.md, rule 7). Rules not built yet are `[planned]`.
    a window-wide view in place of the tab's views, with both texts read only, tinted and
    signed. Left for later: the trees on both sides, and the options of DIFF-4 in the view
    (the engine and the CLI have them).
-4. Git revisions (DIFF-12, DIFF-13).
+4. Git revisions (DIFF-12, DIFF-13). Built: the engine's `git` module, `diff --rev` and the
+   revision window. Tests run git in a repository of their own, and do nothing where git is
+   not installed.
 
 ## Acceptance tests
 

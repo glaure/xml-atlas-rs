@@ -637,6 +637,23 @@ impl App {
             let ctx = ui.ctx().clone();
             self.compare_with(&ctx);
         }
+        // The file's history needs a file; whether git has it is told in the window that
+        // lists it (DIFF-12).
+        let unsaved = document.or_else(|| {
+            let saved = self.docs.active().is_some_and(|o| o.doc.path.is_some());
+            (!saved).then_some(lang.why_no_file())
+        });
+        if hinted(
+            ui,
+            lang,
+            lang.menu_tools_compare_revision(),
+            None,
+            unsaved,
+            lang.menu_tools_compare_revision_hint(),
+        ) {
+            let ctx = ui.ctx().clone();
+            self.compare_with_revision(&ctx);
+        }
         ui.separator();
         if entry(
             ui,
@@ -1024,6 +1041,7 @@ mod tests {
                 &[
                     "XPath…",
                     "Compare with…",
+                    "Compare with revision…",
                     "Format",
                     "Compact",
                     "Format options…",
