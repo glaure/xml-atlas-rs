@@ -28,6 +28,31 @@ const VALUE_CHARS: usize = 200;
 /// paired by position (DIFF-3).
 const MAX_TABLE: usize = 4_000_000;
 
+/// One of the two documents of a comparison.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Side {
+    Left,
+    Right,
+}
+
+impl Side {
+    pub fn other(self) -> Side {
+        match self {
+            Side::Left => Side::Right,
+            Side::Right => Side::Left,
+        }
+    }
+}
+
+impl fmt::Display for Side {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Side::Left => "left",
+            Side::Right => "right",
+        })
+    }
+}
+
 /// What to leave out of the comparison (DIFF-4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DiffOptions {
@@ -88,6 +113,56 @@ pub struct Difference {
     /// The right value of a changed attribute or text, or the value of an added attribute,
     /// shortened.
     pub new: Option<String>,
+    /// For a part that is only on one side: where it would go in the other document (DIFF-17).
+    /// For an element, comment, processing instruction or text, the place among its new
+    /// siblings; for an attribute, the element it would be added to, with `at` at its start
+    /// tag.
+    pub place: Option<Place>,
+}
+
+/// Where a part that is only on one side would go in the other document: below `parent`, at
+/// byte `at`, which is the end of the part's nearest earlier sibling that the other document
+/// has too, or else the start of the parent's content.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Place {
+    /// The element, or the document node, in the other document.
+    pub parent: NodeId,
+    pub at: usize,
+}
+
+/// What a document's bytes were when it was compared, so that a merge can tell that they have
+/// changed since (DIFF-20): the length and a hash of every byte. Not a protection against
+/// anyone trying to fool it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Fingerprint {
+    pub len: usize,
+    pub hash: u64,
+}
+
+impl Fingerprint {
+    pub fn of(bytes: &[u8]) -> Self {
+        const K: u64 = 0x517c_c1b7_2722_0a95;
+        // Four lanes that do not wait for each other: several times faster than one.
+        let mut lanes = [bytes.len() as u64, 1, 2, 3];
+        let (blocks, rest) = bytes.as_chunks::<32>();
+        for block in blocks {
+            let (words, _) = block.as_slice().as_chunks::<8>();
+            for (lane, word) in lanes.iter_mut().zip(words) {
+                *lane = (lane.rotate_left(5) ^ u64::from_le_bytes(*word)).wrapping_mul(K);
+            }
+        }
+        let mut hash = 0u64;
+        for lane in lanes {
+            hash = (hash.rotate_left(5) ^ lane).wrapping_mul(K);
+        }
+        for &b in rest {
+            hash = (hash.rotate_left(5) ^ u64::from(b)).wrapping_mul(K);
+        }
+        Self {
+            len: bytes.len(),
+            hash,
+        }
+    }
 }
 
 /// The result of [`compare`].
@@ -100,6 +175,9 @@ pub struct Comparison {
     /// A document that is not well-formed is compared as far as its index goes (DIFF-5).
     pub left_error: Option<ParseError>,
     pub right_error: Option<ParseError>,
+    /// The bytes of the two documents that were compared.
+    pub left_fingerprint: Fingerprint,
+    pub right_fingerprint: Fingerprint,
 }
 
 impl Comparison {
@@ -140,20 +218,37 @@ pub fn compare_indexed(
     right_index: &Index,
     options: &DiffOptions,
 ) -> Comparison {
-    let l = Side {
+    let l = Reader {
         src: left_src,
         index: left_index,
         options,
     };
-    let r = Side {
+    let r = Reader {
         src: right_src,
         index: right_index,
         options,
     };
     // Each side is read by one thread; both only read (D25).
-    let (lh, rh) = std::thread::scope(|s| {
-        let rh = s.spawn(|| r.hashes());
-        (l.hashes(), rh.join().expect("hashing the right document"))
+    let ((lh, lf), (rh, rf)) = std::thread::scope(|s| {
+        // The fingerprints of the bytes run beside the hashes of the elements.
+        let right = s.spawn(|| r.hashes());
+        let (left_print, right_print) = (
+            s.spawn(|| Fingerprint::of(left_src)),
+            s.spawn(|| Fingerprint::of(right_src)),
+        );
+        let left_hashes = l.hashes();
+        (
+            (
+                left_hashes,
+                left_print.join().expect("fingerprinting the left document"),
+            ),
+            (
+                right.join().expect("hashing the right document"),
+                right_print
+                    .join()
+                    .expect("fingerprinting the right document"),
+            ),
+        )
     });
     let mut run = Run {
         l,
@@ -163,6 +258,8 @@ pub fn compare_indexed(
         out: Comparison {
             left_error: left_index.error.clone(),
             right_error: right_index.error.clone(),
+            left_fingerprint: lf,
+            right_fingerprint: rf,
             ..Comparison::default()
         },
         max: options.max_differences,
@@ -196,13 +293,13 @@ struct Item {
 }
 
 #[derive(Clone, Copy)]
-struct Side<'a> {
+struct Reader<'a> {
     src: &'a [u8],
     index: &'a Index,
     options: &'a DiffOptions,
 }
 
-impl Side<'_> {
+impl Reader<'_> {
     /// The hash of every element (and of the document node), by node id; 0 elsewhere. Nodes
     /// follow their parent in the index, so the last node goes first and finds its children
     /// done.
@@ -325,6 +422,41 @@ impl Side<'_> {
         })
     }
 
+    /// Where the content of `parent` starts: after its start tag, or for the document node
+    /// after the declaration and the DOCTYPE.
+    fn content_start(&self, parent: NodeId) -> usize {
+        if parent != ROOT {
+            let n = self.index.node(parent);
+            return n.start as usize + n.head_len as usize;
+        }
+        let prolog_end = self
+            .index
+            .children(ROOT)
+            .filter(|&c| {
+                matches!(
+                    self.index.node(c).kind,
+                    NodeKind::Declaration | NodeKind::DocType
+                )
+            })
+            .map(|c| self.index.node(c).end as usize)
+            .last();
+        prolog_end.unwrap_or(if self.src.starts_with(xml_atlas_xml::UTF8_BOM) {
+            xml_atlas_xml::UTF8_BOM.len()
+        } else {
+            0
+        })
+    }
+
+    /// Where a part would go below `parent` in this document, after the item `prev` of
+    /// `items` if there is one.
+    fn place_after(&self, items: &[Item], prev: Option<usize>, parent: NodeId) -> Place {
+        let at = match prev {
+            Some(i) => self.span(&items[i]).end,
+            None => self.content_start(parent),
+        };
+        Place { parent, at }
+    }
+
     fn item_name(&self, item: &Item) -> &[u8] {
         match item.kind {
             Kind::Element => self.index.name(self.src, item.first),
@@ -367,8 +499,19 @@ impl Side<'_> {
 
 fn text_hash(s: &str) -> u64 {
     let mut h = DefaultHasher::new();
-    h.write(s.as_bytes());
+    h.write(line_feeds(s).as_bytes());
     h.finish()
+}
+
+/// `s` with every line break a line feed: an XML parser reads a CRLF or a CR in text as one
+/// (XML 1.0, 2.11), so it is layout (DIFF-2). Text arrives here unescaped, so a CR written as
+/// `&#13;`, which a parser keeps, is not told from one written out: a difference lost.
+fn line_feeds(s: &str) -> std::borrow::Cow<'_, str> {
+    if s.contains('\r') {
+        std::borrow::Cow::Owned(s.replace("\r\n", "\n").replace('\r', "\n"))
+    } else {
+        std::borrow::Cow::Borrowed(s)
+    }
 }
 
 /// `s` shortened for a [`Difference`].
@@ -384,8 +527,8 @@ enum Task {
 }
 
 struct Run<'a> {
-    l: Side<'a>,
-    r: Side<'a>,
+    l: Reader<'a>,
+    r: Reader<'a>,
     lh: Vec<u64>,
     rh: Vec<u64>,
     out: Comparison,
@@ -435,19 +578,22 @@ impl Run<'_> {
                 format!("{path}/{name}")
             }
         };
-        let removed = |this: &Self, tasks: &mut Vec<Task>, i: usize| {
-            let item = &li[i];
-            tasks.push(Task::Emit(Box::new(Difference {
-                change: Change::Removed,
-                part: part_of(item.kind),
-                path: this.item_path(&this.l, item, &below),
-                left: Some(this.l.span(item)),
-                right: None,
-                old: None,
-                new: None,
-            })));
-        };
-        let added = |this: &Self, tasks: &mut Vec<Task>, j: usize| {
+        // The pair before the items being told of: where they would go in the other document.
+        let removed =
+            |this: &Self, tasks: &mut Vec<Task>, i: usize, prev: Option<(usize, usize)>| {
+                let item = &li[i];
+                tasks.push(Task::Emit(Box::new(Difference {
+                    change: Change::Removed,
+                    part: part_of(item.kind),
+                    path: this.item_path(&this.l, item, &below),
+                    left: Some(this.l.span(item)),
+                    right: None,
+                    old: None,
+                    new: None,
+                    place: Some(this.r.place_after(&ri, prev.map(|(_, j)| j), b)),
+                })));
+            };
+        let added = |this: &Self, tasks: &mut Vec<Task>, j: usize, prev: Option<(usize, usize)>| {
             let item = &ri[j];
             // An added element's path is its own in the right document.
             tasks.push(Task::Emit(Box::new(Difference {
@@ -458,19 +604,22 @@ impl Run<'_> {
                 right: Some(this.r.span(item)),
                 old: None,
                 new: None,
+                place: Some(this.l.place_after(&li, prev.map(|(i, _)| i), a)),
             })));
         };
+        let mut prev: Option<(usize, usize)> = None;
         for (i, j) in pairs {
             while next_l < i {
-                removed(self, &mut tasks, next_l);
+                removed(self, &mut tasks, next_l, prev);
                 next_l += 1;
             }
             while next_r < j {
-                added(self, &mut tasks, next_r);
+                added(self, &mut tasks, next_r, prev);
                 next_r += 1;
             }
             next_l = i + 1;
             next_r = j + 1;
+            prev = Some((i, j));
             let (x, y) = (&li[i], &ri[j]);
             if x.hash == y.hash {
                 continue;
@@ -494,16 +643,17 @@ impl Run<'_> {
                         right: Some(self.r.span(y)),
                         old: (kind == Kind::Text).then(|| shorten(&old)),
                         new: (kind == Kind::Text).then(|| shorten(&new)),
+                        place: None,
                     })));
                 }
             }
         }
         while next_l < li.len() {
-            removed(self, &mut tasks, next_l);
+            removed(self, &mut tasks, next_l, prev);
             next_l += 1;
         }
         while next_r < ri.len() {
-            added(self, &mut tasks, next_r);
+            added(self, &mut tasks, next_r, prev);
             next_r += 1;
         }
         // The stack gives the last task first.
@@ -511,7 +661,7 @@ impl Run<'_> {
     }
 
     /// The path of an item below the element whose path is made by `below`.
-    fn item_path(&self, side: &Side, item: &Item, below: &dyn Fn(&str) -> String) -> String {
+    fn item_path(&self, side: &Reader, item: &Item, below: &dyn Fn(&str) -> String) -> String {
         match item.kind {
             Kind::Element => side.index.path(side.src, item.first),
             Kind::Text => below("text()"),
@@ -528,7 +678,7 @@ impl Run<'_> {
         path_of: &dyn Fn() -> String,
         tasks: &mut Vec<Task>,
     ) {
-        let decode = |side: &Side, id| -> Vec<(String, String)> {
+        let decode = |side: &Reader, id| -> Vec<(String, String)> {
             side.index
                 .attribute_pairs(side.src, id)
                 .map(|(n, v)| {
@@ -540,7 +690,7 @@ impl Run<'_> {
                 .collect()
         };
         let (la, ra) = (decode(&self.l, a), decode(&self.r, b));
-        let head = |side: &Side, id: NodeId| {
+        let head = |side: &Reader, id: NodeId| {
             let n = side.index.node(id);
             n.start as usize..(n.start + u64::from(n.head_len)) as usize
         };
@@ -556,6 +706,11 @@ impl Run<'_> {
                     right: None,
                     old: Some(shorten(old)),
                     new: None,
+                    // The element it would go back to in the right document.
+                    place: Some(Place {
+                        parent: b,
+                        at: rhead.start,
+                    }),
                 }))),
                 Some((_, new)) if new != old => tasks.push(Task::Emit(Box::new(Difference {
                     change: Change::Changed,
@@ -565,6 +720,7 @@ impl Run<'_> {
                     right: Some(rhead.clone()),
                     old: Some(shorten(old)),
                     new: Some(shorten(new)),
+                    place: None,
                 }))),
                 Some(_) => {}
             }
@@ -579,6 +735,11 @@ impl Run<'_> {
                     right: Some(rhead.clone()),
                     old: None,
                     new: Some(shorten(new)),
+                    // The element it would be added to in the left document.
+                    place: Some(Place {
+                        parent: a,
+                        at: lhead.start,
+                    }),
                 })));
             }
         }
@@ -597,7 +758,7 @@ fn part_of(kind: Kind) -> Part {
 /// The pairs `(left, right)` of items, in order (DIFF-3): items of one hash first, then,
 /// between those, items of one kind and name. Items of equal hashes come back too; the caller
 /// tells them by their hashes.
-fn pair_items(l: &Side, li: &[Item], r: &Side, ri: &[Item]) -> Vec<(usize, usize)> {
+fn pair_items(l: &Reader, li: &[Item], r: &Reader, ri: &[Item]) -> Vec<(usize, usize)> {
     let anchors = lcs(li, ri, |a, b| a.hash == b.hash && a.kind == b.kind, false);
     let same_key = |a: &Item, b: &Item| a.kind == b.kind && l.item_name(a) == r.item_name(b);
     let mut pairs = Vec::new();
@@ -879,5 +1040,19 @@ mod tests {
         let formatted = doc.format(&options).unwrap();
         let other = Document::from_bytes(formatted);
         assert!(compare(&doc, &other, &DiffOptions::default()).is_equal());
+    }
+
+    /// DIFF-2: a line break inside text is read as an XML parser reads it: CRLF, CR and LF are
+    /// one, and a space is not a line break.
+    #[test]
+    fn line_breaks_in_text_are_layout() {
+        let crlf = "<a>one".to_owned() + "\r\n" + "two" + "\r" + "three</a>";
+        assert!(compare_text(&crlf, "<a>one\ntwo\nthree</a>").is_equal());
+        assert_eq!(
+            compare_text("<a>one two</a>", "<a>one\ntwo</a>")
+                .differences
+                .len(),
+            1
+        );
     }
 }

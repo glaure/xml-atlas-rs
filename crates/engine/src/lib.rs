@@ -14,7 +14,7 @@ use xml_atlas_xml::{Index, NodeId};
 use crate::format::newline_style;
 
 pub use disk::{DiskChange, FileStamp};
-pub use edit::{DeletedNode, Edit, EditError, History, Splice, StepName, Typing};
+pub use edit::{DeletedNode, Edit, EditError, History, Splice, StepName, TakenPart, Typing};
 pub use encoding::{FileEncoding, IgnoredEncoding, Unencodable};
 pub use format::{
     DocumentOptions, FormatError, FormatOptions, compact, compact_indexed, format, format_indexed,
@@ -32,6 +32,7 @@ pub mod format;
 pub mod git;
 pub mod grid;
 pub mod grid_cells;
+pub mod merge;
 pub mod problems;
 pub mod references;
 pub mod repeat;
@@ -188,7 +189,18 @@ impl Document {
     pub fn from_bytes(file: Vec<u8>) -> Self {
         let t = Instant::now();
         let (src, opened) = encoding::decode(file);
-        let decode_time = t.elapsed();
+        Self::from_decoded(src, opened, t.elapsed())
+    }
+
+    /// The document of text that is UTF-8 already, such as another document's `src`: its
+    /// declared encoding, if it declares one, is not read again. [`Document::from_bytes`]
+    /// would take UTF-8 text that says `encoding="ISO-8859-1"` for Latin-1 and convert it a
+    /// second time.
+    pub fn from_utf8(src: Vec<u8>) -> Self {
+        Self::from_decoded(src, encoding::Opened::default(), Duration::ZERO)
+    }
+
+    fn from_decoded(src: Vec<u8>, opened: encoding::Opened, decode_time: Duration) -> Self {
         // The line starts are found on a thread of their own while the index is built; both
         // only read the source (D25).
         let t = Instant::now();
@@ -1063,5 +1075,19 @@ mod tests {
         assert_eq!(doc.index.name(&doc.src, root), b"root");
         let newline: &[u8] = if cfg!(windows) { b"\r\n" } else { b"\n" };
         assert!(doc.src.ends_with(&[b"<root/>", newline].concat()));
+    }
+
+    /// The text of another document is not converted again, whatever it declares.
+    #[test]
+    fn from_utf8_does_not_read_the_declared_encoding_again() {
+        let latin1 = b"<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><r>Gr\xF6\xDFe</r>".to_vec();
+        let opened = Document::from_bytes(latin1);
+        assert!(opened.encoding().is_some());
+        let again = Document::from_utf8(opened.src.to_vec());
+        assert_eq!(*again.src, *opened.src);
+        assert!(again.encoding().is_none());
+        // From bytes it would be converted a second time.
+        let twice = Document::from_bytes(opened.src.to_vec());
+        assert_ne!(*twice.src, *opened.src);
     }
 }

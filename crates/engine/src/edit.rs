@@ -64,8 +64,28 @@ pub enum StepName {
     MoveDown {
         element: String,
     },
+    /// One difference taken from another document (`docs/spec/diff.md`, DIFF-18).
+    Take(TakenPart),
+    /// Every difference taken, with how many.
+    TakeAll(usize),
     /// A caller's own name, shown as it is. The program's commands do not use it.
     Other(String),
+}
+
+/// What a *Take* took from the other document.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TakenPart {
+    Element(String),
+    Comment,
+    ProcessingInstruction,
+    /// The text of an element.
+    Text {
+        element: String,
+    },
+    Attribute {
+        attribute: String,
+        element: String,
+    },
 }
 
 /// What *Delete* removed.
@@ -188,6 +208,24 @@ impl Edit {
     pub fn label(&self) -> &StepName {
         &self.label
     }
+
+    /// The same changes under another name.
+    pub fn relabel(mut self, label: StepName) -> Self {
+        self.label = label;
+        self
+    }
+
+    /// Adds the changes of `other`, which refer to the same source, to this edit; the name
+    /// stays. They must not overlap, as for [`Edit::replace`].
+    pub fn and(mut self, other: Edit) -> Self {
+        self.changes.extend(other.changes);
+        self
+    }
+
+    /// Whether it has no change at all.
+    pub fn is_empty(&self) -> bool {
+        self.changes.is_empty()
+    }
 }
 
 impl std::fmt::Display for StepName {
@@ -215,7 +253,24 @@ impl std::fmt::Display for StepName {
             StepName::Duplicate { element } => write!(f, "Duplicate <{element}>"),
             StepName::MoveUp { element } => write!(f, "Move <{element}> up"),
             StepName::MoveDown { element } => write!(f, "Move <{element}> down"),
+            StepName::Take(part) => write!(f, "Take {part}"),
+            StepName::TakeAll(1) => f.write_str("Take all (1 difference)"),
+            StepName::TakeAll(n) => write!(f, "Take all ({n} differences)"),
             StepName::Other(name) => f.write_str(name),
+        }
+    }
+}
+
+impl std::fmt::Display for TakenPart {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            TakenPart::Element(name) => write!(f, "<{name}>"),
+            TakenPart::Comment => f.write_str("comment"),
+            TakenPart::ProcessingInstruction => f.write_str("processing instruction"),
+            TakenPart::Text { element } => write!(f, "text of <{element}>"),
+            TakenPart::Attribute { attribute, element } => {
+                write!(f, "{attribute} of <{element}>")
+            }
         }
     }
 }

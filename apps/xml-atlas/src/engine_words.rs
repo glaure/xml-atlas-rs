@@ -16,7 +16,7 @@ use xml_atlas_engine::xpath::{
     EvalReason, Found, Operand, SyntaxReason, ValueKind, Wanted, XPathError,
 };
 use xml_atlas_engine::{
-    DeletedNode, EditError, FormatError, FormatOptions, IgnoredEncoding, StepName,
+    DeletedNode, EditError, FormatError, FormatOptions, IgnoredEncoding, StepName, TakenPart,
 };
 
 use crate::lang::Lang;
@@ -51,6 +51,16 @@ pub fn step_name(lang: Lang, step: &StepName) -> String {
         StepName::Duplicate { element } => lang.step_duplicate(element),
         StepName::MoveUp { element } => lang.step_move_up(element),
         StepName::MoveDown { element } => lang.step_move_down(element),
+        StepName::Take(part) => match part {
+            TakenPart::Element(element) => lang.step_take_element(element),
+            TakenPart::Comment => lang.step_take_comment().into(),
+            TakenPart::ProcessingInstruction => lang.step_take_instruction().into(),
+            TakenPart::Text { element } => lang.step_take_text(element),
+            TakenPart::Attribute { attribute, element } => {
+                lang.step_take_attribute(attribute, element)
+            }
+        },
+        StepName::TakeAll(count) => lang.step_take_all(*count as u64),
         StepName::Other(name) => name.clone(),
     }
 }
@@ -460,6 +470,16 @@ mod tests {
             StepName::Duplicate { element: element() },
             StepName::MoveUp { element: element() },
             StepName::MoveDown { element: element() },
+            StepName::Take(TakenPart::Element(element())),
+            StepName::Take(TakenPart::Comment),
+            StepName::Take(TakenPart::ProcessingInstruction),
+            StepName::Take(TakenPart::Text { element: element() }),
+            StepName::Take(TakenPart::Attribute {
+                attribute: attribute(),
+                element: element(),
+            }),
+            StepName::TakeAll(1),
+            StepName::TakeAll(3),
             StepName::Other("{eigener} Name".into()),
         ];
         for node in [

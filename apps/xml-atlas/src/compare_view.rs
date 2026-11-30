@@ -99,7 +99,8 @@ impl Input {
     fn load(self) -> Result<Document, String> {
         let git = |e: xml_atlas_engine::git::GitError| e.to_string();
         match self {
-            Input::Bytes(bytes) => Ok(Document::from_bytes(bytes.as_ref().clone())),
+            // Text that is UTF-8 already: a tab's, whatever its file's encoding was.
+            Input::Bytes(bytes) => Ok(Document::from_utf8(bytes.as_ref().clone())),
             Input::File(path) => {
                 Document::open(&path).map_err(|e| format!("{}: {e}", path.display()))
             }
@@ -775,5 +776,37 @@ mod tests {
                 .any(|r| r.y_range().contains(first + 3.0)),
             "{selected_rows:?}"
         );
+    }
+
+    /// A tab opened from a Latin-1 file holds UTF-8 text that still declares ISO-8859-1: the
+    /// view must not convert it a second time (it showed `GrÃ¶ÃŸe` as a difference).
+    #[test]
+    fn a_tab_from_a_latin_1_file_is_compared_as_it_reads() {
+        let dir = std::env::temp_dir().join(format!("xml-atlas-latin1-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("b.xml");
+        let file =
+            b"<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?>\n<r>Gr\xF6\xDFe</r>\n".to_vec();
+        std::fs::write(&path, &file).unwrap();
+        // The tab, as the app holds it: converted to UTF-8.
+        let tab = Document::from_bytes(file);
+        assert!(String::from_utf8_lossy(&tab.src).contains("Größe"));
+        let ctx = egui::Context::default();
+        let mut state = start(
+            &ctx,
+            ("a.xml".into(), Input::Bytes(Arc::new(tab.src.to_vec()))),
+            ("b.xml".into(), Input::File(path)),
+        );
+        for _ in 0..500 {
+            state.poll(&ctx);
+            if !matches!(state, State::Running(_)) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let State::Shown(c) = &state else {
+            panic!("not done");
+        };
+        assert!(c.result.is_equal(), "{:?}", c.result.differences);
     }
 }
