@@ -234,7 +234,7 @@ File > Settings… (Ctrl+,) shows every setting in one window: appearance, local
 references, format options, updates and AI agents. A change applies at once. Appearance shows an example of
 each theme; click one to use it.
 
-*Language / Sprache*, under Localization, chooses English (the default), Deutsch or
+*Language / Sprache*, under Localization, chooses English (the default), Deutsch, Japanese or
 the system's language.
 
 ## Updates

@@ -271,8 +271,8 @@ Lokalisierung, Ansichten, Verweise, Formatieren, Updates und KI-Agenten. Eine
 Änderung gilt sofort. Unter Darstellung ist zu jedem Farbschema ein Beispiel zu sehen; ein
 Klick darauf verwendet es.
 
-Language / Sprache unter Lokalisierung wählt English (Voreinstellung), Deutsch oder die
-Sprache des Systems.
+Language / Sprache unter Lokalisierung wählt English (Voreinstellung), Deutsch, Japanisch oder
+die Sprache des Systems.
 
 ## Updates
 
