@@ -101,14 +101,18 @@ impl GitFile {
                 &self.name,
             ],
         );
-        // A repository without a commit has no history to give.
+        // A branch without a commit has no history to give. `log` fails there, and what it
+        // says is in the user's language, so git is asked whether HEAD names a commit.
         let out = match out {
-            Err(GitError::Failed(m)) if m.contains("does not have any commits") => {
-                return Ok(Vec::new());
-            }
+            Err(GitError::Failed(_)) if !self.has_commit() => return Ok(Vec::new()),
             other => other?,
         };
         Ok(parse_history(&String::from_utf8_lossy(&out)))
+    }
+
+    /// Whether HEAD names a commit; the answer is git's exit status, in any language.
+    fn has_commit(&self) -> bool {
+        run(&self.dir, &["rev-parse", "--quiet", "--verify", "HEAD"]).is_ok()
     }
 
     /// The file's bytes at `revision`, as git stores them: no line ending or other filter is
@@ -334,6 +338,20 @@ mod tests {
             matches!(result, Err(GitError::NotRepository) | Ok(_)),
             "{result:?}"
         );
+    }
+
+    /// DIFF-12: a new branch with no commit of its own, in a repository that has commits,
+    /// has an empty history, and is not an error.
+    #[test]
+    fn a_branch_without_a_commit_has_no_history() {
+        let Some(repo) = Repo::new("orphan") else {
+            return;
+        };
+        repo.commit("Größe.xml", b"<a/>", "one");
+        let file = locate(&repo.0.join("Größe.xml")).unwrap();
+        assert_eq!(file.history(10).unwrap().len(), 1);
+        repo.git(&["checkout", "-q", "--orphan", "neu"]);
+        assert_eq!(file.history(10).unwrap(), []);
     }
 
     #[test]
