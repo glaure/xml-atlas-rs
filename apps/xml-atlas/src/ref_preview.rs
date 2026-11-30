@@ -305,7 +305,18 @@ pub fn show_tree(ui: &mut Ui, open: &mut Open, font: Option<&FontId>) {
             ui.close();
         })
     };
-    let clicks = tree::draw(ui, doc, state, font, "reference-tree", NONE, Some(&menu));
+    let clicks = tree::draw(
+        ui,
+        doc,
+        state,
+        font,
+        "reference-tree",
+        tree::Overlay {
+            stale: NONE,
+            marks: &[],
+        },
+        Some(&menu),
+    );
     if let Some(id) = clicks.toggle {
         state.toggle(doc, id);
     }

@@ -158,10 +158,12 @@ Mauszeiger auf einer Schaltfläche, erscheint ihr Name. Ansicht > Symbolleiste b
 - Extras > Mit Revision vergleichen… vergleicht das Dokument mit einer früheren Version seiner
   Datei in git: der Index, die Datei auf dem Datenträger oder ein Commit aus der Liste, der
   neueste zuerst. Git wird nur gelesen, im Repository ändert sich nichts.
-- Die Unterschiede stehen links in einer Liste und sind in beiden Texten markiert: ein grünes
-  Plus für das, was nur die rechte Datei hat, ein rotes Minus für das, was nur die linke hat,
-  eine gelbe Tilde für das, was sich geändert hat. Ein Klick darauf oder F8 und Umschalt+F8
-  springen zum nächsten und zum vorherigen.
+- Die Unterschiede stehen links in einer Liste und sind in beiden Bäumen und Texten markiert:
+  ein grünes Plus für das, was nur die rechte Datei hat, ein rotes Minus für das, was nur die
+  linke hat, eine gelbe Tilde für das, was sich geändert hat. Ein Klick darauf oder F8 und
+  Umschalt+F8 springen zum nächsten und zum vorherigen; die Bäume klappen bis dorthin auf.
+- Kommentare ignorieren und Verarbeitungsanweisungen ignorieren, über den Texten, lassen diese
+  weg und vergleichen erneut.
 - Beide Texte sind schreibgeschützt, nichts wird geändert. Vergleich schließen führt zurück
   zum Dokument.
 
