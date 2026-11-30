@@ -13,6 +13,7 @@ use crate::lang::Lang;
 
 const GUIDE: &str = include_str!("../assets/help.md");
 const GUIDE_DE: &str = include_str!("../assets/help.de.md");
+const GUIDE_JA: &str = include_str!("../assets/help.ja.md");
 
 /// The guide window's size when there is room for it.
 const GUIDE_SIZE: egui::Vec2 = egui::vec2(560.0, 620.0);
@@ -57,6 +58,7 @@ fn guide_text(lang: Lang) -> &'static str {
     match lang {
         Lang::En => GUIDE,
         Lang::De => GUIDE_DE,
+        Lang::Ja => GUIDE_JA,
     }
 }
 
@@ -158,6 +160,7 @@ mod tests {
         for (lang, title) in [
             (Lang::En, "XML Atlas Help"),
             (Lang::De, "Hilfe zu XML Atlas"),
+            (Lang::Ja, "XML Atlas ヘルプ"),
         ] {
             let guide = guide_text(lang);
             let b = blocks(guide);
@@ -192,7 +195,13 @@ mod tests {
     /// and paragraphs, and in each the same `code`: expressions, patterns and commands are
     /// not translated.
     #[test]
-    fn the_german_guide_follows_the_english_one() {
+    fn the_translated_guides_follow_the_english_one() {
+        for (lang, guide) in [(Lang::De, GUIDE_DE), (Lang::Ja, GUIDE_JA)] {
+            guide_follows_english(lang, guide);
+        }
+    }
+
+    fn guide_follows_english(lang: Lang, translated: &str) {
         let shape = |guide: &str| -> Vec<(std::mem::Discriminant<Block>, Vec<String>)> {
             blocks(guide)
                 .iter()
@@ -210,18 +219,18 @@ mod tests {
                 })
                 .collect()
         };
-        let (mut english, german) = (shape(GUIDE), shape(GUIDE_DE));
+        let (mut english, german) = (shape(GUIDE), shape(translated));
         // One is a word the diagram shows, which the window translates.
         for code in english.iter_mut().flat_map(|(_, code)| code) {
             if code == Lang::En.diagram_text() {
-                *code = Lang::De.diagram_text().to_owned();
+                *code = lang.diagram_text().to_owned();
             }
         }
         for (_, code) in &mut english {
             code.sort();
         }
         for (i, (en, de)) in english.iter().zip(&german).enumerate() {
-            assert_eq!(en, de, "block {i}: {:?}", blocks(GUIDE_DE)[i]);
+            assert_eq!(en, de, "{lang:?} block {i}: {:?}", blocks(translated)[i]);
         }
         assert_eq!(english.len(), german.len());
     }
@@ -321,6 +330,8 @@ mod tests {
             (Lang::En, 480.0, 360.0),
             (Lang::De, 900.0, 600.0),
             (Lang::De, 480.0, 360.0),
+            (Lang::Ja, 900.0, 600.0),
+            (Lang::Ja, 480.0, 360.0),
         ] {
             let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(w, h));
             let ctx = egui::Context::default();

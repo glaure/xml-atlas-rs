@@ -1027,7 +1027,7 @@ fn lay_out(
 /// `n` with its thousands apart: `63,543`, in German `63.543` (LANG-17).
 pub(crate) fn grouped(lang: Lang, n: u64) -> String {
     let separator = match lang {
-        Lang::En => ',',
+        Lang::En | Lang::Ja => ',',
         Lang::De => '.',
     };
     let digits = n.to_string();

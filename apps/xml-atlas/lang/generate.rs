@@ -248,6 +248,8 @@ fn method(
     };
     let body = |text: &Text| match text {
         Text::Single(s) => value(s),
+        // A language with one form (Japanese) gives the same words twice.
+        Text::Plural([one, other]) if one == other => value(one),
         Text::Plural([one, other]) => format!(
             "if self.is_one({COUNT}) {{ {} }} else {{ {} }}",
             value(one),

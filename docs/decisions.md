@@ -2099,6 +2099,22 @@ TEXT-10, TEXT-16 to TEXT-22 in `docs/spec/text.md`.
 - **Open:** the German of the texts and the guide wants a proofreader; French and Spanish
   come later.
 
+## D46: Japanese, with the system's font (LANG-19)
+
+- **Problem:** Japanese was asked for next to German (D45's method carries more languages).
+  egui's built-in fonts have no kana or kanji.
+- **Chosen:** a file `ja.toml` and a guide `help.ja.md`, the setting *日本語* and *System*
+  for `ja`. While the window is Japanese, a font from the system with Japanese characters
+  is put behind every font family (`fonts::apply`), found by family name: Yu Gothic UI,
+  Meiryo and others on Windows, Hiragino on macOS, Noto Sans CJK JP and others on Linux.
+- **Not chosen:** bundling a font such as Noto Sans JP: 4 to 16 MiB more in a program whose
+  start-up and size are measured (rule 1), for a font every Windows and macOS system has.
+  Open to revisit if Linux users report boxes.
+- **Cost:** none in other languages (no font is read). In Japanese the font file is read
+  when the language is chosen and at start, as a text font is (about 10 ms to read, not
+  measured here).
+- **Rules:** LANG-19.
+
 ## Open questions
 
 None.

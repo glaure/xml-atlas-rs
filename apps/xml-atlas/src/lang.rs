@@ -9,6 +9,7 @@ pub enum Lang {
     #[default]
     En,
     De,
+    Ja,
 }
 
 /// What Settings offers (LANG-6).
@@ -19,6 +20,7 @@ pub enum LanguageChoice {
     #[default]
     English,
     German,
+    Japanese,
 }
 
 impl Lang {
@@ -29,6 +31,7 @@ impl Lang {
         match self {
             Lang::En => text,
             Lang::De => text.replace('.', ","),
+            Lang::Ja => text,
         }
     }
 
@@ -36,6 +39,8 @@ impl Lang {
     fn is_one(self, count: u64) -> bool {
         match self {
             Lang::En | Lang::De => count == 1,
+            // Japanese has one form; its file gives `one` and `other` the same.
+            Lang::Ja => false,
         }
     }
 }
@@ -47,12 +52,15 @@ impl LanguageChoice {
         match self {
             LanguageChoice::English => Lang::En,
             LanguageChoice::German => Lang::De,
+            LanguageChoice::Japanese => Lang::Ja,
             LanguageChoice::System => {
                 let first = system
                     .and_then(|s| s.split(['-', '_', '.']).next())
                     .unwrap_or_default();
                 if first.eq_ignore_ascii_case("de") {
                     Lang::De
+                } else if first.eq_ignore_ascii_case("ja") {
+                    Lang::Ja
                 } else {
                     Lang::En
                 }
@@ -209,5 +217,76 @@ mod tests {
             }
         });
         out.textures_delta.clear();
+    }
+
+    /// LANG-19: every character of the Japanese texts and guide is one that a Japanese system
+    /// font has; with such a font installed, the families draw all of them. Without one (a
+    /// bare CI machine) only the first half can be checked.
+    #[test]
+    fn the_fonts_have_every_japanese_character() {
+        let source = include_str!("../lang/ja.toml");
+        let texts: toml::Table = source.parse().unwrap();
+        let mut characters = std::collections::BTreeSet::new();
+        characters.extend(
+            include_str!("../assets/help.ja.md")
+                .chars()
+                .filter(|c| !c.is_control()),
+        );
+        for value in texts.values() {
+            characters.extend(value.to_string().chars().filter(|c| !c.is_control()));
+        }
+        // Arrows and symbols are in no font of ours (LANG-15); Japanese uses words.
+        let odd: String = characters
+            .iter()
+            .copied()
+            .filter(|c| {
+                let u = *c as u32;
+                !(u < 0x2500
+                    || (0x3000..=0x30ff).contains(&u)
+                    || (0x4e00..=0x9fff).contains(&u)
+                    || (0xff00..=0xffef).contains(&u)
+                    || [0x2026, 0x2014, 0x2018, 0x2019, 0x201c, 0x201d].contains(&u))
+            })
+            .collect();
+        assert!(
+            odd.is_empty(),
+            "characters no font can be counted on to have: {odd:?}"
+        );
+
+        let ctx = egui::Context::default();
+        let mut font = crate::fonts::TextFont::default();
+        crate::fonts::apply(&ctx, &mut font, Lang::Ja).unwrap();
+        let mut out = ctx.run_ui(Default::default(), |ui| {
+            let probe = egui::FontId::proportional(14.0);
+            if !ui.fonts_mut(|f| f.has_glyph(&probe, '日')) {
+                log::warn!("no Japanese font installed: glyphs not checked");
+                return;
+            }
+            for font in [probe, egui::FontId::monospace(14.0)] {
+                let missing: String = ui.fonts_mut(|f| {
+                    characters
+                        .iter()
+                        .copied()
+                        .filter(|&c| !f.has_glyph(&font, c))
+                        .collect()
+                });
+                assert!(missing.is_empty(), "{font:?} lacks {missing:?}");
+            }
+        });
+        out.textures_delta.clear();
+    }
+
+    #[test]
+    fn system_follows_a_japanese_system_too() {
+        let system = |s| LanguageChoice::System.language(s);
+        for japanese in ["ja", "ja-JP", "ja_JP.UTF-8"] {
+            assert_eq!(system(Some(japanese)), Lang::Ja, "{japanese}");
+        }
+        assert_eq!(system(Some("jv-ID")), Lang::En);
+        assert_eq!(LanguageChoice::Japanese.language(Some("en-US")), Lang::Ja);
+        assert_eq!(
+            Lang::Ja.settings_updates_days(1),
+            Lang::Ja.settings_updates_days(2).replace('2', "1")
+        );
     }
 }
