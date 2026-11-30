@@ -150,7 +150,7 @@ impl Picker {
                             )
                         }
                     };
-                    if crate::zebra::row(ui, i, row_h, &label, false) {
+                    if crate::zebra::row(ui, i, row_h, &label, false).clicked() {
                         chosen = Some(side);
                     }
                 }

@@ -129,6 +129,9 @@ pub enum EditError {
     Overlap(usize),
     #[error("the edit changes nothing")]
     Empty,
+    /// The document is locked against changes ([`crate::Document::set_read_only`]).
+    #[error("the document is read only")]
+    ReadOnly,
 }
 
 /// Where a step landed: `removed` bytes at `at` became `inserted` bytes. For a step with
@@ -203,6 +206,28 @@ impl Edit {
     pub fn replace(mut self, range: Range<usize>, bytes: impl Into<Vec<u8>>) -> Self {
         self.changes.push((range, bytes.into()));
         self
+    }
+
+    /// Where the byte at `at` of the source is once the edit is applied. A byte that is
+    /// replaced gives where its replacement starts.
+    pub fn position_after(&self, at: usize) -> usize {
+        let (mut added, mut removed) = (0usize, 0usize);
+        let mut at = at;
+        // A change that holds the byte moves it to its own start first.
+        if let Some((range, _)) = self
+            .changes
+            .iter()
+            .find(|(r, _)| r.start < at && at < r.end)
+        {
+            at = range.start;
+        }
+        for (range, bytes) in &self.changes {
+            if range.end <= at && (range.start < at || range.is_empty()) {
+                added += bytes.len();
+                removed += range.len();
+            }
+        }
+        at + added - removed
     }
 
     pub fn label(&self) -> &StepName {

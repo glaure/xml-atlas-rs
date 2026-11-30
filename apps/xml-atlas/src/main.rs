@@ -33,6 +33,7 @@ mod lang_generate;
 #[cfg(target_os = "macos")]
 mod macos_open;
 mod menu_keys;
+mod merge_view;
 mod nav;
 mod problems_panel;
 mod ref_preview;

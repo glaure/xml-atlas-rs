@@ -2,16 +2,16 @@
 //! to one row across a wide list. Used by the revision list and the compare view's list of
 //! differences.
 
-use egui::{Align2, Sense, TextStyle, Ui, pos2, vec2};
+use egui::{Align2, Response, Sense, TextStyle, Ui, pos2, vec2};
 
 /// Draws row `index` of a list, `height` high and as wide as the list, with `label`. A row
 /// of an odd index is tinted (the theme's stripe colour, so it follows light and dark), the
 /// one under the pointer a little more, the `selected` one in the selection's colours.
-/// Returns whether it was clicked.
+/// Returns the row's response.
 ///
 /// The text is cut at the row's edge rather than wrapped, so rows keep one height and the list
 /// can be virtualized.
-pub fn row(ui: &mut Ui, index: usize, height: f32, label: &str, selected: bool) -> bool {
+pub fn row(ui: &mut Ui, index: usize, height: f32, label: &str, selected: bool) -> Response {
     let (rect, response) =
         ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
     let visuals = ui.visuals();
@@ -40,5 +40,5 @@ pub fn row(ui: &mut Ui, index: usize, height: f32, label: &str, selected: bool) 
         font,
         color,
     );
-    response.clicked()
+    response
 }

@@ -2209,8 +2209,7 @@ reference preview's comments in English; the German words for the main terms
 - **Chosen:** as DIFF-24 to DIFF-40. The result is made by the engine from mine and the
   choices, as edits of the kind a take makes (D48), so the byte rules are the same ones and
   there is one implementation for the window and the CLI (rule 4).
-- **Not chosen:** a merge with no base (nothing tells who changed what, so every difference
-  is a question; comparing, taking and *Save As* does that today); conflict markers in the
+- **Not chosen:** conflict markers in the
   output (it would usually not be XML); a text merge by line (D47).
 - **The engine (built 2026-11-30):** `merge3` walks the three trees itself, with the
   comparison's hashes and pairing, rather than combining two comparisons: the safeguard
@@ -2220,6 +2219,31 @@ reference preview's comments in English; the German words for the main terms
   (DIFF-25 now says what happens); and in the code of a take, which *Take all* and `merge`
   had on `main`, a part put after an element written `<a/>` ended up inside it when the
   same step put something into that element. Both are fixed, each with a test.
+- **The window (built 2026-11-30):** the result is a tab's document, so that text editing,
+  undo, saving in the file's encoding and the question on closing are the ones every
+  document has; the merge view stands in the place of the tab's views, as the compare view
+  does. The result starts with an empty undo history, so that undo cannot go behind it,
+  and "edited by hand" is that there is something to undo. While it may not change, the
+  engine locks the document (`Document::set_read_only`) rather than the window hiding
+  every command: menus, keys and agents all end in the same `apply`. A choice makes the
+  result again from mine on a thread (rule 4: the window has no merge code of its own).
+- **Seen on screen (owner, 2026-11-30, GNOME on Wayland):** the base file was not shown,
+  which is changed to a third text beside mine and theirs (DIFF-36), instead of the base's
+  part under the chosen conflict that had been agreed; and while the dialog for the base
+  file was open, the desktop said the window was not responding. The dialog, which comes
+  through the desktop's portal, was waited for on the UI thread; the merge window now
+  waits on another thread. The program's other file dialogs still wait on the UI thread.
+- **Two files too (owner, 2026-11-30):** first left out, as every difference is then a
+  question and comparing, taking and *Save As* could do it; now asked for: without a third
+  file it is a merge of two (DIFF-41). The engine walks the trees with mine standing for
+  the base, which lists each change that makes mine theirs, and turns each into a conflict;
+  so the pairing, the byte rules and the checks are those of the merge with a base.
+- **Over mine (owner, 2026-11-30), as proposed:** the result may be saved over mine, and
+  the save dialog suggests mine's folder and name. Most merges bring another file's changes
+  into one's own, as git's merge tool does, and the result differs from mine only in what
+  was merged in. Base and theirs stay protected. Not chosen: suggesting a new name and
+  refusing mine, which leaves renaming to do. The system's dialog asks before replacing; no
+  question of our own.
 - **Cost:** none for opening. A merge of three 100 MiB files takes 0.9 to 3.4 s and up to
   1.04 GB with the command line (DIFF-40 has the cases). To keep it linear, finding whether
   a part stands on lines of its own now looks only at the whitespace around it; it looked

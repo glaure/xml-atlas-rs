@@ -14,6 +14,9 @@ xml-atlas-mcp = { path = "../../crates/mcp" }
 egui.workspace = true
 eframe.workspace = true
 rfd.workspace = true
+# Waits for a file dialog on a thread of its own, so that the window goes on answering the
+# system; already built as rfd's.
+pollster = "1.0.1"
 log.workspace = true
 env_logger.workspace = true
 # The text view's font (fonts.rs, TEXT-25): the system's fonts and their widths. The versions

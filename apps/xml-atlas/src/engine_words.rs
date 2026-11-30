@@ -7,6 +7,7 @@ use xml_atlas_engine::command::CommandError;
 use xml_atlas_engine::diff::Side;
 use xml_atlas_engine::git::GitError;
 use xml_atlas_engine::merge::MergeError;
+use xml_atlas_engine::merge3::{Choice, Conflict, Entry, Input, Merge3Error, Origin};
 use xml_atlas_engine::problems::Message;
 use xml_atlas_engine::references::check::{Remark, RuleName};
 use xml_atlas_engine::references::{Invalid, PathPart, Reason};
@@ -82,6 +83,54 @@ pub fn merge_error(lang: Lang, error: &MergeError) -> String {
     }
 }
 
+/// One change or conflict of a three-way merge (DIFF-36): where, and what became of it.
+pub fn merge3_entry(lang: Lang, entry: &Entry) -> String {
+    let what = match entry.origin {
+        Origin::Mine => lang.merge3_by_mine(),
+        Origin::Theirs => lang.merge3_by_theirs(),
+        Origin::Both => lang.merge3_by_both_alike(),
+        Origin::Conflict(Conflict::Differs) => lang.merge3_by_both(),
+        Origin::Conflict(Conflict::WholeElement) => lang.merge3_by_name_only(),
+        Origin::Conflict(Conflict::RemovedByMine) => lang.merge3_removed_by_mine(),
+        Origin::Conflict(Conflict::RemovedByTheirs) => lang.merge3_removed_by_theirs(),
+        Origin::Conflict(Conflict::BothAdded) => lang.merge3_both_added(),
+        Origin::Conflict(Conflict::Declaration) => lang.merge3_declaration(),
+        Origin::Conflict(Conflict::DocType) => lang.merge3_doctype(),
+        Origin::Conflict(Conflict::Unlike) => lang.merge3_unlike(),
+        Origin::Conflict(Conflict::OnlyInMine) => lang.merge3_only_mine(),
+        Origin::Conflict(Conflict::OnlyInTheirs) => lang.merge3_only_theirs(),
+    };
+    format!("{}: {what}", entry.path)
+}
+
+/// A way to resolve a conflict (DIFF-29, DIFF-30).
+pub fn merge3_choice(lang: Lang, choice: Choice) -> &'static str {
+    match choice {
+        Choice::Mine => lang.merge3_choice_mine(),
+        Choice::Theirs => lang.merge3_choice_theirs(),
+        Choice::Base => lang.merge3_choice_base(),
+        Choice::BothMineFirst => lang.merge3_choice_mine_first(),
+        Choice::BothTheirsFirst => lang.merge3_choice_theirs_first(),
+    }
+}
+
+/// Why a three-way merge gives no result (DIFF-32).
+pub fn merge3_error(lang: Lang, error: &Merge3Error) -> String {
+    match error {
+        Merge3Error::NotWellFormed(Input::Base) => lang.merge3_base_not_well_formed().into(),
+        Merge3Error::NotWellFormed(Input::Mine) => lang.merge3_mine_not_well_formed().into(),
+        Merge3Error::NotWellFormed(Input::Theirs) => lang.merge3_theirs_not_well_formed().into(),
+        Merge3Error::Stale => lang.merge3_stale().into(),
+        Merge3Error::RootElement => lang.merge3_roots().into(),
+        Merge3Error::UndeclaredPrefix(prefix) => lang.merge3_prefix(prefix),
+        Merge3Error::BadResult => lang.merge3_bad_result().into(),
+        Merge3Error::Unresolved(n) => lang.merge3_unresolved(&n.to_string()),
+        Merge3Error::NotOffered(n) => lang.merge3_not_offered(&n.to_string()),
+        Merge3Error::Command(error) => command_error(lang, error),
+        Merge3Error::Take(error) => merge_error(lang, error),
+    }
+}
+
 /// The settings a document was formatted with, as the status bar names them after Format.
 pub fn format_summary(lang: Lang, options: &FormatOptions) -> String {
     // Every field named, so that a new setting is not left out of the summary unnoticed.
@@ -135,6 +184,7 @@ pub fn edit_error(lang: Lang, error: &EditError) -> String {
         }
         EditError::Overlap(offset) => lang.refused_overlap(&offset.to_string()),
         EditError::Empty => lang.refused_no_change().into(),
+        EditError::ReadOnly => lang.refused_read_only().into(),
     }
 }
 
@@ -577,6 +627,66 @@ mod tests {
         }
     }
 
+    /// Every kind of entry and refusal of a three-way merge: the window's English is the
+    /// engine's, and the German keeps paths and names.
+    #[test]
+    fn three_way_merge_words() {
+        let doc = |text: &str| xml_atlas_engine::Document::from_utf8(text.as_bytes().to_vec());
+        let merge = |b: &str, m: &str, t: &str| {
+            xml_atlas_engine::merge3::merge3(&doc(b), &doc(m), &doc(t)).unwrap()
+        };
+        let merges = [
+            // Changed by one side, by both alike and differently; both added; removed.
+            merge(
+                "<r a='1' b='1' c='1' d='1'><Maß>1</Maß><y>1</y></r>",
+                "<r a='2' b='1' c='2' d='2'><y>2</y><m/></r>",
+                "<r a='1' b='2' c='2' d='3'><Maß>2</Maß><t/></r>",
+            ),
+            merge("<r><Maß>1</Maß></r>", "<r><Maß>2</Maß></r>", "<r></r>"),
+            // Paired by name alone.
+            merge(
+                "<r><o a='1'/><o/></r>",
+                "<r><o a='2'/><o/></r>",
+                "<r><o a='3'/><o/></r>",
+            ),
+            merge(
+                "<!DOCTYPE r SYSTEM 'a'><r/>",
+                "<!DOCTYPE r SYSTEM 'a'><r/>",
+                "<?xml version='1.0'?><!DOCTYPE r SYSTEM 'b'><r/>",
+            ),
+        ];
+        let mut seen = std::collections::HashSet::new();
+        for entry in merges.iter().flat_map(|m| &m.entries) {
+            assert_eq!(merge3_entry(Lang::En, entry), entry.to_string());
+            let german = merge3_entry(Lang::De, entry);
+            assert_ne!(german, entry.to_string());
+            // The XML declaration is named by words, every other place by its path.
+            if entry.path.starts_with('/') {
+                assert!(german.starts_with(&entry.path), "{german}");
+            }
+            seen.insert(format!("{:?}", entry.origin));
+        }
+        assert_eq!(seen.len(), 10, "every kind: {seen:?}");
+
+        for error in [
+            Merge3Error::NotWellFormed(Input::Base),
+            Merge3Error::NotWellFormed(Input::Mine),
+            Merge3Error::NotWellFormed(Input::Theirs),
+            Merge3Error::Stale,
+            Merge3Error::RootElement,
+            Merge3Error::BadResult,
+        ] {
+            refusal(merge3_error, error, &[]);
+        }
+        refusal(
+            merge3_error,
+            Merge3Error::UndeclaredPrefix("maß".into()),
+            &["maß"],
+        );
+        refusal(merge3_error, Merge3Error::Unresolved(17), &["17"]);
+        refusal(merge3_error, Merge3Error::NotOffered(23), &["23"]);
+    }
+
     #[test]
     fn refused_takes() {
         refusal(
@@ -650,6 +760,7 @@ mod tests {
         refusal(edit_error, outside, &["11..22", "3 Bytes"]);
         refusal(edit_error, EditError::Overlap(7), &["7"]);
         refusal(edit_error, EditError::Empty, &[]);
+        refusal(edit_error, EditError::ReadOnly, &[]);
         let broken = || ParseError {
             offset: 42,
             reason: ParseReason::NotClosed("Größe".into()),

@@ -618,7 +618,7 @@ fn shown(
                 for i in rows {
                     let d = &c.result.differences[i];
                     let text = d.to_string();
-                    if crate::zebra::row(ui, i, row_h, &text, c.selected == Some(i)) {
+                    if crate::zebra::row(ui, i, row_h, &text, c.selected == Some(i)).clicked() {
                         clicked = Some(i);
                     }
                 }

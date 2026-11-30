@@ -318,6 +318,47 @@ fn indentation_does_not_become_text() {
     assert_eq!(m.with(&[Choice::Mine]).unwrap(), mine);
 }
 
+/// DIFF-37: the result is a document of its own, not saved and with nothing to undo, in
+/// mine's encoding; its edit says where mine's bytes went. A locked one takes no edit.
+#[test]
+fn the_result_is_a_new_document() {
+    let latin1 =
+        b"<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?>\n<r><a/><t>Gr\xF6\xDFe</t></r>\n";
+    let mine = Document::from_bytes(latin1.to_vec());
+    let base = Document::from_bytes(latin1.to_vec());
+    let theirs = Document::from_bytes(
+        b"<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?>\n<r k=\"1\"><a/><t>Gr\xF6\xDFe</t></r>\n"
+            .to_vec(),
+    );
+    let merged = merge3(&base, &mine, &theirs)
+        .unwrap()
+        .result(&base, &mine, &theirs, &HashMap::new())
+        .unwrap();
+    let mut result = merged.document;
+    assert_eq!(result.encoded().unwrap(), theirs.encoded().unwrap());
+    assert!(result.is_modified() && result.path.is_none());
+    assert!(result.history.undo_label().is_none());
+    // The text after the new attribute moved by its length.
+    let edit = merged.edit.unwrap();
+    let at = String::from_utf8_lossy(&mine.src).find("<t>").unwrap();
+    assert_eq!(&result.src[edit.position_after(at)..][..3], b"<t>");
+    assert_eq!(edit.position_after(0), 0);
+
+    result.set_read_only(true);
+    let typed = || Edit::new(StepName::Typing).replace(0..0, " ");
+    assert!(matches!(
+        result.apply(typed()),
+        Err(crate::EditError::ReadOnly)
+    ));
+    assert!(matches!(
+        result.apply_typed(typed()),
+        Err(crate::EditError::ReadOnly)
+    ));
+    assert!(!result.convert_to_utf8() && result.encoding().is_some());
+    result.set_read_only(false);
+    result.apply(typed()).unwrap();
+}
+
 /// DIFF-31: theirs changed the declaration or the DOCTYPE: it is shown, and mine's stays.
 #[test]
 fn a_changed_declaration_or_doctype_is_not_lost_silently() {
@@ -449,6 +490,105 @@ fn corpus_files() {
             "{both}"
         );
         assert!(same(&both, &clean(&base, &theirs, &mine)), "{both}");
+        without_a_base(&mine, &theirs, &mut Chance(1), &base);
+    }
+}
+
+// --- without a base --------------------------------------------------------------------
+
+/// The merge of two documents, with `choose` giving the choice at each conflict.
+fn two(
+    mine: &str,
+    theirs: &str,
+    mut choose: impl FnMut(&Entry) -> Choice,
+) -> (ThreeWay, Result<String, Merge3Error>) {
+    let (m, t) = (doc(mine), doc(theirs));
+    let result = merge2(&m, &t).unwrap();
+    let choices = result.conflicts().map(|(i, e)| (i, choose(e))).collect();
+    let out = result
+        .result(&m, &m, &t, &choices)
+        .map(|r| String::from_utf8(r.document.src.to_vec()).unwrap());
+    (result, out)
+}
+
+/// DIFF-41: every difference is a conflict with mine and theirs for choices, and what is
+/// taken goes into mine with mine's byte order mark, line endings and quotes.
+#[test]
+fn without_a_base_every_difference_is_a_conflict() {
+    let mine = "\u{feff}<r>\r\n    <a k='Länge'/>\r\n    <mein/>\r\n    <b>1</b>\r\n</r>\r\n";
+    let theirs = "<r>\n  <a k=\"Weite\"/>\n  <b>1</b>\n  <maß/>\n</r>\n";
+    let (result, out) = two(mine, theirs, |_| Choice::Mine);
+    assert_eq!(out.unwrap(), mine);
+    let listed: Vec<String> = result.entries.iter().map(Entry::to_string).collect();
+    assert_eq!(
+        listed,
+        [
+            "/r/a/@k: mine and theirs differ",
+            "/r/mein: only in mine",
+            "/r/maß: only in theirs",
+        ]
+    );
+    for entry in &result.entries {
+        assert_eq!(entry.choices(), [Choice::Mine, Choice::Theirs]);
+        assert!(entry.base.is_none());
+    }
+    // One of the three taken: only what only theirs has comes in.
+    let (_, out) = two(mine, theirs, |e| match e.origin {
+        Origin::Conflict(Conflict::OnlyInTheirs) => Choice::Theirs,
+        _ => Choice::Mine,
+    });
+    assert_eq!(
+        out.unwrap(),
+        mine.replace("</b>\r\n", "</b>\r\n    <maß/>\r\n")
+    );
+    let (_, out) = two(mine, theirs, |_| Choice::Theirs);
+    assert_eq!(
+        out.unwrap(),
+        "\u{feff}<r>\r\n    <a k='Weite'/>\r\n    <b>1</b>\r\n    <maß/>\r\n</r>\r\n"
+    );
+    // A conflict left open gives no result.
+    let (m, t) = (doc(mine), doc(theirs));
+    let none = merge2(&m, &t).unwrap().result(&m, &m, &t, &HashMap::new());
+    assert!(matches!(none, Err(Merge3Error::Unresolved(3))));
+}
+
+/// DIFF-41 with DIFF-28: records whose `id` differ are not taken for one another; the
+/// declaration stays mine's and is not listed (DIFF-2); what cannot be merged says why.
+#[test]
+fn without_a_base_ids_and_refusals() {
+    let mine = "<?xml version=\"1.0\"?><r><o id=\"1\"><s>5</s></o></r>";
+    let theirs = "<r><o id=\"2\"><s>7</s></o></r>";
+    let (result, out) = two(mine, theirs, |_| Choice::Theirs);
+    let listed: Vec<String> = result.entries.iter().map(Entry::to_string).collect();
+    assert_eq!(listed, ["/r/o: only in theirs", "/r/o: only in mine"]);
+    assert_eq!(out.unwrap(), format!("<?xml version=\"1.0\"?>{theirs}"));
+
+    let refused = |a: &str, b: &str| merge2(&doc(a), &doc(b)).unwrap_err().to_string();
+    assert_eq!(
+        refused("<r>", "<r/>"),
+        "The mine document is not well-formed"
+    );
+    assert_eq!(
+        refused("<r/>", "<r>"),
+        "The theirs document is not well-formed"
+    );
+    assert_eq!(
+        refused("<r/>", "<s/>"),
+        "The root elements do not have one name"
+    );
+}
+
+/// The real-world files as above: taking all of theirs gives a document equal to theirs,
+/// taking nothing gives mine's bytes.
+fn without_a_base(mine: &str, theirs: &str, c: &mut Chance, at: &str) {
+    let (_, out) = two(mine, theirs, |_| Choice::Mine);
+    assert_eq!(out.unwrap_or_else(|e| panic!("{at}\n{e}")), mine, "{at}");
+    let (_, out) = two(mine, theirs, |_| Choice::Theirs);
+    let out = out.unwrap_or_else(|e| panic!("{at}\n{e}"));
+    assert!(same(&out, theirs), "{at}\nresult {out:?}");
+    for _ in 0..4 {
+        let (result, out) = two(mine, theirs, |e| e.choices()[c.below(2)]);
+        out.unwrap_or_else(|e| panic!("{at}\n{:?}\n{e}", result.entries));
     }
 }
 
@@ -649,6 +789,8 @@ fn documents_made_by_chance() {
             mine,
             "{at}"
         );
+
+        without_a_base(&mine, &theirs, &mut c, &at);
 
         let m = merge(&base, &mine, &theirs);
         let conflicts: Vec<&Entry> = m.result.conflicts().map(|(_, e)| e).collect();

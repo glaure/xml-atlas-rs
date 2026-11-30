@@ -145,6 +145,21 @@ Format and Diagram. Resting the pointer on a button names it. View > Toolbar hid
   An element that only one side has is taken whole.
 - Both texts are read only. Close comparison goes back to the document. The comparison
   belongs to its tab and closes with it.
+- Tools > Merge files… merges two files into a new one: mine and theirs, and optionally the
+  base, the earlier version both were changed from. The result is a new tab and starts as
+  mine. Merging changes none of the files. Choose each file with its button, or type or paste its
+  path; leave Base empty to merge two files.
+- With a base it takes what only theirs changed; a conflict is where both changed the same.
+- Without a base nothing says who changed what, so every difference is a conflict. All mine
+  and All theirs resolve those that are still open at once.
+- The files are side by side, with the result below. The changes and conflicts are listed on
+  the left. The arrows go to the conflicts that are open, F8 and Shift+F8 through the whole
+  list. Resolve a conflict with Base, Mine or Theirs; where both added something, Both
+  keeps the two.
+- While a conflict is open the result cannot be edited or saved. Then it can be edited by
+  hand; undo your edits to change a choice again. Save result asks for a file and suggests
+  mine's. The result may replace mine, after the system asks; it is never saved over the
+  base or theirs.
 
 ## Formatting
 

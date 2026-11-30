@@ -20,6 +20,7 @@ use crate::disk_watch::DiskWatch;
 use crate::installer::{self, Installer};
 use crate::keys;
 use crate::lang::Lang;
+use crate::merge_view;
 use crate::settings::{Layout, LightStyle, Settings, ThemeChoice};
 use crate::sizes::Split;
 use crate::tabs::Tabs;
@@ -35,6 +36,11 @@ mod menus;
 
 /// The rules a tab uses, with their file, or that file and why it cannot be used.
 pub type TabRules = Result<(PathBuf, Arc<Rules>), (PathBuf, Unusable)>;
+
+/// What the file dialogs offer as XML.
+const XML_FILES: [&str; 8] = [
+    "xml", "xsd", "xsl", "xslt", "svg", "config", "csproj", "plist",
+];
 
 /// Time a frame spends looking at a long grid's rows for columns (GRID-3).
 const GRID_SCAN_TIME: Duration = Duration::from_millis(6);
@@ -89,6 +95,12 @@ pub struct App {
     font_dialog: Option<crate::fonts::FontDialog>,
     /// The compare view, in the place of the tab's own views while it is there (DIFF-8).
     compare: Option<crate::compare_view::State>,
+    /// The window that asks for the files of a merge (DIFF-35).
+    merge_dialog: Option<MergeDialog>,
+    /// The file dialog open for a row of the merge window, waited for on a thread.
+    merge_picking: Option<(usize, Receiver<Option<PathBuf>>)>,
+    /// A merge being read on a thread.
+    merge_loading: Option<MergeLoading>,
     /// The window that lists the file's revisions (DIFF-12).
     revisions: Option<(crate::revision_picker::Picker, crate::compare_view::Target)>,
     /// File > Settings… (WIN-11).
@@ -130,6 +142,60 @@ enum Action {
     Quit,
 }
 
+/// Three files being read and merged, with their names.
+/// What the window that asks for the files of a merge holds.
+#[derive(Default)]
+struct MergeDialog {
+    /// Base, mine and theirs.
+    files: [PathField; 3],
+    /// Why the files that are there could not be merged.
+    error: Option<String>,
+}
+
+/// A path that can be typed, or chosen in the system's dialog.
+#[derive(Default)]
+struct PathField {
+    text: String,
+    /// The path the text was made from. A file's name need not be Unicode, and then the
+    /// text does not say it.
+    from: Option<PathBuf>,
+}
+
+impl PathField {
+    fn set(&mut self, path: PathBuf) {
+        self.text = path.display().to_string();
+        self.from = Some(path);
+    }
+
+    /// The path meant, `None` for an empty field. Spaces around a typed or pasted path are
+    /// not part of it.
+    fn path(&self) -> Option<PathBuf> {
+        match &self.from {
+            Some(from) if from.display().to_string() == self.text => Some(from.clone()),
+            _ => Some(self.text.trim())
+                .filter(|t| !t.is_empty())
+                .map(PathBuf::from),
+        }
+    }
+}
+
+impl MergeDialog {
+    fn new(files: merge_view::Files) -> Self {
+        let mut dialog = Self::default();
+        for (field, path) in dialog.files.iter_mut().zip(files) {
+            if let Some(path) = path {
+                field.set(path);
+            }
+        }
+        dialog
+    }
+}
+
+type MergeLoading = (
+    Receiver<Result<merge_view::Loaded, merge_view::LoadError>>,
+    merge_view::Files,
+);
+
 struct Loading {
     path: PathBuf,
     rx: Receiver<std::io::Result<Document>>,
@@ -161,6 +227,9 @@ pub struct Open {
     pub mark: Option<Range<u64>>,
     /// The compare view's text is read only (DIFF-11): typing, cutting and pasting do nothing.
     pub read_only: bool,
+    /// The three-way merge whose result this tab is (DIFF-36): its view stands in the
+    /// place of the tab's own.
+    pub merge: Option<Box<merge_view::MergeView>>,
     /// The parts that differ from the other document, in document order, tinted and signed
     /// in the text view (DIFF-10); empty outside the compare view.
     pub diff_marks: Vec<crate::compare_view::Mark>,
@@ -415,6 +484,9 @@ impl App {
             help: Default::default(),
             font_dialog: None,
             compare: None,
+            merge_dialog: None,
+            merge_picking: None,
+            merge_loading: None,
             revisions: None,
             settings_window: Default::default(),
             rules_files: crate::rules_files::RulesFiles::new(
@@ -792,8 +864,7 @@ impl App {
         let name = self
             .docs
             .active()
-            .and_then(|o| o.doc.path.as_deref())
-            .map(file_name)
+            .and_then(|o| tab_name(o, lang))
             .unwrap_or_else(|| lang.unsaved_the_document().into());
         let mut answer = None;
         let modal = egui::Modal::new(egui::Id::unique("save-changes")).show(&ctx, |ui| {
@@ -954,9 +1025,8 @@ impl App {
                 ui.horizontal(|ui| {
                     for (i, open) in self.docs.iter().enumerate() {
                         let path = open.doc.path.as_deref();
-                        let mut name = path
-                            .map(file_name)
-                            .unwrap_or_else(|| lang.tabs_untitled().into());
+                        let mut name =
+                            tab_name(open, lang).unwrap_or_else(|| lang.tabs_untitled().into());
                         if open.doc.is_modified() {
                             name.push_str(" *");
                         }
@@ -1026,8 +1096,9 @@ impl App {
 
     /// The window title: the file of the tab shown.
     fn update_title(&mut self, ctx: &egui::Context) {
-        let title = match self.docs.active().and_then(|o| o.doc.path.as_deref()) {
-            Some(p) => format!("{} — XML Atlas", file_name(p)),
+        let lang = self.lang();
+        let title = match self.docs.active().and_then(|o| tab_name(o, lang)) {
+            Some(name) => format!("{name} — XML Atlas"),
             None => "XML Atlas".to_string(),
         };
         if title != self.title {
@@ -1058,15 +1129,7 @@ impl App {
         if self.docs.is_empty() {
             return;
         }
-        let dialog = rfd::FileDialog::new()
-            .add_filter(
-                "XML",
-                &[
-                    "xml", "xsd", "xsl", "xslt", "svg", "config", "csproj", "plist",
-                ],
-            )
-            .add_filter(self.lang().files_all(), &["*"]);
-        let Some(path) = dialog.pick_file() else {
+        let Some(path) = xml_file_dialog(self.lang()).pick_file() else {
             return;
         };
         self.compare_file(ctx, path);
@@ -1129,11 +1192,199 @@ impl App {
         }
     }
 
+    /// Whether the merge view stands in the place of the active tab's views (DIFF-36).
+    fn merging(&self) -> bool {
+        self.docs.active().is_some_and(|o| o.merge.is_some())
+    }
+
+    /// Tools > Merge files…: asks for the files, with the active tab's file as
+    /// mine (DIFF-35).
+    fn ask_for_merge(&mut self) {
+        let mine = self.docs.active().and_then(|o| o.doc.path.clone());
+        self.merge_dialog = Some(MergeDialog::new([None, mine, None]));
+    }
+
+    /// The window of [`App::ask_for_merge`].
+    fn merge_window(&mut self, ctx: &egui::Context) {
+        let lang = self.lang();
+        self.poll_merge_file();
+        let picking = self.merge_picking.is_some();
+        let Some(dialog) = &mut self.merge_dialog else {
+            return;
+        };
+        let (mut start, mut cancel, mut pick) = (false, false, None);
+        let modal = egui::Modal::new(egui::Id::unique("three-way-merge")).show(ctx, |ui| {
+            ui.set_width(560.0);
+            ui.heading(lang.merge3_title());
+            ui.label(lang.merge3_intro());
+            ui.add_space(6.0);
+            let rows = [
+                (lang.merge3_file_base(), lang.merge3_file_base_hint()),
+                (lang.merge3_file_mine(), lang.merge3_file_mine_hint()),
+                (lang.merge3_file_theirs(), lang.merge3_file_theirs_hint()),
+            ];
+            let mut entered = false;
+            for (row, ((label, hint), field)) in rows.into_iter().zip(&mut dialog.files).enumerate()
+            {
+                ui.horizontal(|ui| {
+                    // One system dialog at a time. The buttons are one width, so that the
+                    // paths stand below one another.
+                    let size = egui::vec2(90.0, ui.spacing().interact_size.y);
+                    let button = ui.add_enabled_ui(!picking, |ui| {
+                        ui.add_sized(size, egui::Button::new(label))
+                    });
+                    if button.inner.on_hover_text(hint).clicked() {
+                        pick = Some(row);
+                    }
+                    let empty = if row == 0 {
+                        lang.merge3_no_base()
+                    } else {
+                        lang.merge3_no_file()
+                    };
+                    let edit = egui::TextEdit::singleline(&mut field.text)
+                        .hint_text(empty)
+                        .desired_width(ui.available_width());
+                    let response = ui.add(edit);
+                    if response.changed() {
+                        dialog.error = None;
+                    }
+                    entered |=
+                        response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    // A long path is whole on hover.
+                    if !field.text.is_empty() {
+                        response.on_hover_text(field.text.as_str());
+                    }
+                });
+            }
+            if let Some(error) = &dialog.error {
+                ui.label(RichText::new(error).color(ui.visuals().error_fg_color));
+            }
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                let ready = dialog.files[1..].iter().all(|f| f.path().is_some());
+                let ready = ready && !picking;
+                start = ui
+                    .add_enabled(ready, egui::Button::new(lang.merge3_start()))
+                    .on_disabled_hover_text(lang.merge3_choose_two())
+                    .clicked()
+                    || (entered && ready);
+                cancel = ui.button(lang.dialog_cancel()).clicked();
+            });
+        });
+        if start {
+            let files = dialog.files.each_ref().map(PathField::path);
+            self.merge_dialog = None;
+            self.start_merge(ctx, files);
+        } else if cancel || modal.should_close() {
+            self.merge_dialog = None;
+            // What a system dialog that is still open gives is not wanted any more.
+            self.merge_picking = None;
+        } else if let Some(row) = pick {
+            self.merge_picking = Some((row, pick_file_on_a_thread(ctx, lang)));
+        }
+    }
+
+    /// Puts the file chosen in the system's dialog into its row of the merge window.
+    fn poll_merge_file(&mut self) {
+        let Some((row, rx)) = &self.merge_picking else {
+            return;
+        };
+        let (row, picked) = match rx.try_recv() {
+            Ok(picked) => (*row, picked),
+            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Disconnected) => (*row, None),
+        };
+        self.merge_picking = None;
+        if let (Some(dialog), Some(path)) = (&mut self.merge_dialog, picked) {
+            dialog.files[row].set(path);
+            dialog.error = None;
+        }
+    }
+
+    /// Reads and merges the files on a thread; [`App::poll_merge`] shows the result.
+    fn start_merge(&mut self, ctx: &egui::Context, files: merge_view::Files) {
+        self.message = None;
+        self.merge_loading = Some((merge_view::load(ctx, files.clone()), files));
+    }
+
+    /// A merge that has been read becomes a new tab, or the window that asked for the
+    /// files and the status bar say why not.
+    fn poll_merge(&mut self) {
+        let Some((rx, files)) = &self.merge_loading else {
+            return;
+        };
+        let loaded = match rx.try_recv() {
+            Ok(loaded) => loaded,
+            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Disconnected) => Err(merge_view::LoadError::Merge(
+                xml_atlas_engine::merge3::Merge3Error::BadResult,
+            )),
+        };
+        let files = files.clone();
+        self.merge_loading = None;
+        let lang = self.lang();
+        let made = loaded.and_then(|l| {
+            merge_view::MergeView::new(l, files.clone()).map_err(merge_view::LoadError::Merge)
+        });
+        match made {
+            Ok((view, result)) => {
+                self.add_document(result);
+                if let Some(open) = self.docs.active_mut() {
+                    open.merge = Some(Box::new(view));
+                    merge_view::highlight_nothing(open);
+                }
+                self.message = None;
+            }
+            Err(e) => {
+                let why = match e {
+                    merge_view::LoadError::Open(path, e) => {
+                        format!("{}: {e}", path.display())
+                    }
+                    merge_view::LoadError::Merge(e) => crate::engine_words::merge3_error(lang, &e),
+                };
+                let why = lang.merge3_cannot(&why);
+                self.message = Some(why.clone());
+                // The window comes back with the paths, so that one can be corrected,
+                // unless it has been opened again meanwhile.
+                self.merge_dialog.get_or_insert_with(|| {
+                    let mut dialog = MergeDialog::new(files);
+                    dialog.error = Some(why);
+                    dialog
+                });
+            }
+        }
+    }
+
+    /// Draws the merge view when the active tab is the result of a merge, and does what was
+    /// asked of it. `false` when the tab's own views are to be drawn.
+    fn merge_views(&mut self, ui: &mut Ui) -> bool {
+        let lang = self.lang();
+        let font = self.settings.text_font.font_id();
+        let wrap = self.settings.word_wrap;
+        let format = self.settings.format;
+        let Some(open) = self.docs.active_mut() else {
+            return false;
+        };
+        // Taken out, so that the view and its result can both be changed.
+        let Some(mut view) = open.merge.take() else {
+            return false;
+        };
+        let ctx = ui.ctx().clone();
+        view.sync(&ctx, open);
+        merge_view::keys(&ctx, &mut view, open);
+        let request = merge_view::show(ui, &mut view, open, lang, &format, wrap, &font);
+        open.merge = Some(view);
+        if request == merge_view::Request::Save {
+            self.save();
+        }
+        true
+    }
+
     /// The keys of the active tab's views: the diagram, Find, XPath, Go to line, and moving
     /// and editing in tree and grid. While the compare view stands in their place (DIFF-8)
     /// they do nothing, so that none changes what cannot be seen, as Delete would.
     fn view_shortcuts(&mut self, ctx: &egui::Context) {
-        if self.comparing() {
+        if self.comparing() || self.merging() {
             return;
         }
         // Before Ctrl+D (Duplicate), which would match it too.
@@ -1443,12 +1694,17 @@ impl App {
 
     /// Saves the document. False if there is none, the user cancelled, or writing failed.
     fn save(&mut self) -> bool {
+        // Said before a file is asked for.
+        if self.refuse_merge_save(None) {
+            return false;
+        }
         let Some(open) = self.docs.active_mut() else {
             return false;
         };
-        let path = match open.doc.path.clone() {
+        let output = open.merge.as_ref().and_then(|m| m.output.clone());
+        let path = match open.doc.path.clone().or(output) {
             Some(p) => p,
-            None => match rfd::FileDialog::new().save_file() {
+            None => match save_dialog(suggested_save(open).as_deref()).save_file() {
                 Some(p) => p,
                 None => return false,
             },
@@ -1456,21 +1712,31 @@ impl App {
         self.save_to(path)
     }
 
+    /// Whether the tab shown is the result of a merge that may not be saved: not while a
+    /// conflict is open (DIFF-38), and never over its base or theirs (DIFF-24). Says why
+    /// in the status bar.
+    fn refuse_merge_save(&mut self, path: Option<&Path>) -> bool {
+        let lang = self.lang();
+        let Some(view) = self.docs.active().and_then(|o| o.merge.as_deref()) else {
+            return false;
+        };
+        let why = view.why_not_save(lang).or_else(|| {
+            let path = path.filter(|p| view.is_protected(p))?;
+            Some(lang.merge3_not_over_input(&path.display().to_string()))
+        });
+        let refused = why.is_some();
+        if let Some(why) = why {
+            self.message = Some(lang.status_cannot_save_result(&why));
+        }
+        refused
+    }
+
     /// File > Save As: the document under a name chosen now, which it keeps.
     fn save_as(&mut self) -> bool {
         let Some(open) = self.docs.active() else {
             return false;
         };
-        let mut dialog = rfd::FileDialog::new();
-        if let Some(p) = open.doc.path.as_deref() {
-            if let Some(dir) = p.parent() {
-                dialog = dialog.set_directory(dir);
-            }
-            if let Some(name) = p.file_name() {
-                dialog = dialog.set_file_name(name.to_string_lossy());
-            }
-        }
-        match dialog.save_file() {
+        match save_dialog(suggested_save(open).as_deref()).save_file() {
             Some(path) => self.save_to(path),
             None => false,
         }
@@ -1478,6 +1744,10 @@ impl App {
 
     /// Writes the tab shown to `path`. False if writing failed.
     fn save_to(&mut self, path: PathBuf) -> bool {
+        // Every way to save comes through here.
+        if self.refuse_merge_save(Some(&path)) {
+            return false;
+        }
         let Some(open) = self.docs.active_mut() else {
             return false;
         };
@@ -2079,6 +2349,8 @@ impl eframe::App for App {
         }
         self.font_dialog(&ctx);
         self.revision_window(&ctx);
+        self.merge_window(&ctx);
+        self.poll_merge();
         if keys::consume(&ctx, &keys::SETTINGS) {
             self.settings_window.open = true;
         }
@@ -2142,7 +2414,7 @@ impl eframe::App for App {
             open.set_references(library.as_ref());
         }
 
-        if self.compare_views(ui) {
+        if self.compare_views(ui) || self.merge_views(ui) {
             return;
         }
         let Some(open) = self.docs.active_mut() else {
@@ -2286,6 +2558,7 @@ impl Open {
             focus: None,
             mark: None,
             read_only: false,
+            merge: None,
             diff_marks: Vec::new(),
             find_within: None,
             find_requested: false,
@@ -2914,6 +3187,67 @@ fn disk_text(lang: Lang, change: DiskChange) -> &'static str {
         DiskChange::Changed => lang.disk_changed(),
         DiskChange::Removed => lang.disk_removed(),
     }
+}
+
+/// The file the system's save dialog starts with: the document's own, and for the result
+/// of a merge that has none yet, where it was to go, else mine, which it is made from
+/// (DIFF-38). Replacing a file there is asked about by the system.
+fn suggested_save(open: &Open) -> Option<PathBuf> {
+    let merge = || {
+        let view = open.merge.as_deref()?;
+        view.output.as_deref().or(view.mine())
+    };
+    let path = open.doc.path.as_deref().or_else(merge)?;
+    // A relative path says nothing to a dialog about where.
+    Some(std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf()))
+}
+
+/// The system's save dialog, in `suggested`'s folder and with its name.
+fn save_dialog(suggested: Option<&Path>) -> rfd::FileDialog {
+    let mut dialog = rfd::FileDialog::new();
+    if let Some(dir) = suggested.and_then(Path::parent) {
+        dialog = dialog.set_directory(dir);
+    }
+    if let Some(name) = suggested.and_then(Path::file_name) {
+        dialog = dialog.set_file_name(name.to_string_lossy());
+    }
+    dialog
+}
+
+/// What a tab is called: its file's name, or for the result of a merge that has none yet,
+/// whose it is. `None` for a document that is untitled.
+fn tab_name(open: &Open, lang: Lang) -> Option<String> {
+    match (&open.doc.path, &open.merge) {
+        (Some(path), _) => Some(file_name(path)),
+        (None, Some(merge)) => Some(lang.merge3_tab(&merge.name(1))),
+        (None, None) => None,
+    }
+}
+
+/// Opens the system's dialog for an XML file without waiting for it here: the window goes
+/// on drawing and answering the system, which else calls it not responding (as GNOME does
+/// when a dialog comes through its portal). The dialog is asked for on this thread, as
+/// macOS wants it, and waited for on another.
+fn pick_file_on_a_thread(ctx: &egui::Context, lang: Lang) -> Receiver<Option<PathBuf>> {
+    let dialog = rfd::AsyncFileDialog::new()
+        .add_filter("XML", &XML_FILES)
+        .add_filter(lang.files_all(), &["*"]);
+    let picked = dialog.pick_file();
+    let (tx, rx) = channel();
+    let ctx = ctx.clone();
+    std::thread::spawn(move || {
+        let file = pollster::block_on(picked);
+        let _ = tx.send(file.map(|f| f.path().to_path_buf()));
+        ctx.request_repaint();
+    });
+    rx
+}
+
+/// The system's dialog to open an XML file.
+fn xml_file_dialog(lang: Lang) -> rfd::FileDialog {
+    rfd::FileDialog::new()
+        .add_filter("XML", &XML_FILES)
+        .add_filter(lang.files_all(), &["*"])
 }
 
 pub(crate) fn file_name(path: &Path) -> String {
@@ -4250,5 +4584,632 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// One frame of what a merge draws: its dialog, or the merge view with the keys of the
+    /// views it covers.
+    fn merge_frame(
+        ctx: &egui::Context,
+        app: &mut App,
+        width: f32,
+        events: Vec<egui::Event>,
+    ) -> Vec<(String, egui::Rect)> {
+        let input = egui::RawInput {
+            events,
+            focused: true,
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(width, 820.0),
+            )),
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| {
+            app.merge_window(ui.ctx());
+            app.poll_merge();
+            app.view_shortcuts(ui.ctx());
+            app.merge_views(ui);
+        });
+        out.textures_delta.clear();
+        drawn_texts(out.shapes)
+    }
+
+    /// Draws until nothing is being read or made.
+    fn settle_merge(ctx: &egui::Context, app: &mut App) -> Vec<(String, egui::Rect)> {
+        let mut calm = 0;
+        for _ in 0..2000 {
+            let texts = merge_frame(ctx, app, 1280.0, Vec::new());
+            let busy = app.merge_loading.is_some()
+                || app
+                    .docs
+                    .active()
+                    .and_then(|o| o.merge.as_ref())
+                    .is_some_and(|m| m.busy());
+            calm = if busy { 0 } else { calm + 1 };
+            if calm == 4 {
+                return texts;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(3));
+        }
+        panic!("the merge did not settle");
+    }
+
+    fn click_in_merge(ctx: &egui::Context, app: &mut App, text: &str) {
+        let texts = settle_merge(ctx, app);
+        let found = texts.iter().find(|(t, _)| t == text);
+        let pos = found
+            .unwrap_or_else(|| panic!("no {text:?} in {texts:?}"))
+            .1
+            .center();
+        let button = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        merge_frame(ctx, app, 1280.0, vec![egui::Event::PointerMoved(pos)]);
+        merge_frame(ctx, app, 1280.0, vec![button(true)]);
+        merge_frame(ctx, app, 1280.0, vec![button(false)]);
+        settle_merge(ctx, app);
+    }
+
+    /// An app that merges three files with these contents, and the folder they are in.
+    fn merging_app(name: &str, contents: [&str; 3]) -> (egui::Context, App, PathBuf) {
+        let dir =
+            std::env::temp_dir().join(format!("xml-atlas-merge-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let files = ["basis.xml", "meine.xml", "andere.xml"].map(|n| dir.join(n));
+        for (path, content) in files.iter().zip(contents) {
+            std::fs::write(path, content).unwrap();
+        }
+        let ctx = egui::Context::default();
+        ctx.set_os(egui::os::OperatingSystem::Nix);
+        let cc = eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut app = App::new(&cc, Vec::new(), None);
+        app.settings = Settings::default();
+        app.start_merge(&ctx, files.map(Some));
+        settle_merge(&ctx, &mut app);
+        (ctx, app, dir)
+    }
+
+    const MERGE_BASE: &str = "<r>\n  <name>Größe</name>\n  <port>1</port>\n</r>\n";
+    const MERGE_MINE: &str =
+        "\u{feff}<r>\r\n    <name>Länge</name>\r\n    <port>1</port>\r\n</r>\r\n";
+    const MERGE_THEIRS: &str = "<r>\n  <name>Weite</name>\n  <port>2</port>\n  <maß/>\n</r>\n";
+
+    fn result_bytes(app: &App) -> String {
+        String::from_utf8(app.docs.active().unwrap().doc.src.to_vec()).unwrap()
+    }
+
+    fn view(app: &App) -> &merge_view::MergeView {
+        app.docs.active().unwrap().merge.as_deref().unwrap()
+    }
+
+    /// Mine with theirs' changes that are no conflict, and `name` at the conflict.
+    fn merged_with(name: &str) -> String {
+        MERGE_MINE
+            .replace("Länge", name)
+            .replace("<port>1<", "<port>2<")
+            .replace("</port>\r\n", "</port>\r\n    <maß/>\r\n")
+    }
+
+    /// DIFF-35 to DIFF-38, DIFF-24: the merge is a tab that cannot be changed or saved
+    /// while a conflict is open; a choice makes the result again; Save result writes the
+    /// output and never an input; the result is mine with theirs' parts.
+    #[test]
+    fn a_merge_is_resolved_and_saved() {
+        let contents = [MERGE_BASE, MERGE_MINE, MERGE_THEIRS];
+        let (ctx, mut app, dir) = merging_app("resolve", contents);
+        assert_eq!(
+            tab_name(app.docs.active().unwrap(), Lang::En).as_deref(),
+            Some("Merge of meine.xml")
+        );
+        assert_eq!(result_bytes(&app), merged_with("Länge"));
+        let texts = settle_merge(&ctx, &mut app);
+        let has = |part: &str| texts.iter().any(|(t, _)| t.contains(part));
+        for part in [
+            "1 conflict left",
+            "! /r/name/text(): changed by both",
+            "+ /r/port/text(): changed by theirs",
+            "+ /r/maß: changed by theirs",
+            "Mine: meine.xml",
+            "Theirs: andere.xml",
+            "Result (read only until it is ready)",
+        ] {
+            assert!(has(part), "{part}: {texts:?}");
+        }
+
+        // Nothing changes the result or saves it while the conflict is open.
+        let open = app.docs.active_mut().unwrap();
+        assert!(open.read_only && open.doc.read_only());
+        let typed = Edit::new(StepName::Typing).replace(0..0, " ");
+        assert!(matches!(open.type_edit(typed), Err(EditError::ReadOnly)));
+        app.format_document();
+        app.compact_document();
+        assert_eq!(result_bytes(&app), merged_with("Länge"));
+        let out = dir.join("ergebnis.xml");
+        assert!(!app.save_to(out.clone()) && !app.save());
+        assert_eq!(
+            app.message.as_deref(),
+            Some("Cannot save the result: Resolve the conflict first (1 left)")
+        );
+        click_in_merge(&ctx, &mut app, "Save result");
+        assert!(!out.exists());
+        // Agents do not see the tab.
+        let mut number = 7;
+        let docs = crate::agent::WindowDocs {
+            docs: &mut app.docs,
+            next_id: &mut number,
+            tree_attributes: false,
+            references: None,
+        };
+        assert!(xml_atlas_mcp::Documents::ids(&docs).is_empty());
+
+        // The next conflict, and the base's part under it.
+        click_in_merge(&ctx, &mut app, ">");
+        let texts = settle_merge(&ctx, &mut app);
+        let has = |part: &str| texts.iter().any(|(t, _)| t.contains(part));
+        assert!(has("Base: basis.xml") && has("Resolve with:"), "{texts:?}");
+        click_in_merge(&ctx, &mut app, "Theirs");
+        assert_eq!(result_bytes(&app), merged_with("Weite"));
+        click_in_merge(&ctx, &mut app, "Base");
+        assert_eq!(result_bytes(&app), merged_with("Größe"));
+        let open = app.docs.active().unwrap();
+        assert!(!open.read_only && !open.doc.read_only() && open.doc.is_modified());
+
+        // The save dialog starts with mine; never over the base or theirs.
+        let suggested = |app: &App| suggested_save(app.docs.active().unwrap());
+        assert_eq!(suggested(&app), Some(dir.join("meine.xml")));
+        for input in ["basis.xml", "andere.xml"] {
+            assert!(!app.save_to(dir.join(input)));
+            let said = app.message.clone().unwrap();
+            assert!(said.contains("which stay as they are"), "{said}");
+        }
+        let output = Some(out.clone());
+        app.docs
+            .active_mut()
+            .unwrap()
+            .merge
+            .as_mut()
+            .unwrap()
+            .output = output;
+        click_in_merge(&ctx, &mut app, "Save result");
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), merged_with("Größe"));
+        assert!(!app.docs.active().unwrap().doc.is_modified());
+
+        // A choice changed after saving: not saved, and Save goes to the same file.
+        click_in_merge(&ctx, &mut app, "Mine");
+        let open = app.docs.active().unwrap();
+        assert!(open.doc.is_modified() && open.doc.path.is_none());
+        assert!(app.save());
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), merged_with("Länge"));
+        for (name, content) in ["basis.xml", "meine.xml", "andere.xml"]
+            .iter()
+            .zip(contents)
+        {
+            assert_eq!(std::fs::read_to_string(dir.join(name)).unwrap(), content);
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// DIFF-24, DIFF-38: the result may replace mine, also by another spelling of its
+    /// path. A choice changed afterwards is made from mine as it was merged, and saved
+    /// there again; a tab that had mine open is told that its file changed.
+    #[test]
+    fn the_result_may_replace_mine() {
+        let contents = [MERGE_BASE, MERGE_MINE, MERGE_THEIRS];
+        let (ctx, mut app, dir) = merging_app("over-mine", contents);
+        let mine = dir.join("meine.xml");
+        let merge_tab = app.docs.active().unwrap().id;
+        app.loaded(mine.clone(), Document::open(&mine));
+        let mine_tab = app.docs.active().unwrap().id;
+        let at = |app: &App, id| app.docs.position(|o| o.id == id).unwrap();
+        let i = at(&app, merge_tab);
+        app.docs.select(i);
+
+        click_in_merge(&ctx, &mut app, ">");
+        click_in_merge(&ctx, &mut app, "Theirs");
+        std::fs::create_dir(dir.join("sub")).unwrap();
+        let other_spelling = dir.join("sub").join("..").join("meine.xml");
+        assert!(app.save_to(other_spelling), "{:?}", app.message);
+        assert_eq!(
+            std::fs::read_to_string(&mine).unwrap(),
+            merged_with("Weite")
+        );
+
+        click_in_merge(&ctx, &mut app, "Base");
+        assert_eq!(result_bytes(&app), merged_with("Größe"));
+        assert!(app.save());
+        assert_eq!(
+            std::fs::read_to_string(&mine).unwrap(),
+            merged_with("Größe")
+        );
+
+        let old = app.docs.get_mut(at(&app, mine_tab)).unwrap();
+        assert_eq!(old.doc.disk_change(), Some(DiskChange::Changed));
+        assert_eq!(String::from_utf8_lossy(&old.doc.src), MERGE_MINE);
+        for (name, content) in [("basis.xml", MERGE_BASE), ("andere.xml", MERGE_THEIRS)] {
+            assert_eq!(std::fs::read_to_string(dir.join(name)).unwrap(), content);
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// DIFF-37: an edit by hand fixes the choices, and undoing it frees them.
+    #[test]
+    fn a_hand_edit_fixes_the_choices() {
+        let (ctx, mut app, dir) = merging_app("hand", [MERGE_BASE, MERGE_MINE, MERGE_THEIRS]);
+        click_in_merge(&ctx, &mut app, ">");
+        click_in_merge(&ctx, &mut app, "Theirs");
+        let at = result_bytes(&app).find("Weite").unwrap();
+        let typed = Edit::new(StepName::Typing).replace(at..at, "Sehr ");
+        app.docs.active_mut().unwrap().type_edit(typed).unwrap();
+        let by_hand = merged_with("Sehr Weite");
+        click_in_merge(&ctx, &mut app, "Mine");
+        assert_eq!(result_bytes(&app), by_hand);
+        let texts = settle_merge(&ctx, &mut app);
+        assert!(
+            texts.iter().any(|(t, _)| t.contains("edited by hand")),
+            "{texts:?}"
+        );
+        app.undo();
+        assert_eq!(result_bytes(&app), merged_with("Weite"));
+        // Nothing before the result as it was made can be undone.
+        app.undo();
+        assert_eq!(result_bytes(&app), merged_with("Weite"));
+        click_in_merge(&ctx, &mut app, "Mine");
+        assert_eq!(result_bytes(&app), merged_with("Länge"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// DIFF-36, DIFF-38: F8 goes through the list; the arrows go to open conflicts only;
+    /// closing asks, and its Save is refused while a conflict is open.
+    #[test]
+    fn a_merge_is_stepped_through_and_closing_asks() {
+        let (ctx, mut app, dir) = merging_app("step", [MERGE_BASE, MERGE_MINE, MERGE_THEIRS]);
+        let key = |pressed| egui::Event::Key {
+            key: Key::F8,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        };
+        for want in [0, 1, 2, 0] {
+            merge_frame(&ctx, &mut app, 1280.0, vec![key(true)]);
+            merge_frame(&ctx, &mut app, 1280.0, vec![key(false)]);
+            assert_eq!(view(&app).selected, Some(want));
+        }
+        click_in_merge(&ctx, &mut app, ">");
+        assert_eq!(
+            view(&app).selected,
+            Some(0),
+            "the one conflict, round again"
+        );
+
+        let id = app.docs.active().unwrap().id;
+        app.request(&ctx, Action::Close(id));
+        assert!(app.confirm.is_some());
+        assert!(!app.save());
+        assert_eq!(app.docs.iter().count(), 1);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// DIFF-36: base, mine and theirs are all shown; no whole document is highlighted;
+    /// choosing an entry highlights its part in each text that has it and in the result.
+    #[test]
+    fn three_files_are_shown_and_an_entry_is_highlighted_in_each() {
+        let (ctx, mut app, dir) = merging_app("panes", [MERGE_BASE, MERGE_MINE, MERGE_THEIRS]);
+        let texts = settle_merge(&ctx, &mut app);
+        let left = |name: &str| {
+            let found = texts.iter().find(|(t, _)| t == name);
+            found
+                .unwrap_or_else(|| panic!("{name}: {texts:?}"))
+                .1
+                .left()
+        };
+        assert!(left("Base: basis.xml") < left("Mine: meine.xml"));
+        assert!(left("Mine: meine.xml") < left("Theirs: andere.xml"));
+        // The base's own words are on screen before anything is chosen.
+        assert!(texts.iter().any(|(t, _)| t.contains("Größe")), "{texts:?}");
+        let highlighted = |app: &App| {
+            let open = app.docs.active().unwrap();
+            let sides = &open.merge.as_ref().unwrap().sides;
+            let text = |o: &Open| {
+                assert!(o.selected.is_none(), "a whole element is highlighted");
+                o.mark.clone().map(|m| {
+                    String::from_utf8_lossy(&o.doc.src[m.start as usize..m.end as usize])
+                        .into_owned()
+                })
+            };
+            let side = |k: usize| text(sides[k].as_ref().unwrap());
+            [side(0), side(1), side(2), text(open)]
+        };
+        assert_eq!(highlighted(&app), [None, None, None, None]);
+        let all = |parts: [&str; 4]| parts.map(|p| Some(p.to_owned()));
+        click_in_merge(&ctx, &mut app, ">");
+        assert_eq!(highlighted(&app), all(["Größe", "Länge", "Weite", "Länge"]));
+        // The choices stand in the order of the panes.
+        let shown = settle_merge(&ctx, &mut app);
+        let at = |name: &str| {
+            let found = shown.iter().find(|(t, _)| t == name);
+            found
+                .unwrap_or_else(|| panic!("{name}: {shown:?}"))
+                .1
+                .left()
+        };
+        assert!(
+            at("Base") < at("Mine") && at("Mine") < at("Theirs"),
+            "{shown:?}"
+        );
+        // After a choice the result is new, and shows the same entry.
+        click_in_merge(&ctx, &mut app, "Theirs");
+        assert_eq!(highlighted(&app), all(["Größe", "Länge", "Weite", "Weite"]));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// DIFF-35: a file chosen in the system's dialog, which is waited for on a thread, is
+    /// shown in its row; while the dialog is open the merge cannot be started, and what it
+    /// gives after Cancel is dropped.
+    #[test]
+    fn a_chosen_file_is_shown_in_its_row() {
+        let ctx = egui::Context::default();
+        let cc = eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut app = App::new(&cc, Vec::new(), None);
+        app.settings = Settings::default();
+        app.ask_for_merge();
+        let (tx, rx) = channel();
+        app.merge_picking = Some((0, rx));
+        let mut texts = Vec::new();
+        for _ in 0..4 {
+            texts = merge_frame(&ctx, &mut app, 1280.0, Vec::new());
+        }
+        let shows = |texts: &[(String, egui::Rect)], part: &str| {
+            texts.iter().any(|(t, _)| t.contains(part))
+        };
+        assert!(!shows(&texts, "Grundlage"), "{texts:?}");
+        tx.send(Some(PathBuf::from("/tmp/Grundlage.xml"))).unwrap();
+        for _ in 0..4 {
+            texts = merge_frame(&ctx, &mut app, 1280.0, Vec::new());
+        }
+        assert!(shows(&texts, "Grundlage.xml"), "{texts:?}");
+        assert!(app.merge_picking.is_none());
+    }
+
+    /// DIFF-35, DIFF-41: without a base the window that asks for the files starts a merge of
+    /// two; every difference is open, two files are shown, the rest can be resolved at
+    /// once, and a single choice still changed.
+    #[test]
+    fn two_files_are_merged_without_a_base() {
+        let contents = [MERGE_BASE, MERGE_MINE, MERGE_THEIRS];
+        let (ctx, mut app, dir) = merging_app("two", contents);
+
+        // A base that was chosen is taken out again; two files are enough to start.
+        let files = [None, Some("meine.xml"), Some("andere.xml")];
+        app.merge_dialog = Some(MergeDialog::new(files.map(|n| n.map(|n| dir.join(n)))));
+        let texts = settle_merge(&ctx, &mut app);
+        assert!(
+            texts.iter().any(|(t, _)| t == "No file chosen (optional)"),
+            "{texts:?}"
+        );
+        click_in_merge(&ctx, &mut app, "Merge");
+        assert!(app.merge_dialog.is_none());
+        let texts = settle_merge(&ctx, &mut app);
+        let has = |part: &str| texts.iter().any(|(t, _)| t.contains(part));
+        for part in [
+            "3 conflicts left",
+            "! /r/name/text(): mine and theirs differ",
+            "! /r/port/text(): mine and theirs differ",
+            "! /r/maß: only in theirs",
+            "Mine: meine.xml",
+            "Theirs: andere.xml",
+        ] {
+            assert!(has(part), "{part}: {texts:?}");
+        }
+        assert!(!has("Base: "), "{texts:?}");
+        assert!(view(&app).two_way() && view(&app).sides[0].is_none());
+        assert_eq!(result_bytes(&app), MERGE_MINE);
+        assert!(app.docs.active().unwrap().doc.read_only());
+        assert!(!app.save_to(dir.join("ergebnis.xml")));
+
+        // One by hand, the rest at once: the one chosen stays.
+        click_in_merge(&ctx, &mut app, ">");
+        let shown = settle_merge(&ctx, &mut app);
+        assert!(!shown.iter().any(|(t, _)| t == "Base"), "{shown:?}");
+        click_in_merge(&ctx, &mut app, "Mine");
+        click_in_merge(&ctx, &mut app, "All theirs");
+        assert_eq!(view(&app).unresolved(), 0);
+        let expected = merged_with("Länge");
+        assert_eq!(result_bytes(&app), expected);
+        click_in_merge(&ctx, &mut app, "Theirs");
+        assert_eq!(result_bytes(&app), merged_with("Weite"));
+
+        // Theirs is not saved over.
+        assert!(!app.save_to(dir.join("andere.xml")));
+        let out = dir.join("ergebnis.xml");
+        assert!(app.save_to(out.clone()));
+        assert_eq!(std::fs::read_to_string(out).unwrap(), merged_with("Weite"));
+        assert_eq!(
+            std::fs::read_to_string(dir.join("meine.xml")).unwrap(),
+            MERGE_MINE
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// DIFF-35: the paths can be typed and corrected. Spaces around one are not part of
+    /// it; a wrong one brings the window back with what was typed; Enter starts the merge.
+    #[test]
+    fn paths_are_typed_and_corrected() {
+        let (ctx, mut app, dir) = merging_app("typed", ["<r/>", "<r><a/></r>", "<r><b/></r>"]);
+        let tabs = app.docs.iter().count();
+        app.merge_dialog = Some(MergeDialog::default());
+        let type_into = |ctx: &egui::Context, app: &mut App, field: &str, text: &str| {
+            click_in_merge(ctx, app, field);
+            merge_frame(ctx, app, 1280.0, vec![egui::Event::Text(text.to_owned())]);
+        };
+        let wrong = dir.join("meinä.xml").display().to_string();
+        type_into(&ctx, &mut app, "No file chosen", &format!("  {wrong} "));
+        // Mine's field is not empty any more: the one left with the hint is theirs.
+        let theirs = dir.join("andere.xml").display().to_string();
+        type_into(&ctx, &mut app, "No file chosen", &theirs);
+        click_in_merge(&ctx, &mut app, "Merge");
+        assert_eq!(app.docs.iter().count(), tabs);
+        let dialog = app.merge_dialog.as_ref().expect("the window is back");
+        assert_eq!(dialog.files[1].text, wrong);
+        assert_eq!(dialog.files[2].text, theirs);
+        assert!(dialog.error.as_deref().unwrap().contains("meinä.xml"));
+
+        // The name is corrected where it stands, and Enter starts.
+        let shown = settle_merge(&ctx, &mut app);
+        let found = shown.iter().find(|(t, _)| *t == wrong).expect("the path");
+        let end = egui::pos2(found.1.right() - 1.0, found.1.center().y);
+        let button = |pressed| egui::Event::PointerButton {
+            pos: end,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        merge_frame(&ctx, &mut app, 1280.0, vec![egui::Event::PointerMoved(end)]);
+        merge_frame(&ctx, &mut app, 1280.0, vec![button(true)]);
+        merge_frame(&ctx, &mut app, 1280.0, vec![button(false)]);
+        let key = |key| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        };
+        merge_frame(&ctx, &mut app, 1280.0, vec![key(Key::End)]);
+        for _ in 0.."ä.xml".chars().count() {
+            merge_frame(&ctx, &mut app, 1280.0, vec![key(Key::Backspace)]);
+        }
+        let rest = egui::Event::Text("e.xml".to_owned());
+        merge_frame(&ctx, &mut app, 1280.0, vec![rest]);
+        assert!(app.merge_dialog.as_ref().unwrap().error.is_none());
+        merge_frame(&ctx, &mut app, 1280.0, vec![key(Key::Enter)]);
+        settle_merge(&ctx, &mut app);
+        assert!(app.merge_dialog.is_none(), "{:?}", app.message);
+        assert_eq!(app.docs.iter().count(), tabs + 1);
+        assert_eq!(view(&app).name(1), "meine.xml");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A field gives back the very path it was filled with until its text is changed.
+    #[cfg(unix)]
+    #[test]
+    fn a_path_that_is_not_unicode_survives_its_field() {
+        use std::os::unix::ffi::OsStringExt;
+        let path = PathBuf::from(std::ffi::OsString::from_vec(b"/tmp/\xff.xml ".to_vec()));
+        let mut field = PathField::default();
+        field.set(path.clone());
+        assert_eq!(field.path(), Some(path));
+        field.text = " \t ".into();
+        assert_eq!(field.path(), None);
+    }
+
+    /// DIFF-32, DIFF-35: files that cannot be merged open no tab and say why; the window
+    /// that asks for them waits for mine and theirs.
+    #[test]
+    fn what_cannot_be_merged_says_why() {
+        let contents = [MERGE_BASE, MERGE_MINE, "<r><a></r>"];
+        let (ctx, mut app, dir) = merging_app("refused", contents);
+        assert!(app.docs.is_empty());
+        assert_eq!(
+            app.message.as_deref(),
+            Some("Cannot merge: The theirs document is not well-formed")
+        );
+        let missing = dir.join("fehlt.xml");
+        let files = [missing, dir.join("meine.xml"), dir.join("andere.xml")];
+        app.start_merge(&ctx, files.map(Some));
+        settle_merge(&ctx, &mut app);
+        let said = app.message.clone().unwrap();
+        assert!(said.starts_with("Cannot merge: ") && said.contains("fehlt.xml"));
+        assert!(app.docs.is_empty());
+
+        // The window is back with the paths and says why.
+        let texts = settle_merge(&ctx, &mut app);
+        let shows = |part: &str| texts.iter().any(|(t, _)| t.contains(part));
+        assert!(shows("Cannot merge: ") && shows("andere.xml"), "{texts:?}");
+        click_in_merge(&ctx, &mut app, "Cancel");
+        assert!(app.merge_dialog.is_none());
+
+        app.ask_for_merge();
+        click_in_merge(&ctx, &mut app, "Merge");
+        assert!(app.merge_dialog.is_some() && app.merge_loading.is_none());
+        click_in_merge(&ctx, &mut app, "Cancel");
+        assert!(app.merge_dialog.is_none());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// LANG-15, DIFF-41: in German the bar of a merge of two files, which has the two
+    /// buttons for all conflicts, stays in the window at 900 wide.
+    #[test]
+    fn the_two_file_bar_in_german_stays_in_the_window() {
+        let contents = ["<r/>", "<r><meins/></r>", "<r><deins/></r>"];
+        let (ctx, mut app, dir) = merging_app("german-two", contents);
+        app.settings.language = crate::lang::LanguageChoice::German;
+        let [_, mine, theirs] = ["basis.xml", "meine.xml", "andere.xml"].map(|n| dir.join(n));
+        app.start_merge(&ctx, [None, Some(mine), Some(theirs)]);
+        settle_merge(&ctx, &mut app);
+        let mut texts = Vec::new();
+        for _ in 0..5 {
+            texts = merge_frame(&ctx, &mut app, 900.0, Vec::new());
+        }
+        for part in ["Ergebnis speichern", "Alle: meine", "Alle: andere"] {
+            let found = texts.iter().find(|(t, _)| t == part);
+            let (_, rect) = found.unwrap_or_else(|| panic!("{part}: {texts:?}"));
+            assert!(rect.right() <= 900.0, "{part}: {rect:?}");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// LANG-15: in German, with the conflict that has the most choices, the bar and the
+    /// window that asks for the files cut nothing off, at 1280 and 900 wide.
+    #[test]
+    fn the_merge_view_in_german_stays_in_the_window() {
+        let contents = ["<r><a/></r>", "<r><a/><meins/></r>", "<r><a/><deins/></r>"];
+        let (ctx, mut app, dir) = merging_app("german", contents);
+        app.settings.language = crate::lang::LanguageChoice::German;
+        click_in_merge(&ctx, &mut app, ">");
+        for width in [1280.0, 900.0] {
+            let mut texts = Vec::new();
+            for _ in 0..5 {
+                texts = merge_frame(&ctx, &mut app, width, Vec::new());
+            }
+            let bar: Vec<_> = texts.iter().filter(|(_, r)| r.top() < 70.0).collect();
+            for part in [
+                "Noch 1 Konflikt",
+                "Ergebnis speichern",
+                "Lösen mit:",
+                "Beide, meine zuerst",
+                "Beide, andere zuerst",
+            ] {
+                assert!(
+                    bar.iter().any(|(t, _)| t == part),
+                    "{width} {part}: {bar:?}"
+                );
+            }
+            for (i, (text, rect)) in bar.iter().enumerate() {
+                assert!(
+                    rect.left() >= -1.0 && rect.right() <= width + 1.0,
+                    "{width}: {text:?} leaves the window: {rect:?}"
+                );
+                for (other, o) in bar.iter().skip(i + 1) {
+                    assert!(
+                        !rect.shrink(1.0).intersects(o.shrink(1.0)),
+                        "{width}: {text:?} overlaps {other:?}"
+                    );
+                }
+            }
+        }
+        app.ask_for_merge();
+        let mut texts = Vec::new();
+        for _ in 0..5 {
+            texts = merge_frame(&ctx, &mut app, 900.0, Vec::new());
+        }
+        for part in ["Basis…", "Meine…", "Andere…", "Zusammenführen", "Abbrechen"] {
+            let found = texts.iter().find(|(t, _)| t == part);
+            let rect = found.unwrap_or_else(|| panic!("{part}: {texts:?}")).1;
+            assert!(rect.left() >= 0.0 && rect.right() <= 900.0, "{part}");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

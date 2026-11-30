@@ -115,6 +115,8 @@ pub struct Document {
     encoding: Option<FileEncoding>,
     /// A declared encoding that is not used, and why (OPEN-13).
     encoding_note: Option<IgnoredEncoding>,
+    /// Locked against changes ([`Document::set_read_only`]).
+    read_only: bool,
 }
 
 /// Why a document could not be saved.
@@ -237,6 +239,7 @@ impl Document {
             stale: None,
             encoding: opened.encoding,
             encoding_note: opened.ignored,
+            read_only: false,
         }
     }
 
@@ -254,6 +257,9 @@ impl Document {
     /// mark. The XML declaration's `encoding` says UTF-8 too, changed as an edit that can be
     /// undone. Returns whether anything changed.
     pub fn convert_to_utf8(&mut self) -> bool {
+        if self.read_only {
+            return false;
+        }
         let Some(enc) = self.encoding.take() else {
             return false;
         };
@@ -274,6 +280,40 @@ impl Document {
         true
     }
 
+    /// A copy that is a document of its own: the same text, encoding and line endings, with
+    /// no file, no history and no bookmarks. It costs nothing until one of the two is
+    /// changed.
+    pub fn copy_unnamed(&self) -> Document {
+        Document {
+            path: None,
+            src: Arc::clone(&self.src),
+            index: Arc::clone(&self.index),
+            line_starts: self.line_starts.clone(),
+            timings: self.timings,
+            history: History::new(),
+            bookmarks: Default::default(),
+            revision: 0,
+            disk: None,
+            last_change: None,
+            newline: self.newline,
+            stale: None,
+            encoding: self.encoding.clone(),
+            encoding_note: self.encoding_note.clone(),
+            read_only: false,
+        }
+    }
+
+    /// Locks the document against edits, or frees it: while locked, [`Document::apply`],
+    /// [`Document::apply_typed`] and [`Document::convert_to_utf8`] change nothing. The
+    /// result of a three-way merge with conflicts open is locked (DIFF-37).
+    pub fn set_read_only(&mut self, read_only: bool) {
+        self.read_only = read_only;
+    }
+
+    pub fn read_only(&self) -> bool {
+        self.read_only
+    }
+
     /// A declared encoding that is not used, and why.
     pub fn encoding_note(&self) -> Option<&IgnoredEncoding> {
         self.encoding_note.as_ref()
@@ -282,6 +322,7 @@ impl Document {
     /// Applies `edit` as one undo step and indexes the document again. On error nothing
     /// changes.
     pub fn apply(&mut self, edit: Edit) -> Result<(), EditError> {
+        self.writable()?;
         let splice = self.history.apply(Arc::make_mut(&mut self.src), edit)?;
         self.reindex(splice, false);
         Ok(())
@@ -293,6 +334,7 @@ impl Document {
     /// ([`Document::stale`]), and the document is read again after a pause in typing
     /// ([`Document::reparse_wait`]).
     pub fn apply_typed(&mut self, edit: Edit) -> Result<(), EditError> {
+        self.writable()?;
         let splice = self.history.apply(Arc::make_mut(&mut self.src), edit)?;
         self.reindex(splice, true);
         Ok(())
@@ -413,6 +455,13 @@ impl Document {
         NodesVersion {
             revision: self.revision,
             stale: self.stale.is_some(),
+        }
+    }
+
+    fn writable(&self) -> Result<(), EditError> {
+        match self.read_only {
+            true => Err(EditError::ReadOnly),
+            false => Ok(()),
         }
     }
 
