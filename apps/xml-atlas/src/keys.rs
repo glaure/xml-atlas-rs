@@ -130,6 +130,8 @@ mod tests {
         assert_eq!(german(&DELETE), "Entf");
         assert_eq!(german(&SETTINGS), "Strg+,");
         assert_eq!(german(&HELP), "F1");
+        assert_eq!(text(&ctx, Lang::Fr, &SAVE_AS), "Ctrl+Maj+S");
+        assert_eq!(text(&ctx, Lang::Es, &SAVE_AS), "Ctrl+Mayús+S");
         // English names are egui's own.
         for s in [SAVE_AS, MOVE_UP, DELETE, ENTER, NEXT_TAB] {
             assert_eq!(text(&ctx, Lang::En, &s), ctx.format_shortcut(&s), "{s:?}");

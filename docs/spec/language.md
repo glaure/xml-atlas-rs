@@ -1,6 +1,6 @@
 # Language
 
-The language of the window's texts: English, German and Japanese now, French and Spanish later
+The language of the window's texts: English, German, French, Spanish and Japanese
 (`docs/decisions.md`, D45; issue #183). The order of work is built: German in the window's
 own texts, in what the engine says and in the guide. A rule that is not built yet stays
 `[planned]`.
@@ -30,7 +30,7 @@ own texts, in what the engine says and in the guide. A rule that is not built ye
     CLI's `preview` prints too. The same reason in the problems list is translated (LANG-2).
 
   Tests hold that German keeps a document's names where the engine's messages have them,
-  that German and Japanese keep XML Atlas, XML, XPath, the encodings they name, JSON, TOML,
+  that translations keep XML Atlas, XML, XPath, the encodings they name, JSON, TOML,
   MCP, SVG, GitHub, Claude and XPath functions wherever English has them, and that the
   preview's comment stays English. The rest is known from the code only: the CLI, the MCP
   tools and the engine have no access to the window's language, and where a log has one of
@@ -45,15 +45,16 @@ own texts, in what the engine says and in the guide. A rule that is not built ye
 
 ### Choosing the language
 
-- **LANG-6** `[built]` Settings offers *System*, *English*, *Deutsch* and *日本語*, in a section of
+- **LANG-6** `[built]` Settings offers *System*, *English*, *Deutsch*, *Français*, *Español* and *日本語*, in a section of
   its own, *Localization* (German *Lokalisierung*), listed after *Appearance*, with no
   menu entry. The row's label reads *Language / Sprache* in every language, so that it is found by someone who cannot read the window.
   Each language is named in itself, whatever the window shows. The default is *English*. The choice is
-  remembered with the other settings (WIN-3) as `system`, `english`, `german` or `japanese`; a value
+  remembered with the other settings (WIN-3) as `system`, `english`, `german`, `french`, `spanish` or `japanese`; a value
   that cannot be read counts as the default. *Reset to defaults* of its section puts it
   back to *English* (WIN-11).
 - **LANG-7** `[done]` *System* shows German when the system's language is German, of any
-  country (`de-DE`, `de-AT`, `de-CH`), Japanese when it is Japanese (`ja`, `ja-JP`), and
+  country (`de-DE`, `de-AT`, `de-CH`), French for `fr` (including `fr-CA`),
+  Spanish for `es` (including `es-MX`), Japanese for `ja` (including `ja-JP`), and
   English for every other language and when the
   system's language cannot be read. It is read at the start; a change of the system's
   language counts from the next start.
@@ -72,26 +73,28 @@ own texts, in what the engine says and in the guide. A rule that is not built ye
   they are often written with are not in the program's fonts, LANG-15), *Pos1* (Home),
   *Ende* (End), and *Pfeil hoch*, *Pfeil runter*, *Pfeil links* and *Pfeil rechts* for the
   arrows. On macOS, Cmd and the system's symbols stay as in English. Which keys act does
-  not change with the language.
+  not change with the language. French uses *Ctrl*, *Maj*, *Suppr* and *Entrée*; Spanish
+  uses *Ctrl*, *Mayús*, *Supr* and *Intro*.
 
 ### Texts and their files
 
 - **LANG-10** `[done]` Each language has one file, `apps/xml-atlas/lang/<code>.toml`:
-  `en.toml` and `de.toml`. A text has a name in lower case with underscores, which begins
+  `en.toml`, `de.toml`, `fr.toml`, `es.toml` and `ja.toml`. A text has a name in lower case with underscores, which begins
   with the part of the window it belongs to (`menu_file_save`, `find_not_found`). A
   placeholder is written `{name}`, in lower case; a brace that is meant as such is written
   twice. A placeholder takes the text it is given: a number is made into text before, as
   LANG-17 says, the same way for every use.
 - **LANG-11** `[done]` A text whose wording depends on a number gives its forms, `one`
   and `other`, and takes the number as `{count}`. English and German use `one` for exactly
-  1 and `other` for every other number, 0 included. French and Spanish get their own rule
-  when they are added, and may give a form for whole millions.
+  1 and `other` for every other number, 0 included. French uses `one` for 0 and 1;
+  Spanish uses it only for 1. Both give a third form, `many`, for nonzero multiples of
+  one million. All remaining counts use `other`.
 - **LANG-12** `[done]` `en.toml` names every text and its placeholders. Where another
   file lacks a text, or a form the text needs, the English text is shown, whole: never a
   text's name, an empty place or a mix of two languages' forms. A text that is empty counts
   as lacking. The build succeeds and names what is lacking in a warning.
 - **LANG-13** `[done]` The build fails, and says which file, which text and why, when a
-  file cannot be read, has a text or a form that `en.toml` has not, or gives a text other
+  file cannot be read, has a text that `en.toml` has not, has a form not used by that language, or gives a text other
   placeholders than the English one. A placeholder may stand in another place in the
   sentence, and more than once. Every form of a plural may leave out `{count}`, as in *one
   file*.
@@ -110,7 +113,7 @@ own texts, in what the engine says and in the guide. A rule that is not built ye
 ### The guide
 
 - **LANG-16** `[built]` The built-in guide (WIN-4) is shown in the window's language:
-  `help.md` in English, `help.de.md` in German, with the same sections in the same order.
+  `help.md` in English and `help.<code>.md` for each translation, with the same sections in the same order.
   It names menus, entries and keys as the window shows them in that language. A language
   without a guide shows the English one.
 
@@ -119,7 +122,9 @@ own texts, in what the engine says and in the guide. A rule that is not built ye
 - **LANG-17** `[built]` Numbers the window writes in its own texts follow the language.
   In German they have a decimal comma (`12,3 MiB`), and a point where thousands are grouped
   in English with a comma (`1.000`, today in the diagram). No grouping is added where there
-  is none. Line and column numbers, what Go to line takes, an XPath's number result and
+  is none. French and Spanish also use a decimal comma; where thousands are grouped,
+  French uses a narrow nonbreaking space and Spanish a point.
+  Line and column numbers, what Go to line takes, an XPath's number result and
   every value from a document are the same in every language.
 - **LANG-18** `[done]` German uses *Sie* where it addresses the user (*Wählen Sie zuerst
   ein Element aus*), and no address where that reads as well (*Zuerst ein Element wählen*).
@@ -158,6 +163,10 @@ own texts, in what the engine says and in the guide. A rule that is not built ye
   置換 (Replace), 一つ上へ / 一つ下へ (Drill Up / Down), ブックマーク, 参照 (reference),
   ルールファイル, 整形式 (well-formed), 元に戻す (Undo), やり直し (Redo). No one has
   proofread the Japanese yet.
+
+- French and Spanish use *arbre / árbol* (tree), *grille / cuadrícula* (grid),
+  *texte source / texto fuente* (source text), *volet / panel* (pane) and
+  *nœud / nodo* (node) throughout the window and guide.
 
 ## Order of work
 
@@ -232,8 +241,8 @@ From D45; each step is a pull request or more.
 - A new installation on a German system starts in English. Choose *Deutsch* in Settings: the
   menus, the toolbar's tooltips and Settings are German at once, and the shortcuts read
   *Strg+S* and *Entf*. Quit and start again: still German.
-- Choose *System* on a system set to Austrian German: German. On one set to French:
-  English.
+- Choose *System* on a system set to Austrian German: German. On one set to Canadian
+  French: French. On one set to Mexican Spanish: Spanish. On an unsupported locale: English.
 - Open a file with a byte order mark, CRLF line endings and non-ASCII text, change an
   element's name, switch the language: the tab is still modified, *Undo* names the step in
   the new language and takes it back. Format and save in German, then in English from the

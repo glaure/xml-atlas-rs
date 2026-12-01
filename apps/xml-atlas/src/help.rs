@@ -1,7 +1,7 @@
 //! Help > XML Atlas Help (F1) (WIN-4), and the help windows' state.
 //!
-//! The guide is `assets/help.md`, and `help.de.md` in German (LANG-16), built into the program
-//! so it works offline. The two have the same sections in the same order. It uses a small
+//! The guide and its translations (LANG-16) are built into the program so they work
+//! offline. They have the same sections in the same order. The guide uses a small
 //! part of Markdown: `#` and `##` headings, `- ` list items, paragraphs, and `code`; a line
 //! that starts with spaces continues the item or paragraph above it.
 
@@ -13,6 +13,8 @@ use crate::lang::Lang;
 
 const GUIDE: &str = include_str!("../assets/help.md");
 const GUIDE_DE: &str = include_str!("../assets/help.de.md");
+const GUIDE_FR: &str = include_str!("../assets/help.fr.md");
+const GUIDE_ES: &str = include_str!("../assets/help.es.md");
 const GUIDE_JA: &str = include_str!("../assets/help.ja.md");
 
 /// The guide window's size when there is room for it.
@@ -58,6 +60,8 @@ fn guide_text(lang: Lang) -> &'static str {
     match lang {
         Lang::En => GUIDE,
         Lang::De => GUIDE_DE,
+        Lang::Fr => GUIDE_FR,
+        Lang::Es => GUIDE_ES,
         Lang::Ja => GUIDE_JA,
     }
 }
@@ -196,8 +200,8 @@ mod tests {
     /// not translated.
     #[test]
     fn the_translated_guides_follow_the_english_one() {
-        for (lang, guide) in [(Lang::De, GUIDE_DE), (Lang::Ja, GUIDE_JA)] {
-            guide_follows_english(lang, guide);
+        for lang in [Lang::De, Lang::Ja, Lang::Fr, Lang::Es] {
+            guide_follows_english(lang, guide_text(lang));
         }
     }
 
@@ -332,6 +336,8 @@ mod tests {
             (Lang::De, 480.0, 360.0),
             (Lang::Ja, 900.0, 600.0),
             (Lang::Ja, 480.0, 360.0),
+            (Lang::Fr, 480.0, 360.0),
+            (Lang::Es, 480.0, 360.0),
         ] {
             let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(w, h));
             let ctx = egui::Context::default();

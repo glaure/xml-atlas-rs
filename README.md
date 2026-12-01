@@ -92,7 +92,7 @@ Version 1.5, for Windows, Linux and macOS. What it does:
 - File > Settings… with every setting; a softer light theme, and an example of each theme; a
   font of your choice for text, tree and grid; a toolbar; a built-in guide (F1). The sizes
   of the window and its panes are remembered.
-- The window in English, German or Japanese (File > Settings > Localization).
+- The window and built-in guide in English, German, French, Spanish or Japanese (File > Settings > Localization).
 - A notice in the status bar when a newer version is released: once a day the program asks
   GitHub for the latest release, sending nothing but its version. *Download and install…*
   there fetches the package, checks it and opens the system's installer; nothing is

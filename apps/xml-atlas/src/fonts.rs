@@ -247,7 +247,7 @@ const JAPANESE_FAMILIES: [&str; 12] = [
 fn add_script_fallback(defs: &mut FontDefinitions, lang: Lang) {
     let families: &[&str] = match lang {
         Lang::Ja => &JAPANESE_FAMILIES,
-        Lang::En | Lang::De => return,
+        Lang::En | Lang::De | Lang::Fr | Lang::Es => return,
     };
     let started = std::time::Instant::now();
     let Some((name, data, index)) = families

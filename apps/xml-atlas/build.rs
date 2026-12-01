@@ -12,7 +12,7 @@ mod generate;
 const RESOURCE: &str = "xml-atlas.rc";
 const ICON: &str = "../../packaging/windows/xml-atlas.ico";
 /// The languages besides English, as their files are named.
-const LANGUAGES: [&str; 2] = ["de", "ja"];
+const LANGUAGES: [&str; 4] = ["de", "fr", "es", "ja"];
 
 fn main() {
     texts();

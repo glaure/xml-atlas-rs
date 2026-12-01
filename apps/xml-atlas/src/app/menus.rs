@@ -1248,6 +1248,28 @@ mod tests {
         }
     }
 
+    #[test]
+    fn french_and_spanish_menus_fit() {
+        for choice in [LanguageChoice::French, LanguageChoice::Spanish] {
+            let lang = choice.language(None);
+            for (menu, entry) in [
+                (lang.menu_file(), lang.menu_file_new()),
+                (lang.menu_edit(), lang.menu_edit_select_all()),
+                (lang.menu_view(), lang.menu_view_layout()),
+                (lang.menu_navigate(), lang.menu_navigate_drill_up()),
+                (lang.menu_tools(), lang.menu_tools_format()),
+                (lang.menu_help(), lang.menu_help_guide()),
+            ] {
+                let mut bar = with_document();
+                bar.app.settings.language = choice;
+                bar.settle();
+                bar.click(menu);
+                bar.at(entry);
+                assert_nothing_cut(&bar, menu);
+            }
+        }
+    }
+
     /// LANG-8: a new language applies at once and leaves the document, its changes and its
     /// undo history as they are.
     #[test]

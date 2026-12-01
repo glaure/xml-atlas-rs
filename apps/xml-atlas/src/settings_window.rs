@@ -331,12 +331,14 @@ fn section(
 /// The row of Localization (LANG-6): its label is the same in every language, and each
 /// language is named in itself.
 fn language_row(ui: &mut Ui, lang: Lang, s: &mut Settings) {
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         ui.label(lang.settings_language());
         for (value, name) in [
             (LanguageChoice::System, lang.settings_language_system()),
             (LanguageChoice::English, "English"),
             (LanguageChoice::German, "Deutsch"),
+            (LanguageChoice::French, "Français"),
+            (LanguageChoice::Spanish, "Español"),
             (LanguageChoice::Japanese, "日本語"),
         ] {
             ui.radio_value(&mut s.language, value, name);
@@ -577,8 +579,15 @@ mod tests {
     /// LANG-15: every section of Settings in German, in the program's own window size, with
     /// a rules file in the list: nothing is cut off or lies over another text.
     #[test]
-    fn every_section_fits_in_german() {
-        let config = std::env::temp_dir().join(format!("xml-atlas-german-{}", std::process::id()));
+    fn every_section_fits_in_translation() {
+        for lang in [Lang::De, Lang::Fr, Lang::Es] {
+            assert_sections_fit(lang);
+        }
+    }
+
+    fn assert_sections_fit(lang: Lang) {
+        let config =
+            std::env::temp_dir().join(format!("xml-atlas-{lang:?}-{}", std::process::id()));
         let folder = xml_atlas_engine::rules_folder::RulesFolder::new(&config);
         let name = folder.create().unwrap();
         folder
@@ -605,13 +614,7 @@ mod tests {
                     ..Default::default()
                 };
                 let mut out = ctx.run_ui(input, |ui| {
-                    window.show(
-                        ui.ctx(),
-                        &mut settings,
-                        no_rules(&mut files),
-                        false,
-                        Lang::De,
-                    );
+                    window.show(ui.ctx(), &mut settings, no_rules(&mut files), false, lang);
                 });
                 out.textures_delta.clear();
                 texts.clear();
@@ -619,7 +622,7 @@ mod tests {
                     collect(clipped.shape, clipped.clip_rect, &mut texts);
                 }
             }
-            let title = section.title(Lang::De);
+            let title = section.title(lang);
             assert!(texts.iter().any(|(t, ..)| t == title), "{title}");
             // LANG-6: the language is chosen in its own section, and nowhere else.
             assert_eq!(
