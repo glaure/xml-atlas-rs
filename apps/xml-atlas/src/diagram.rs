@@ -1028,7 +1028,8 @@ fn lay_out(
 pub(crate) fn grouped(lang: Lang, n: u64) -> String {
     let separator = match lang {
         Lang::En | Lang::Ja => ',',
-        Lang::De => '.',
+        Lang::De | Lang::Es => '.',
+        Lang::Fr => '\u{202f}',
     };
     let digits = n.to_string();
     let mut out = String::with_capacity(digits.len() + digits.len() / 3);
@@ -1430,6 +1431,8 @@ mod tests {
         assert_eq!(grouped(Lang::En, 63_543), "63,543");
         assert_eq!(grouped(Lang::En, 1_234_567), "1,234,567");
         assert_eq!(grouped(Lang::De, 1_234_567), "1.234.567");
+        assert_eq!(grouped(Lang::Es, 1_234_567), "1.234.567");
+        assert_eq!(grouped(Lang::Fr, 1_234_567), "1\u{202f}234\u{202f}567");
         assert_eq!(cut("größer", 3), "grö…");
         assert_eq!(cut("abc", 3), "abc");
     }

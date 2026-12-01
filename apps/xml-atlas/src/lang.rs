@@ -9,6 +9,8 @@ pub enum Lang {
     #[default]
     En,
     De,
+    Fr,
+    Es,
     Ja,
 }
 
@@ -20,27 +22,34 @@ pub enum LanguageChoice {
     #[default]
     English,
     German,
+    French,
+    Spanish,
     Japanese,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Plural {
+    One,
+    Many,
+    Other,
 }
 
 impl Lang {
     /// A number the window writes in its own texts, with `places` after the decimal mark:
-    /// a comma in German (LANG-17). Line numbers and a document's values never come here.
+    /// a localized decimal mark (LANG-17). Line numbers and document values never come here.
     pub fn decimal(self, number: f64, places: usize) -> String {
         let text = format!("{number:.places$}");
         match self {
-            Lang::En => text,
-            Lang::De => text.replace('.', ","),
-            Lang::Ja => text,
+            Lang::En | Lang::Ja => text,
+            Lang::De | Lang::Fr | Lang::Es => text.replace('.', ","),
         }
     }
 
-    /// Whether `count` takes the form `one` (LANG-11).
-    fn is_one(self, count: u64) -> bool {
-        match self {
-            Lang::En | Lang::De => count == 1,
-            // Japanese has one form; its file gives `one` and `other` the same.
-            Lang::Ja => false,
+    fn plural(self, count: u64) -> Plural {
+        match (self, count) {
+            (Lang::Fr, 0) | (Lang::Fr | Lang::Es | Lang::En | Lang::De, 1) => Plural::One,
+            (Lang::Fr | Lang::Es, n) if n != 0 && n.is_multiple_of(1_000_000) => Plural::Many,
+            _ => Plural::Other,
         }
     }
 }
@@ -52,6 +61,8 @@ impl LanguageChoice {
         match self {
             LanguageChoice::English => Lang::En,
             LanguageChoice::German => Lang::De,
+            LanguageChoice::French => Lang::Fr,
+            LanguageChoice::Spanish => Lang::Es,
             LanguageChoice::Japanese => Lang::Ja,
             LanguageChoice::System => {
                 let first = system
@@ -59,6 +70,10 @@ impl LanguageChoice {
                     .unwrap_or_default();
                 if first.eq_ignore_ascii_case("de") {
                     Lang::De
+                } else if first.eq_ignore_ascii_case("fr") {
+                    Lang::Fr
+                } else if first.eq_ignore_ascii_case("es") {
+                    Lang::Es
                 } else if first.eq_ignore_ascii_case("ja") {
                     Lang::Ja
                 } else {
@@ -144,7 +159,7 @@ mod tests {
             ),
             (
                 "rows = { one = \"{name}\", other = \"{name}\", few = \"{name}\" }",
-                "`rows`: en.toml has no form `few`",
+                "`rows`: this language has no form `few`",
             ),
             (
                 "rows = { one = \"eine\", other = \"{count} von {name}\" }",
@@ -173,34 +188,109 @@ mod tests {
         }
     }
 
-    /// LANG-6, LANG-7: System is German for German of any country, else English.
     #[test]
-    fn system_follows_a_german_system_only() {
+    fn french_and_spanish_counts_and_decimals() {
+        use Plural::{Many, One, Other};
+        for (n, fr, es) in [
+            (0, One, Other),
+            (1, One, One),
+            (2, Other, Other),
+            (1_000_000, Many, Many),
+            (2_000_000, Many, Many),
+            (2_000_001, Other, Other),
+        ] {
+            assert_eq!(Lang::Fr.plural(n), fr);
+            assert_eq!(Lang::Es.plural(n), es);
+        }
+        for lang in [Lang::Fr, Lang::Es] {
+            assert_eq!(lang.decimal(12.25, 2), "12,25");
+        }
+    }
+
+    #[test]
+    fn french_plural_is_wholly_english_if_many_is_missing() {
+        let en = File {
+            code: "en",
+            source: EN,
+        };
+        let make = |forms| {
+            generate(
+                &en,
+                &[File {
+                    code: "fr",
+                    source: forms,
+                }],
+            )
+        };
+        let missing =
+            make("rows = { one = 'ligne de {name}', other = 'lignes de {name}' }").unwrap();
+        assert!(missing.warnings[0].contains("rows"));
+        assert!(
+            missing
+                .code
+                .contains("Lang::En | Lang::Fr => if Lang::En.plural(count)")
+        );
+        let wrong = make("rows = { one = '{name}', other = '{name}', many = '{wrong}' }");
+        assert!(wrong.err().unwrap().contains("its placeholders"));
+        let complete = make("rows = { one = 'ligne de {name}', other = 'lignes de {name}', many = 'millions de lignes de {name}' }").unwrap();
+        assert!(
+            complete
+                .code
+                .contains("Plural::Many => format!(\"millions de lignes de {name}\")")
+        );
+    }
+
+    /// LANG-6, LANG-7: System matches the primary language, independent of region.
+    #[test]
+    fn system_follows_supported_languages() {
         let system = |s| LanguageChoice::System.language(s);
         for german in ["de", "de-DE", "de-AT", "de_CH.UTF-8", "DE-de"] {
             assert_eq!(system(Some(german)), Lang::De, "{german}");
         }
-        for other in ["en-US", "fr-FR", "den", "nds-DE", "C", ""] {
+        for (locale, lang) in [
+            ("fr", Lang::Fr),
+            ("FR_ca.UTF-8", Lang::Fr),
+            ("es", Lang::Es),
+            ("es-MX", Lang::Es),
+        ] {
+            assert_eq!(system(Some(locale)), lang);
+        }
+        for other in ["en-US", "it-IT", "den", "nds-DE", "C", ""] {
             assert_eq!(system(Some(other)), Lang::En, "{other}");
         }
         assert_eq!(system(None), Lang::En);
         assert_eq!(LanguageChoice::default(), LanguageChoice::English);
         assert_eq!(LanguageChoice::English.language(Some("de-DE")), Lang::En);
         assert_eq!(LanguageChoice::German.language(Some("en-US")), Lang::De);
+        assert_eq!(LanguageChoice::French.language(Some("es-ES")), Lang::Fr);
+        assert_eq!(LanguageChoice::Spanish.language(Some("fr-FR")), Lang::Es);
     }
 
-    /// LANG-15: the program's fonts have every character of the German texts and guide.
+    /// LANG-15: Latin-script translations need no system fonts.
     #[test]
-    fn the_fonts_have_every_german_character() {
+    fn the_fonts_have_every_latin_character() {
         let ctx = egui::Context::default();
         let mut out = ctx.run_ui(Default::default(), |ui| {
-            let source = include_str!("../lang/de.toml");
-            let texts: toml::Table = source.parse().unwrap();
             let mut characters = std::collections::BTreeSet::new();
-            let guide = include_str!("../assets/help.de.md");
-            characters.extend(guide.chars().filter(|c| !c.is_control()));
-            for value in texts.values() {
-                characters.extend(value.to_string().chars().filter(|c| !c.is_control()));
+            for (source, guide) in [
+                (
+                    include_str!("../lang/de.toml"),
+                    include_str!("../assets/help.de.md"),
+                ),
+                (
+                    include_str!("../lang/fr.toml"),
+                    include_str!("../assets/help.fr.md"),
+                ),
+                (
+                    include_str!("../lang/es.toml"),
+                    include_str!("../assets/help.es.md"),
+                ),
+            ] {
+                let texts: toml::Table = source.parse().unwrap();
+                characters.extend(guide.chars().filter(|c| !c.is_control()));
+                for value in texts.values() {
+                    characters.extend(value.to_string().chars().filter(|c| !c.is_control()));
+                }
             }
             for font in [
                 egui::FontId::proportional(14.0),
@@ -340,6 +430,8 @@ mod tests {
         for source in [
             include_str!("../lang/de.toml"),
             include_str!("../lang/ja.toml"),
+            include_str!("../lang/fr.toml"),
+            include_str!("../lang/es.toml"),
         ] {
             let translated = texts(source);
             for (name, text) in &english {

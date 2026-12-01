@@ -152,7 +152,7 @@ Claude Code などのエージェントは、Model Context Protocol (MCP) を通
 
 ファイル > 設定… (Ctrl+,) では、外観、ローカライズ、ビュー、参照、整形、更新、AI エージェントのすべての設定を 1 つのウィンドウで確認できます。変更はすぐに反映されます。外観には各テーマの例が表示され、クリックするとそのテーマが使われます。
 
-*Language / Sprache* はローカライズにあり、English (既定)、Deutsch、日本語、またはシステムの言語を選びます。
+*Language / Sprache* はローカライズにあり、English (既定)、Deutsch、Français、Español、日本語、またはシステムの言語を選びます。
 
 ## 更新
 

@@ -210,6 +210,8 @@ impl Settings {
             LanguageChoice::System => "system",
             LanguageChoice::English => "english",
             LanguageChoice::German => "german",
+            LanguageChoice::French => "french",
+            LanguageChoice::Spanish => "spanish",
             LanguageChoice::Japanese => "japanese",
         };
         let layout = match self.layout {
@@ -379,6 +381,8 @@ impl Settings {
                         Some("system") => Some(LanguageChoice::System),
                         Some("english") => Some(LanguageChoice::English),
                         Some("german") => Some(LanguageChoice::German),
+                        Some("french") => Some(LanguageChoice::French),
+                        Some("spanish") => Some(LanguageChoice::Spanish),
                         Some("japanese") => Some(LanguageChoice::Japanese),
                         _ => None,
                     },
@@ -596,6 +600,13 @@ mod tests {
             },
         };
         assert_eq!(Settings::from_text(&s.to_text()), s);
+        for language in [LanguageChoice::French, LanguageChoice::Spanish] {
+            let settings = Settings {
+                language,
+                ..Settings::default()
+            };
+            assert_eq!(Settings::from_text(&settings.to_text()).language, language);
+        }
         assert_eq!(
             Settings::from_text(&Settings::default().to_text()),
             Settings::default()

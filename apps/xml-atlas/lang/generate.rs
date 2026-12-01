@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 /// A plural's forms, in the order the code takes them.
-const FORMS: [&str; 2] = ["one", "other"];
+const FORMS: [&str; 3] = ["one", "other", "many"];
 /// The placeholder that holds a plural's number.
 const COUNT: &str = "count";
 
@@ -22,7 +22,7 @@ pub struct Generated {
 enum Text {
     Single(String),
     /// Its forms, as [`FORMS`] lists them.
-    Plural([String; 2]),
+    Plural([String; 3]),
 }
 
 /// A language's file: its code, such as `de`, and its content.
@@ -105,20 +105,28 @@ fn read(file: &File<'_>) -> Result<(BTreeMap<String, Text>, Vec<String>), String
                 texts.insert(name, Text::Single(s));
             }
             toml::Value::Table(forms) => {
-                if let Some(extra) = forms.keys().find(|k| !FORMS.contains(&k.as_str())) {
-                    return Err(format!("{at}: en.toml has no form `{extra}`"));
+                let required = if matches!(file.code, "fr" | "es") {
+                    &FORMS[..]
+                } else {
+                    &FORMS[..2]
+                };
+                if let Some(extra) = forms.keys().find(|k| !required.contains(&k.as_str())) {
+                    return Err(format!("{at}: this language has no form `{extra}`"));
                 }
-                let mut found = [String::new(), String::new()];
-                for (slot, form) in found.iter_mut().zip(FORMS) {
+                let mut found = [const { String::new() }; 3];
+                for (slot, &form) in found.iter_mut().zip(required) {
                     match forms.get(form) {
                         None => {}
                         Some(toml::Value::String(s)) => slot.clone_from(s),
                         Some(_) => return Err(format!("{at}: the form `{form}` is no text")),
                     }
                 }
-                if found.iter().any(String::is_empty) {
+                if found[..required.len()].iter().any(String::is_empty) {
                     lacking.push(name);
                 } else {
+                    if required.len() == 2 {
+                        found[2] = found[1].clone();
+                    }
                     texts.insert(name, Text::Plural(found));
                 }
             }
@@ -246,13 +254,19 @@ fn method(
             format!("format!({s:?})")
         }
     };
-    let body = |text: &Text| match text {
+    let body = |text: &Text, lang: &str| match text {
         Text::Single(s) => value(s),
         // A language with one form (Japanese) gives the same words twice.
-        Text::Plural([one, other]) if one == other => value(one),
-        Text::Plural([one, other]) => format!(
-            "if self.is_one({COUNT}) {{ {} }} else {{ {} }}",
+        Text::Plural([one, other, many]) if one == other && other == many => value(one),
+        Text::Plural([one, other, many]) if other == many => format!(
+            "if {lang}.plural({COUNT}) == Plural::One {{ {} }} else {{ {} }}",
             value(one),
+            value(other)
+        ),
+        Text::Plural([one, other, many]) => format!(
+            "match {lang}.plural({COUNT}) {{ Plural::One => {}, Plural::Many => {}, Plural::Other => {} }}",
+            value(one),
+            value(many),
             value(other)
         ),
     };
@@ -260,7 +274,11 @@ fn method(
     for (variant, texts) in languages {
         match texts.get(name) {
             Some(text) => {
-                let _ = writeln!(code, "            Lang::{variant} => {},", body(text));
+                let _ = writeln!(
+                    code,
+                    "            Lang::{variant} => {},",
+                    body(text, "self")
+                );
             }
             None => fallback.push(format!("Lang::{variant}")),
         }
@@ -269,6 +287,6 @@ fn method(
         code,
         "            {} => {},\n        }}\n    }}",
         fallback.join(" | "),
-        body(english)
+        body(english, "Lang::En")
     );
 }

@@ -4276,7 +4276,7 @@ mod tests {
     /// language, and keep the names in the document's settings comment (FMT-15).
     #[test]
     fn saved_bytes_are_the_same_in_every_language() {
-        use crate::lang::LanguageChoice::{English, German, Japanese};
+        use crate::lang::LanguageChoice::{English, French, German, Japanese, Spanish};
         let src = "\u{feff}<!--Indentation Settings\r\nXML Marker: Indent Size = 3\r\n-->\r\n\
                    <r><!-- Maß -->\r\n<Größe a=\"ü\"  b='1.5'> 1,000 </Größe><leer></leer></r>\r\n";
         let dir = std::env::temp_dir().join(format!("xml-atlas-lang-bytes-{}", std::process::id()));
@@ -4328,6 +4328,8 @@ mod tests {
         assert!(String::from_utf8_lossy(&english[1]).contains("XML Marker: Indent Size = 3"));
         assert_eq!(written(German), english);
         assert_eq!(written(Japanese), english);
+        assert_eq!(written(French), english);
+        assert_eq!(written(Spanish), english);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
