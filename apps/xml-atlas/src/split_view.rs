@@ -26,8 +26,11 @@ const MIN_COLUMNS: f32 = 20.0;
 /// The border between two views, which can be dragged.
 const BORDER: f32 = 5.0;
 
-/// The line across the active view's top (TEXT-30).
+/// The line across the top of the active view's header (TEXT-30).
 const ACTIVE_LINE: f32 = 2.0;
+
+/// Room around the name in a view's header, above and below.
+const HEADER_PAD: f32 = 3.0;
 
 /// The side a split puts the new view on (TEXT-28).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -283,19 +286,28 @@ pub fn show(
     mut menu: impl FnMut(&mut Ui, &Open) -> Option<Action>,
 ) -> Option<Option<egui::ViewportCommand>> {
     let mut action = None;
+    let row_h = ui.fonts_mut(|f| f.row_height(font)).ceil() + 1.0;
     if open.views.count() == 1 {
         let resp = crate::text_view::show(ui, open, format, wrap, font);
         resp.context_menu(|ui| action = menu(ui, open));
+        // The split button in the text's top right corner, beside the scroll bar.
+        let button = Rect::from_min_size(
+            pos2(resp.rect.right() - row_h - 2.0, resp.rect.top() + 2.0),
+            vec2(row_h, row_h),
+        );
+        if let Some(side) = split_button(ui, button, open.id, open.lang) {
+            action = Some(Action::Split(side));
+        }
         return act(open, action);
     }
     let area = ui.available_rect_before_wrap();
     ui.allocate_rect(area, Sense::hover());
-    let row_h = ui.fonts_mut(|f| f.row_height(font)).ceil() + 1.0;
     let char_w = ui.fonts_mut(|f| f.glyph_width(font, '0'));
     let digits = open.doc.line_count().to_string().len() as f32;
+    let header_h = row_h + 2.0 * HEADER_PAD;
     let min = vec2(
         (digits + MIN_COLUMNS) * char_w + 16.0 + BAR,
-        MIN_ROWS * row_h + BAR,
+        header_h + MIN_ROWS * row_h + BAR,
     );
     let mut leaves = Vec::new();
     let mut layout = std::mem::take(&mut open.views.layout);
@@ -319,37 +331,100 @@ pub fn show(
     let theme = crate::theme::current(ui);
     let mut close = None;
     let active_key = open.text.key;
+    let mut name =
+        crate::app::tab_name(open, open.lang).unwrap_or_else(|| open.lang.tabs_untitled().into());
+    if open.doc.is_modified() {
+        name.push_str(" *");
+    }
     for &(key, rect) in &leaves {
-        // Another view is drawn in the active one's place, and then put back.
-        if key != active_key {
+        let active = key == active_key;
+        let (head, body) = rect.split_top_bottom_at_y(rect.top() + header_h);
+        if !active {
+            // Another view is drawn in the active one's place, and then put back.
             open.views.activate(&mut open.text, key, &open.doc);
         }
-        let mut child = ui.new_child(UiBuilder::new().max_rect(rect).id_salt(("text-view", key)));
+        let mut child = ui.new_child(UiBuilder::new().max_rect(body).id_salt(("text-view", key)));
         let resp = crate::text_view::show(&mut child, open, format, wrap, font);
         resp.context_menu(|ui| {
             if let Some(a) = menu(ui, open) {
                 action = Some(a);
             }
         });
-        let x_rect = Rect::from_min_size(
-            pos2(rect.right() - BAR - row_h - 2.0, rect.top() + ACTIVE_LINE),
+        if !active {
+            open.views.activate(&mut open.text, active_key, &open.doc);
+        }
+        // The header (TEXT-30, TEXT-32): the name, its ✕, the split button; the active
+        // view's on the text's ground with a line along its top, the others on the window's.
+        let visuals = ui.visuals();
+        let (fill, color) = if active {
+            (theme.view_background, visuals.strong_text_color())
+        } else {
+            (visuals.panel_fill, visuals.weak_text_color())
+        };
+        let painter = ui.painter_at(head);
+        painter.rect_filled(head, 0.0, fill);
+        if active {
+            let line = Rect::from_min_size(head.min, vec2(head.width(), ACTIVE_LINE));
+            painter.rect_filled(line, 0.0, theme.active_view);
+        }
+        let text_font = egui::TextStyle::Body.resolve(ui.style());
+        let shown = painter.text(
+            pos2(head.left() + 8.0, head.center().y),
+            egui::Align2::LEFT_CENTER,
+            &name,
+            text_font,
+            color,
+        );
+        let x_rect = Rect::from_center_size(
+            pos2(shown.right() + 6.0 + row_h / 2.0, head.center().y),
             vec2(row_h, row_h),
         );
-        let x = child.put(x_rect, egui::Button::new("✕").small().frame(false));
+        let x = ui.put(x_rect, egui::Button::new("✕").small().frame(false));
         if x.on_hover_text(open.lang.menu_close_view()).clicked() {
             close = Some(key);
         }
-        if key == active_key {
-            let line = Rect::from_min_size(rect.min, vec2(rect.width(), ACTIVE_LINE));
-            ui.painter().rect_filled(line, 0.0, theme.active_view);
-        } else {
-            open.views.activate(&mut open.text, active_key, &open.doc);
+        let button = Rect::from_center_size(
+            pos2(head.right() - BAR - row_h / 2.0, head.center().y),
+            vec2(row_h, row_h),
+        );
+        if let Some(side) = split_button(ui, button, open.id.with(("split", key)), open.lang) {
+            action = Some(Action::Split(side));
         }
     }
     if let Some(key) = close {
         open.views.close(&mut open.text, key, &open.doc);
     }
     act(open, action)
+}
+
+/// The split button (TEXT-28), as in other editors: a frame halved, from left to right, or
+/// from top to bottom while Alt is held. A click splits right, Alt+click down.
+fn split_button(ui: &Ui, rect: Rect, id: Id, lang: crate::lang::Lang) -> Option<Side> {
+    let resp = ui.interact(rect, id.with("split-button"), Sense::click());
+    let down = ui.input(|i| i.modifiers.alt);
+    let visuals = ui.visuals();
+    let color = if resp.hovered() {
+        ui.painter()
+            .rect_filled(rect, 2.0, visuals.widgets.hovered.weak_bg_fill);
+        visuals.strong_text_color()
+    } else {
+        visuals.weak_text_color()
+    };
+    let stroke = egui::Stroke::new(1.0, color);
+    let frame = rect.shrink(rect.width() * 0.22);
+    let painter = ui.painter();
+    painter.rect_stroke(frame, 1.0, stroke, egui::StrokeKind::Inside);
+    let c = frame.center();
+    let half = if down {
+        [pos2(frame.left(), c.y), pos2(frame.right(), c.y)]
+    } else {
+        [pos2(c.x, frame.top()), pos2(c.x, frame.bottom())]
+    };
+    painter.line_segment(half, stroke);
+    let alt = crate::keys::alt_name(ui.ctx(), lang);
+    let resp = resp.on_hover_text(lang.split_button_tip(alt));
+    resp.clicked()
+        .then_some(if down { Side::Down } else { Side::Right })
 }
 
 /// Does what the right-click menu asked for in the active view; Cut, Copy, Paste and Select
@@ -551,8 +626,17 @@ mod tests {
         open.text.sel = Some(edit.selection);
     }
 
-    /// Draws the views of `open` in a window of `screen`, with `events`.
-    fn draw(ctx: &egui::Context, screen: Rect, open: &mut Open, events: Vec<Event>) {
+    /// Draws the views of `open` in a window of `screen`, with `events` and `modifiers`
+    /// held; gives where each ✕ is.
+    fn draw_with(
+        ctx: &egui::Context,
+        screen: Rect,
+        open: &mut Open,
+        events: Vec<Event>,
+        modifiers: Modifiers,
+    ) -> Vec<Rect> {
+        let mut events = events;
+        events.insert(0, Event::ModifiersChanged(modifiers));
         let input = egui::RawInput {
             screen_rect: Some(screen),
             events,
@@ -566,6 +650,38 @@ mod tests {
         });
         // No renderer here takes the font atlas.
         out.textures_delta.clear();
+        out.shapes
+            .into_iter()
+            .filter_map(|c| match c.shape {
+                egui::Shape::Text(t) if t.galley.text() == "✕" => {
+                    Some(Rect::from_min_size(t.pos, t.galley.size()))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn draw(ctx: &egui::Context, screen: Rect, open: &mut Open, events: Vec<Event>) -> Vec<Rect> {
+        draw_with(ctx, screen, open, events, Modifiers::NONE)
+    }
+
+    /// Clicks at `at` with `modifiers` held, over three frames.
+    fn click_at(
+        ctx: &egui::Context,
+        screen: Rect,
+        open: &mut Open,
+        at: Pos2,
+        modifiers: Modifiers,
+    ) {
+        let click = |pressed| Event::PointerButton {
+            pos: at,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers,
+        };
+        draw_with(ctx, screen, open, vec![Event::PointerMoved(at)], modifiers);
+        draw_with(ctx, screen, open, vec![click(true)], modifiers);
+        draw_with(ctx, screen, open, vec![click(false)], modifiers);
     }
 
     fn press(at: Pos2, button: PointerButton, pressed: bool) -> Event {
@@ -755,51 +871,58 @@ mod tests {
     }
 
     #[test]
-    fn the_x_closes_its_view() {
+    fn the_x_in_its_header_closes_a_view() {
         let ctx = egui::Context::default();
         let screen = Rect::from_min_size(Pos2::ZERO, vec2(600.0, 400.0));
         let mut open = lines(100);
+        assert!(
+            draw(&ctx, screen, &mut open, vec![]).is_empty(),
+            "one view, no ✕"
+        );
         open.split_text(Side::Right);
-        // The left view's ✕, left of its scroll bar; the views drawn after, as the click
-        // finds the widgets of the frame before.
-        let Some(&(left, rect)) = layout_of(&ctx, &mut open).first() else {
-            panic!("views");
-        };
-        draw(&ctx, screen, &mut open, vec![]);
-        let row_h = ctx
-            .fonts_mut(|f| f.row_height(&FontId::monospace(13.0)))
-            .ceil()
-            + 1.0;
-        let at = pos2(
-            rect.right() - BAR - 2.0 - row_h / 2.0,
-            rect.top() + row_h / 2.0,
-        );
-        let click = |pressed| press(at, PointerButton::Primary, pressed);
-        draw(
-            &ctx,
-            screen,
-            &mut open,
-            vec![Event::PointerMoved(at), click(true)],
-        );
-        draw(&ctx, screen, &mut open, vec![click(false)]);
+        let xs = draw(&ctx, screen, &mut open, vec![]);
+        assert_eq!(xs.len(), 2, "a ✕ in each header");
+        // The left view's.
+        let left = open.views.waiting[0].key;
+        let x = xs
+            .iter()
+            .min_by(|a, b| a.left().total_cmp(&b.left()))
+            .unwrap();
+        click_at(&ctx, screen, &mut open, x.center(), Modifiers::NONE);
         assert_eq!(open.views.count(), 1);
         assert_ne!(open.text.key, left, "the left view is gone");
     }
 
-    /// Where the views of `open` go in a window of 600 × 400, worked out in a frame of its own.
-    fn layout_of(ctx: &egui::Context, open: &mut Open) -> Vec<(u32, Rect)> {
-        let mut out = Vec::new();
-        let input = egui::RawInput {
-            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(600.0, 400.0))),
-            ..Default::default()
+    #[test]
+    fn the_split_button_splits_right_and_with_alt_down() {
+        let ctx = egui::Context::default();
+        let screen = Rect::from_min_size(Pos2::ZERO, vec2(600.0, 400.0));
+        let mut open = lines(100);
+        draw(&ctx, screen, &mut open, vec![]);
+        // The fonts are there after the first frame.
+        let row_h = ctx
+            .fonts_mut(|f| f.row_height(&FontId::monospace(13.0)))
+            .ceil()
+            + 1.0;
+        // One view: in the text's top right corner, left of the scroll bar.
+        let corner = pos2(600.0 - BAR - 2.0 - row_h / 2.0, 2.0 + row_h / 2.0);
+        click_at(&ctx, screen, &mut open, corner, Modifiers::NONE);
+        assert_eq!(open.views.count(), 2);
+        assert!(matches!(
+            open.views.layout,
+            Node::Split { across: true, .. }
+        ));
+        // The right view's button, in its header, with Alt: below it.
+        let header = pos2(600.0 - BAR - row_h / 2.0, 6.0);
+        click_at(&ctx, screen, &mut open, header, Modifiers::ALT);
+        assert_eq!(open.views.count(), 3);
+        let Node::Split { second, .. } = &open.views.layout else {
+            panic!("split");
         };
-        let mut frame = ctx.run_ui(input, |ui| {
-            let area = ui.available_rect_before_wrap();
-            let mut layout = open.views.layout.clone();
-            place(ui, &mut layout, area, vec2(100.0, 50.0), open.id, &mut out);
-        });
-        frame.textures_delta.clear();
-        out
+        assert!(
+            matches!(**second, Node::Split { across: false, .. }),
+            "{second:?}"
+        );
     }
 
     #[test]

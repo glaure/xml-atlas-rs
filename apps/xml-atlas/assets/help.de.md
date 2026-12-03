@@ -101,9 +101,11 @@ Mauszeiger auf einer Schaltfläche, erscheint ihr Name. Ansicht > Symbolleiste b
 - Ansicht > Teilen, oder Teilen im Kontextmenü des Textes, zeigt das Dokument in einer
   weiteren Ansicht über, unter, links oder rechts neben der zuletzt benutzten: bis zu 4
   Ansichten, jede für sich gescrollt. Baum, Tabelle, Suchen und Gehe zu Zeile wirken in der
-  Ansicht, in die zuletzt geklickt oder getippt wurde; eine Linie an ihrem oberen Rand
-  zeigt sie an. Die Grenzen zwischen den Ansichten lassen sich ziehen; das Kreuz oben
-  rechts in einer Ansicht schließt sie.
+  Ansicht, in die zuletzt geklickt oder getippt wurde; ihre Kopfzeile ist hervorgehoben.
+  Die Schaltfläche zum Teilen oben rechts im Text tut dasselbe: ein Klick teilt nach
+  rechts, Alt+Klick nach unten. Jede Ansicht hat dann eine Kopfzeile mit dem Dateinamen.
+  Die Grenzen zwischen den Ansichten lassen sich ziehen; das Kreuz hinter dem Namen
+  schließt eine Ansicht.
 
 ## Verweise
 

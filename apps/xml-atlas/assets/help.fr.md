@@ -55,7 +55,7 @@ Sous les menus se trouvent les boutons Nouveau, Ouvrir, Enregistrer, Couper, Cop
 - Un clic sur une ligne sélectionne son élément dans l’arbre.
 - Alt+Z active ou désactive le retour à la ligne automatique. Dans les deux cas, vous pouvez lire les très longues lignes jusqu’au bout.
 - Affichage > Police… permet de choisir la police, le style et la taille pour le texte source, l’arbre et la grille. Seules les polices à chasse fixe sont proposées.
-- Affichage > Diviser, ou Diviser dans le menu contextuel du texte, montre le document dans une autre vue au-dessus, en dessous, à gauche ou à droite de la dernière utilisée : jusqu’à 4 vues, chacune avec son propre défilement. L’arbre, la grille, Rechercher et Aller à la ligne agissent sur la vue où vous avez cliqué ou saisi en dernier, marquée par une ligne en haut. Faites glisser les bordures entre les vues ; la croix en haut à droite d’une vue la ferme.
+- Affichage > Diviser, ou Diviser dans le menu contextuel du texte, montre le document dans une autre vue au-dessus, en dessous, à gauche ou à droite de la dernière utilisée : jusqu’à 4 vues, chacune avec son propre défilement. L’arbre, la grille, Rechercher et Aller à la ligne agissent sur la vue où vous avez cliqué ou saisi en dernier, dont l’en-tête est mis en évidence. Le bouton de division en haut à droite du texte fait de même : un clic divise vers la droite, Alt+clic vers le bas. Chaque vue a alors un en-tête avec le nom du fichier. Faites glisser les bordures entre les vues ; la croix après le nom ferme une vue.
 
 ## Les références
 

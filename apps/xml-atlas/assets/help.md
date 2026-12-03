@@ -81,8 +81,10 @@ Format and Diagram. Resting the pointer on a button names it. View > Toolbar hid
   monospaced fonts are listed.
 - View > Split, or Split in the text's right-click menu, shows the document in a second view
   above, below, left or right of the one you used last: up to 4 views, each scrolled on its
-  own. The tree, the grid, Find and Go to line act on the view last clicked or typed in,
-  marked by a line along its top. Drag the borders between views; the cross at a view's top right closes it.
+  own. The split button in the text's top right corner does the same: a click splits right,
+  Alt+click down. Each view then has a header with the file's name; the tree, the grid,
+  Find and Go to line act on the view last clicked or typed in, whose header is
+  highlighted. Drag the borders between views; the cross after the name closes a view.
 
 ## References
 

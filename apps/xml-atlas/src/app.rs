@@ -3241,7 +3241,7 @@ fn save_dialog(suggested: Option<&Path>) -> rfd::FileDialog {
 
 /// What a tab is called: its file's name, or for the result of a merge that has none yet,
 /// whose it is. `None` for a document that is untitled.
-fn tab_name(open: &Open, lang: Lang) -> Option<String> {
+pub(crate) fn tab_name(open: &Open, lang: Lang) -> Option<String> {
     match (&open.doc.path, &open.merge) {
         (Some(path), _) => Some(file_name(path)),
         (None, Some(merge)) => Some(lang.merge3_tab(&merge.name(1))),
