@@ -155,6 +155,8 @@ Los agentes pueden leer elementos, tablas de elementos hijos, líneas de texto, 
 
 Archivo > Configuración… (Ctrl+,) reúne todos los ajustes en una ventana: apariencia, localización, vistas, referencias, opciones de formato, actualizaciones y agentes de IA. Los cambios se aplican de inmediato. En Apariencia se muestra un ejemplo de cada tema; haga clic en uno para usarlo.
 
+El campo de arriba busca un ajuste en todas las secciones por su nombre o descripción; Esc lo vacía. Un ajuste que no tiene su valor predeterminado lleva una barra a la izquierda; haga clic derecho y elija Restablecer este ajuste para devolverlo.
+
 En Localización, *Language / Sprache* permite elegir inglés (el idioma predeterminado), alemán, japonés, francés, español o el idioma del sistema.
 
 ## Actualizaciones

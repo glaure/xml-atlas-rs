@@ -133,7 +133,7 @@ How the views are laid out, and how the window looks.
   light style. A click on an example chooses it. The examples are drawn from the themes,
   not stored as images. On a screen too low for the section, it scrolls.
 
-- **WIN-15** `[planned]` Settings looks like VS Code's settings (`docs/decisions.md`, D50):
+- **WIN-15** `[built]` Settings looks like VS Code's settings (`docs/decisions.md`, D50):
   - *Window:* it stays a window over the main one, which can be moved and resized. It opens
     at about 80% of the main window's width and height, and never smaller than its least
     size. Its size is not remembered (D38).
@@ -147,7 +147,8 @@ How the views are laid out, and how the window looks.
   - *Sections:* the list on the left names them as plain text; the one shown is bold and
     marked. One section is shown at a time, under its title, as now.
   - *A setting* is a block. Its first line is the section in normal weight and the name in
-    bold, *Views: **Word wrap in every tab***. Under it a description in weak text says what
+    bold, *Views: **Word wrap in every tab***; built in the strong text colour, as egui's
+    interface font has no bold face. Under it a description in weak text says what
     the setting does, and under that is its control, left-aligned and no wider than it needs.
     A block under the pointer gets a faint background. On/off settings are a checkbox with
     the description as its label; choices without pictures (the layout, the language)

@@ -100,7 +100,7 @@ impl App {
             Some(&keys::SETTINGS),
             None,
         ) {
-            self.settings_window.open = true;
+            self.settings_window.open();
         }
         ui.separator();
         if entry(ui, lang, lang.menu_file_quit(), Some(&keys::QUIT), None) {

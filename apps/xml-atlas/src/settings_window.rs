@@ -1,15 +1,18 @@
-//! File > Settings… (`docs/spec/window.md`, WIN-11; `docs/decisions.md`, D31).
+//! File > Settings… (`docs/spec/window.md`, WIN-11 and WIN-15; `docs/decisions.md`, D31
+//! and D50).
 //!
-//! Every remembered setting (WIN-3) in one window, in sections. A change applies and is saved
-//! at once, as the View menu's options are; there is no OK or Cancel. The app applies what a
+//! Every remembered setting (WIN-3), in sections, one shown at a time, with a search across
+//! all of them. Each setting is a block: its section and name, what it does, and its control,
+//! with a bar at its left while it is not at its default. A change applies and is saved at
+//! once, as the View menu's options are; there is no OK or Cancel. The app applies what a
 //! change means beyond the setting itself (the tree's attribute rows, the font) after the
 //! window is drawn, so the window only edits [`Settings`].
 
 use crate::lang::Lang;
-use egui::{Context, RichText, Ui};
+use egui::text::{LayoutJob, TextFormat};
+use egui::{Align, Align2, Context, Key, Margin, Rect, RichText, Sense, Shape, Ui, Vec2, vec2};
 use xml_atlas_engine::FormatOptions;
 
-use crate::keys;
 use crate::lang::LanguageChoice;
 use crate::rules_files::RulesFiles;
 use crate::settings::{Layout, LightStyle, Settings, ThemeChoice};
@@ -17,14 +20,24 @@ use crate::theme::Theme;
 use crate::theme_preview::choice;
 
 /// Width of the list of sections on the left.
-const SECTIONS_WIDTH: f32 = 120.0;
-/// Height kept free around a section for the window's title, margins and the program's own
-/// bars; a section taller than the rest of the screen scrolls.
-const SECTION_MARGIN: f32 = 120.0;
-/// The window's id.
+const SECTIONS_WIDTH: f32 = 150.0;
+/// The window's id; each opening adds a number, so it opens at its first size and place.
 const WINDOW_ID: &str = "settings-window";
-/// The least height a section scrolls in.
-const SECTION_MIN_HEIGHT: f32 = 120.0;
+/// The window's share of the main window, when it opens.
+const SHARE: f32 = 0.8;
+/// The least size of the window, where the screen has room for it.
+const MIN_SIZE: Vec2 = vec2(520.0, 320.0);
+/// Space inside a setting's block; the left leaves room for the bar of a changed setting.
+const BLOCK_MARGIN: Margin = Margin {
+    left: 10,
+    right: 8,
+    top: 6,
+    bottom: 8,
+};
+/// Width of the bar of a changed setting.
+const CHANGED_BAR: f32 = 2.0;
+/// Rounding of a block's background under the pointer.
+const BLOCK_ROUNDING: f32 = 3.0;
 
 /// A part of the Settings window.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -36,6 +49,33 @@ pub enum Section {
     References,
     Format,
     Updates,
+    Agents,
+}
+
+/// One setting as the window shows it: a block with a name, a description and a control.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Setting {
+    Theme,
+    LightStyle,
+    Font,
+    Toolbar,
+    Language,
+    Layout,
+    TreeAttributes,
+    ExpandOnClick,
+    Grid,
+    CellPane,
+    Diagram,
+    WordWrap,
+    References,
+    Preview,
+    PreviewTree,
+    RulesFiles,
+    Indent,
+    MaxAttributes,
+    RemoveComments,
+    TrimText,
+    UpdateCheck,
     Agents,
 }
 
@@ -54,11 +94,28 @@ pub struct RulesList<'a> {
     pub document: Option<&'a std::path::Path>,
 }
 
-/// Whether the window is open, and the section shown.
+/// Whether the window is open, the section shown and what is searched for.
 #[derive(Default)]
 pub struct SettingsWindow {
     pub open: bool,
     section: Section,
+    /// Opened since the last frame: it takes its first size and the search field the keys.
+    fresh: bool,
+    /// How many times it was opened, for its id.
+    opened: u32,
+    /// The search field's text.
+    query: String,
+    /// A section clicked in the list while searching: its group is scrolled to.
+    scroll_to: Option<Section>,
+}
+
+/// What a block draws for its setting.
+struct Block<'a, 'b> {
+    lang: Lang,
+    settings: &'a mut Settings,
+    rules: &'a mut RulesList<'b>,
+    checking: bool,
+    request: Option<Request>,
 }
 
 impl Section {
@@ -119,18 +176,223 @@ impl Section {
             Section::Agents => settings.agents = d.agents,
         }
     }
+
+    /// Its settings, in the order the window shows them.
+    fn settings(self) -> impl Iterator<Item = Setting> {
+        Setting::ALL
+            .into_iter()
+            .filter(move |s| s.section() == self)
+    }
+}
+
+impl Setting {
+    /// Every setting, by section, in the order the window shows them.
+    pub const ALL: [Setting; 22] = [
+        Setting::Theme,
+        Setting::LightStyle,
+        Setting::Font,
+        Setting::Toolbar,
+        Setting::Language,
+        Setting::Layout,
+        Setting::TreeAttributes,
+        Setting::ExpandOnClick,
+        Setting::Grid,
+        Setting::CellPane,
+        Setting::Diagram,
+        Setting::WordWrap,
+        Setting::References,
+        Setting::Preview,
+        Setting::PreviewTree,
+        Setting::RulesFiles,
+        Setting::Indent,
+        Setting::MaxAttributes,
+        Setting::RemoveComments,
+        Setting::TrimText,
+        Setting::UpdateCheck,
+        Setting::Agents,
+    ];
+
+    pub fn section(self) -> Section {
+        use Setting::*;
+        match self {
+            Theme | LightStyle | Font | Toolbar => Section::Appearance,
+            Language => Section::Localization,
+            Layout | TreeAttributes | ExpandOnClick | Grid | CellPane | Diagram | WordWrap => {
+                Section::Views
+            }
+            References | Preview | PreviewTree | RulesFiles => Section::References,
+            Indent | MaxAttributes | RemoveComments | TrimText => Section::Format,
+            UpdateCheck => Section::Updates,
+            Agents => Section::Agents,
+        }
+    }
+
+    fn name(self, lang: Lang) -> &'static str {
+        match self {
+            Setting::Theme => lang.theme_heading(),
+            Setting::LightStyle => lang.theme_light_style(),
+            Setting::Font => lang.settings_font(),
+            Setting::Toolbar => lang.switch_toolbar(),
+            Setting::Language => lang.settings_language(),
+            Setting::Layout => lang.settings_views_layout(),
+            Setting::TreeAttributes => lang.switch_attributes(),
+            Setting::ExpandOnClick => lang.switch_expand_on_click(),
+            Setting::Grid => lang.switch_grid(),
+            Setting::CellPane => lang.switch_cell_pane(),
+            Setting::Diagram => lang.switch_diagram(),
+            Setting::WordWrap => lang.switch_wrap_all(),
+            Setting::References => lang.switch_references(),
+            Setting::Preview => lang.switch_preview(),
+            Setting::PreviewTree => lang.switch_preview_tree(),
+            Setting::RulesFiles => lang.settings_rules_files(),
+            Setting::Indent => lang.settings_format_indent(),
+            Setting::MaxAttributes => lang.settings_format_attributes(),
+            Setting::RemoveComments => lang.settings_format_remove_comments(),
+            Setting::TrimText => lang.settings_format_trim_text(),
+            Setting::UpdateCheck => lang.settings_updates_daily(),
+            Setting::Agents => lang.settings_agents_allow(),
+        }
+    }
+
+    /// What it does: under its name, or a check box's label.
+    fn about(self, lang: Lang) -> &'static str {
+        match self {
+            Setting::Theme => lang.setting_about_theme(),
+            Setting::LightStyle => lang.setting_about_light_style(),
+            Setting::Font => lang.setting_about_font(),
+            Setting::Toolbar => lang.setting_about_toolbar(),
+            Setting::Language => lang.setting_about_language(),
+            Setting::Layout => lang.setting_about_layout(),
+            Setting::TreeAttributes => lang.setting_about_tree_attributes(),
+            Setting::ExpandOnClick => lang.setting_about_expand_on_click(),
+            Setting::Grid => lang.setting_about_grid(),
+            Setting::CellPane => lang.setting_about_cell_pane(),
+            Setting::Diagram => lang.setting_about_diagram(),
+            Setting::WordWrap => lang.setting_about_word_wrap(),
+            Setting::References => lang.switch_references_hint(),
+            Setting::Preview => lang.switch_preview_hint(),
+            Setting::PreviewTree => lang.switch_preview_tree_hint(),
+            Setting::RulesFiles => lang.rules_note(),
+            Setting::Indent => lang.setting_about_indent(),
+            Setting::MaxAttributes => lang.setting_about_max_attributes(),
+            Setting::RemoveComments => lang.setting_about_remove_comments(),
+            Setting::TrimText => lang.setting_about_trim_text(),
+            Setting::UpdateCheck => lang.settings_updates_note(),
+            Setting::Agents => lang.settings_agents_note(),
+        }
+    }
+
+    /// Whether its description is a line of its own; a check box has it as its label, and
+    /// the list of rules files says it itself.
+    fn about_alone(self) -> bool {
+        use Setting::*;
+        matches!(
+            self,
+            Theme | LightStyle | Font | Language | Layout | Indent | MaxAttributes
+        )
+    }
+
+    /// Whether every word of `words` (in lower case) is in its section, name or description.
+    fn matches(self, lang: Lang, words: &[String]) -> bool {
+        let text = format!(
+            "{} {} {}",
+            self.section().title(lang),
+            self.name(lang),
+            self.about(lang)
+        )
+        .to_lowercase();
+        words.iter().all(|w| text.contains(w.as_str()))
+    }
+
+    /// Whether `s` has it other than `default` has it. The rules files are the user's own,
+    /// not a setting with a default.
+    pub fn changed(self, s: &Settings, default: &Settings) -> bool {
+        let d = default;
+        match self {
+            Setting::Theme => s.theme != d.theme,
+            Setting::LightStyle => s.light_style != d.light_style,
+            Setting::Font => s.text_font != d.text_font,
+            Setting::Toolbar => s.toolbar != d.toolbar,
+            Setting::Language => s.language != d.language,
+            Setting::Layout => s.layout != d.layout,
+            Setting::TreeAttributes => s.tree_attributes != d.tree_attributes,
+            Setting::ExpandOnClick => s.expand_on_text_click != d.expand_on_text_click,
+            Setting::Grid => s.grid != d.grid,
+            Setting::CellPane => s.cell_pane != d.cell_pane,
+            Setting::Diagram => s.diagram != d.diagram,
+            Setting::WordWrap => s.word_wrap != d.word_wrap,
+            Setting::References => s.references != d.references,
+            Setting::Preview => s.reference_preview != d.reference_preview,
+            Setting::PreviewTree => s.preview_tree != d.preview_tree,
+            Setting::RulesFiles => false,
+            Setting::Indent => {
+                (s.format.tabs, s.format.indent_size) != (d.format.tabs, d.format.indent_size)
+            }
+            Setting::MaxAttributes => s.format.max_attributes != d.format.max_attributes,
+            Setting::RemoveComments => s.format.remove_comments != d.format.remove_comments,
+            Setting::TrimText => s.format.trim_text != d.format.trim_text,
+            Setting::UpdateCheck => s.update_check != d.update_check,
+            Setting::Agents => s.agents != d.agents,
+        }
+    }
+
+    /// Puts it back to its default, as *Reset setting* does. The grid and the diagram share
+    /// a place, so each is switched as View switches it.
+    pub fn reset(self, s: &mut Settings) {
+        let d = Settings::default();
+        match self {
+            Setting::Theme => s.theme = d.theme,
+            Setting::LightStyle => s.light_style = d.light_style,
+            Setting::Font => s.text_font = d.text_font,
+            Setting::Toolbar => s.toolbar = d.toolbar,
+            Setting::Language => s.language = d.language,
+            Setting::Layout => s.layout = d.layout,
+            Setting::TreeAttributes => s.tree_attributes = d.tree_attributes,
+            Setting::ExpandOnClick => s.expand_on_text_click = d.expand_on_text_click,
+            Setting::Grid => s.show_grid(d.grid),
+            Setting::CellPane => s.cell_pane = d.cell_pane,
+            Setting::Diagram => s.show_diagram(d.diagram),
+            Setting::WordWrap => s.word_wrap = d.word_wrap,
+            Setting::References => s.references = d.references,
+            Setting::Preview => s.reference_preview = d.reference_preview,
+            Setting::PreviewTree => s.preview_tree = d.preview_tree,
+            Setting::RulesFiles => {}
+            Setting::Indent => {
+                s.format.tabs = d.format.tabs;
+                s.format.indent_size = d.format.indent_size;
+            }
+            Setting::MaxAttributes => s.format.max_attributes = d.format.max_attributes,
+            Setting::RemoveComments => s.format.remove_comments = d.format.remove_comments,
+            Setting::TrimText => s.format.trim_text = d.format.trim_text,
+            Setting::UpdateCheck => s.update_check = d.update_check,
+            Setting::Agents => s.agents = d.agents,
+        }
+    }
 }
 
 impl SettingsWindow {
-    /// Whether the list of rules files is in view.
-    /// Opens the window on `section`, as Tools > References > Rules files… does.
-    pub fn show_section(&mut self, section: Section) {
-        self.open = true;
-        self.section = section;
+    /// Opens the window, at its first size and with the search field empty.
+    pub fn open(&mut self) {
+        if !self.open {
+            self.open = true;
+            self.fresh = true;
+        }
     }
 
+    /// Opens the window on `section`, as Tools > References > Rules files… does.
+    pub fn show_section(&mut self, section: Section) {
+        self.open();
+        self.section = section;
+        self.query.clear();
+    }
+
+    /// Whether the list of rules files is in view.
     pub fn shows_references(&self) -> bool {
-        self.open && self.section == Section::References
+        self.open && self.section == Section::References && self.query.trim().is_empty()
+    }
+
+    fn id(&self) -> egui::Id {
+        egui::Id::unique((WINDOW_ID, self.opened))
     }
 
     /// Shows the window while it is open; changes go straight into `settings`. `checking`: an
@@ -139,54 +401,314 @@ impl SettingsWindow {
         &mut self,
         ctx: &Context,
         settings: &mut Settings,
-        rules: RulesList<'_>,
+        mut rules: RulesList<'_>,
         checking: bool,
         lang: Lang,
     ) -> Option<Request> {
+        let fresh = std::mem::take(&mut self.fresh);
+        if fresh {
+            self.opened = self.opened.wrapping_add(1);
+            self.query.clear();
+        }
+        let screen = ctx.content_rect();
+        let least = MIN_SIZE.min(screen.size());
+        let size = (screen.size() * SHARE).max(least);
         let mut open = self.open;
-        let mut request = None;
-        let height = (ctx.content_rect().height() - SECTION_MARGIN).max(SECTION_MIN_HEIGHT);
+        let mut block = Block {
+            lang,
+            settings,
+            rules: &mut rules,
+            checking,
+            request: None,
+        };
         egui::Window::new(lang.settings_title())
-            .id(egui::Id::unique(WINDOW_ID))
+            .id(self.id())
             .open(&mut open)
             .collapsible(false)
-            .default_size([560.0, 360.0])
-            .show(ctx, |ui| {
-                ui.horizontal_top(|ui| {
-                    ui.vertical(|ui| {
-                        ui.set_width(SECTIONS_WIDTH);
-                        for s in Section::ALL {
-                            ui.selectable_value(&mut self.section, s, s.title(lang));
+            .resizable(true)
+            .default_size(size)
+            .min_size(least)
+            .pivot(Align2::CENTER_CENTER)
+            .default_pos(screen.center())
+            .show(ctx, |ui| self.contents(ui, fresh, &mut block));
+        self.open = open;
+        block.request
+    }
+
+    fn contents(&mut self, ui: &mut Ui, fresh: bool, block: &mut Block<'_, '_>) {
+        let lang = block.lang;
+        // A right click on a name or description is the block's, for *Reset setting*.
+        ui.style_mut().interaction.selectable_labels = false;
+        let search = ui.add(
+            egui::TextEdit::singleline(&mut self.query)
+                .hint_text(lang.settings_search())
+                .desired_width(f32::INFINITY),
+        );
+        if fresh {
+            search.request_focus();
+        }
+        if (search.has_focus() || search.lost_focus()) && ui.input(|i| i.key_pressed(Key::Escape)) {
+            self.query.clear();
+        }
+        ui.add_space(6.0);
+        let words: Vec<String> = self
+            .query
+            .split_whitespace()
+            .map(str::to_lowercase)
+            .collect();
+        let found: Option<Vec<Setting>> = (!words.is_empty()).then(|| {
+            Setting::ALL
+                .into_iter()
+                .filter(|s| s.matches(lang, &words))
+                .collect()
+        });
+        let shown = |section: Section| match &found {
+            None => true,
+            Some(found) => found.iter().any(|s| s.section() == section),
+        };
+        ui.horizontal_top(|ui| {
+            ui.vertical(|ui| {
+                ui.set_width(SECTIONS_WIDTH);
+                for section in Section::ALL.into_iter().filter(|&s| shown(s)) {
+                    let marked = found.is_none() && section == self.section;
+                    let mut title = RichText::new(section.title(lang));
+                    if marked {
+                        title = title.strong();
+                    }
+                    if ui.selectable_label(marked, title).clicked() {
+                        if found.is_some() {
+                            self.scroll_to = Some(section);
+                        } else {
+                            self.section = section;
+                        }
+                    }
+                }
+            });
+            ui.separator();
+            let salt = match found {
+                Some(_) => "search",
+                None => self.section.title(Lang::En),
+            };
+            // Vertical first: a scroll area lays out as the row it is in would.
+            ui.vertical(|ui| {
+                egui::ScrollArea::vertical()
+                    .id_salt(("settings-section", salt))
+                    .auto_shrink(false)
+                    .show(ui, |ui| match &found {
+                        None => {
+                            ui.heading(self.section.title(lang));
+                            ui.add_space(6.0);
+                            for setting in self.section.settings() {
+                                block.show(ui, setting);
+                            }
+                            ui.add_space(12.0);
+                            if ui.button(lang.settings_reset()).clicked() {
+                                self.section.reset(block.settings);
+                            }
+                        }
+                        Some(found) if found.is_empty() => {
+                            ui.label(RichText::new(lang.settings_no_match()).weak());
+                        }
+                        Some(found) => {
+                            let scroll_to = self.scroll_to.take();
+                            for section in Section::ALL.into_iter().filter(|&s| shown(s)) {
+                                let heading = ui.heading(section.title(lang));
+                                if scroll_to == Some(section) {
+                                    heading.scroll_to_me(Some(Align::TOP));
+                                }
+                                ui.add_space(6.0);
+                                for &setting in found.iter().filter(|s| s.section() == section) {
+                                    block.show(ui, setting);
+                                }
+                                ui.add_space(12.0);
+                            }
                         }
                     });
-                    ui.separator();
-                    // Vertical first: a scroll area lays out as the row it is in would.
-                    ui.vertical(|ui| {
-                        egui::ScrollArea::vertical()
-                            .id_salt(("settings-section", self.section.title(Lang::En)))
-                            .max_height(height)
-                            // Without it a section would scroll at the window's default
-                            // height, also where the screen has room.
-                            .min_scrolled_height(height)
-                            .show(ui, |ui| {
-                                ui.heading(self.section.title(lang));
-                                ui.add_space(6.0);
-                                request =
-                                    section(ui, lang, self.section, settings, rules, checking);
-                                ui.add_space(12.0);
-                                if ui.button(lang.settings_reset()).clicked() {
-                                    self.section.reset(settings);
-                                }
-                            });
-                    });
-                });
             });
-        self.open = open;
-        request
+        });
     }
 }
 
-/// The Format settings (FMT-10 to FMT-13), shared by Settings and Tools > Format options….
+impl Block<'_, '_> {
+    /// One setting's block: the section and its name, what it does, its control. Under the
+    /// pointer it has a faint background; not at its default, a bar at its left and *Reset
+    /// setting* on a right click.
+    fn show(&mut self, ui: &mut Ui, setting: Setting) {
+        let lang = self.lang;
+        let id = ui.scope_id().with(("setting", setting));
+        let default = Settings::default();
+        // The click target lies under the controls, so they keep their clicks; it is where
+        // the block was in the last frame.
+        if let Some(last) = ui.data(|d| d.get_temp::<Rect>(id)) {
+            let target = ui.interact(last, id, Sense::click());
+            target.context_menu(|ui| {
+                let changed = setting.changed(self.settings, &default);
+                let reset = ui
+                    .add_enabled(changed, egui::Button::new(lang.settings_reset_one()))
+                    .on_disabled_hover_text(lang.why_at_default());
+                if reset.clicked() {
+                    setting.reset(self.settings);
+                    ui.close();
+                }
+            });
+        }
+        let background = ui.painter().add(Shape::Noop);
+        let frame = egui::Frame::new()
+            .inner_margin(BLOCK_MARGIN)
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(title(ui, lang, setting));
+                if setting.about_alone() {
+                    ui.label(RichText::new(setting.about(lang)).weak());
+                }
+                ui.add_space(2.0);
+                self.control(ui, setting);
+            });
+        let rect = frame.response.rect;
+        ui.data_mut(|d| d.insert_temp(id, rect));
+        if ui.rect_contains_pointer(rect) {
+            let fill = ui.visuals().faint_bg_color;
+            ui.painter()
+                .set(background, Shape::rect_filled(rect, BLOCK_ROUNDING, fill));
+        }
+        if setting.changed(self.settings, &default) {
+            let bar = Rect::from_min_size(rect.min, vec2(CHANGED_BAR, rect.height()));
+            let color = crate::theme::current(ui).active_view;
+            ui.painter().rect_filled(bar, 0.0, color);
+        }
+    }
+
+    /// A setting's control.
+    fn control(&mut self, ui: &mut Ui, setting: Setting) {
+        let lang = self.lang;
+        let about = setting.about(lang);
+        let s = &mut *self.settings;
+        match setting {
+            Setting::Theme => theme_choices(ui, lang, s),
+            Setting::LightStyle => light_styles(ui, lang, s),
+            Setting::Font => {
+                ui.horizontal(|ui| {
+                    let f = &s.text_font;
+                    let family = f.family.as_deref().unwrap_or(lang.settings_font_built_in());
+                    ui.label(lang.settings_font_summary(family, &f.size.to_string()));
+                    if ui.button(lang.settings_font_choose()).clicked() {
+                        self.request = Some(Request::ChooseFont);
+                    }
+                });
+            }
+            Setting::Toolbar => {
+                ui.checkbox(&mut s.toolbar, about);
+            }
+            Setting::Language => language_choice(ui, lang, s),
+            Setting::Layout => {
+                let name = |layout| match layout {
+                    Layout::GridAbove => lang.switch_grid_above(),
+                    Layout::TextAbove => lang.switch_text_above(),
+                };
+                egui::ComboBox::from_id_salt("settings-layout")
+                    .selected_text(name(s.layout))
+                    .show_ui(ui, |ui| {
+                        for layout in [Layout::GridAbove, Layout::TextAbove] {
+                            ui.selectable_value(&mut s.layout, layout, name(layout));
+                        }
+                    });
+            }
+            Setting::TreeAttributes => {
+                ui.checkbox(&mut s.tree_attributes, about);
+            }
+            Setting::ExpandOnClick => {
+                ui.checkbox(&mut s.expand_on_text_click, about);
+            }
+            Setting::Grid => {
+                let mut grid = s.grid;
+                if ui.checkbox(&mut grid, about).changed() {
+                    s.show_grid(grid);
+                }
+            }
+            Setting::CellPane => {
+                ui.add_enabled(s.grid, egui::Checkbox::new(&mut s.cell_pane, about))
+                    .on_disabled_hover_text(lang.why_no_grid());
+            }
+            Setting::Diagram => {
+                let mut diagram = s.diagram;
+                if ui.checkbox(&mut diagram, about).changed() {
+                    s.show_diagram(diagram);
+                }
+            }
+            Setting::WordWrap => {
+                ui.checkbox(&mut s.word_wrap, about);
+            }
+            Setting::References => {
+                ui.checkbox(&mut s.references, about);
+            }
+            Setting::Preview => {
+                let on = s.references;
+                ui.add_enabled(on, egui::Checkbox::new(&mut s.reference_preview, about))
+                    .on_disabled_hover_text(lang.switch_preview_why());
+            }
+            Setting::PreviewTree => {
+                let on = s.references && s.reference_preview;
+                ui.add_enabled(on, egui::Checkbox::new(&mut s.preview_tree, about))
+                    .on_disabled_hover_text(lang.switch_preview_why());
+            }
+            Setting::RulesFiles => {
+                let rules = &mut *self.rules;
+                rules.files.show(ui, lang, rules.document);
+            }
+            Setting::Indent => {
+                let f = &mut s.format;
+                ui.horizontal(|ui| {
+                    ui.radio_value(&mut f.tabs, false, lang.settings_format_spaces());
+                    ui.add_enabled(
+                        !f.tabs,
+                        egui::DragValue::new(&mut f.indent_size).range(0..=16),
+                    );
+                    ui.radio_value(&mut f.tabs, true, lang.settings_format_tabs());
+                });
+            }
+            Setting::MaxAttributes => {
+                ui.add(egui::DragValue::new(&mut s.format.max_attributes).range(0..=99));
+            }
+            Setting::RemoveComments => {
+                ui.checkbox(&mut s.format.remove_comments, about);
+            }
+            Setting::TrimText => {
+                ui.checkbox(&mut s.format.trim_text, about);
+            }
+            Setting::UpdateCheck => {
+                ui.checkbox(&mut s.update_check, about);
+                ui.horizontal(|ui| {
+                    let last = crate::update::ago(lang, s.update_last, crate::update::now());
+                    ui.label(lang.settings_updates_last(&last));
+                    if self.checking {
+                        ui.spinner();
+                    } else if ui.button(lang.settings_updates_check_now()).clicked() {
+                        self.request = Some(Request::CheckForUpdates);
+                    }
+                });
+            }
+            Setting::Agents => {
+                ui.checkbox(&mut s.agents, about);
+            }
+        }
+    }
+}
+
+/// A block's first line: the section, and the name in the strong colour.
+fn title(ui: &Ui, lang: Lang, setting: Setting) -> LayoutJob {
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let visuals = ui.visuals();
+    let mut job = LayoutJob::default();
+    let section = format!("{}: ", setting.section().title(lang));
+    let plain = TextFormat::simple(font.clone(), visuals.text_color());
+    job.append(&section, 0.0, plain);
+    let strong = TextFormat::simple(font, visuals.strong_text_color());
+    job.append(setting.name(lang), 0.0, strong);
+    job.wrap.max_width = ui.available_width();
+    job
+}
+
+/// The Format settings (FMT-10 to FMT-13), as Tools > Format options… shows them.
 pub fn format_options(ui: &mut Ui, lang: Lang, edit: &mut FormatOptions) {
     egui::Grid::new("format-options-grid")
         .num_columns(2)
@@ -221,169 +743,58 @@ pub fn format_options(ui: &mut Ui, lang: Lang, edit: &mut FormatOptions) {
         });
 }
 
-/// The controls of one section.
-fn section(
-    ui: &mut Ui,
-    lang: Lang,
-    section: Section,
-    s: &mut Settings,
-    rules: RulesList<'_>,
-    checking: bool,
-) -> Option<Request> {
-    let mut request = None;
-    match section {
-        Section::Appearance => {
-            theme_choices(ui, lang, s);
-            ui.add_space(8.0);
-            egui::Grid::new("settings-appearance")
-                .num_columns(2)
-                .spacing([12.0, 8.0])
-                .show(ui, |ui| {
-                    ui.label(lang.settings_font());
-                    ui.horizontal(|ui| {
-                        let f = &s.text_font;
-                        let family = f.family.as_deref().unwrap_or(lang.settings_font_built_in());
-                        ui.label(lang.settings_font_summary(family, &f.size.to_string()));
-                        if ui.button(lang.settings_font_choose()).clicked() {
-                            request = Some(Request::ChooseFont);
-                        }
-                    });
-                    ui.end_row();
-                    ui.label("");
-                    ui.checkbox(&mut s.toolbar, lang.switch_toolbar());
-                    ui.end_row();
-                });
-        }
-        Section::Localization => language_row(ui, lang, s),
-        Section::Views => {
-            egui::Grid::new("settings-views")
-                .num_columns(2)
-                .spacing([12.0, 8.0])
-                .show(ui, |ui| {
-                    ui.label(lang.settings_views_layout());
-                    ui.vertical(|ui| {
-                        ui.radio_value(&mut s.layout, Layout::GridAbove, lang.switch_grid_above());
-                        ui.radio_value(&mut s.layout, Layout::TextAbove, lang.switch_text_above());
-                    });
-                    ui.end_row();
-                    ui.label(lang.settings_views_show());
-                    ui.vertical(|ui| {
-                        ui.checkbox(&mut s.tree_attributes, lang.switch_attributes());
-                        ui.checkbox(&mut s.expand_on_text_click, lang.switch_expand_on_click());
-                        let mut grid = s.grid;
-                        if ui.checkbox(&mut grid, lang.switch_grid()).changed() {
-                            s.show_grid(grid);
-                        }
-                        ui.add_enabled(
-                            s.grid,
-                            egui::Checkbox::new(&mut s.cell_pane, lang.switch_cell_pane()),
-                        )
-                        .on_disabled_hover_text(lang.why_no_grid());
-                        let mut diagram = s.diagram;
-                        if ui
-                            .checkbox(&mut diagram, lang.settings_views_diagram())
-                            .changed()
-                        {
-                            s.show_diagram(diagram);
-                        }
-                        ui.checkbox(&mut s.word_wrap, lang.switch_wrap_all());
-                    });
-                    ui.end_row();
-                });
-            ui.add_space(6.0);
-            let wrap = keys::text(ui.ctx(), lang, &keys::WORD_WRAP);
-            let note = lang.settings_views_note(&wrap);
-            ui.label(RichText::new(note).weak());
-        }
-        Section::References => {
-            crate::ref_preview::switches(ui, lang, s);
-            ui.add_space(8.0);
-            rules.files.show(ui, lang, rules.document);
-        }
-        Section::Format => {
-            format_options(ui, lang, &mut s.format);
-            ui.add_space(6.0);
-            ui.label(RichText::new(lang.settings_format_note()).weak());
-        }
-        Section::Updates => {
-            ui.checkbox(&mut s.update_check, lang.settings_updates_daily());
-            ui.horizontal(|ui| {
-                let last = crate::update::ago(lang, s.update_last, crate::update::now());
-                ui.label(lang.settings_updates_last(&last));
-                if checking {
-                    ui.spinner();
-                } else if ui.button(lang.settings_updates_check_now()).clicked() {
-                    request = Some(Request::CheckForUpdates);
-                }
-            });
-            ui.add_space(6.0);
-            ui.label(RichText::new(lang.settings_updates_note()).weak());
-        }
-        Section::Agents => {
-            ui.checkbox(&mut s.agents, lang.settings_agents_allow());
-            ui.add_space(6.0);
-            ui.label(RichText::new(lang.settings_agents_note()).weak());
-        }
-    }
-    request
+/// The language (LANG-6): each language is named in itself.
+fn language_choice(ui: &mut Ui, lang: Lang, s: &mut Settings) {
+    let choices = [
+        (LanguageChoice::System, lang.settings_language_system()),
+        (LanguageChoice::English, "English"),
+        (LanguageChoice::German, "Deutsch"),
+        (LanguageChoice::French, "Français"),
+        (LanguageChoice::Spanish, "Español"),
+        (LanguageChoice::Japanese, "日本語"),
+    ];
+    let current = choices
+        .iter()
+        .find(|(value, _)| *value == s.language)
+        .map_or("", |(_, name)| name);
+    egui::ComboBox::from_id_salt("settings-language")
+        .selected_text(current)
+        .show_ui(ui, |ui| {
+            for (value, name) in choices {
+                ui.selectable_value(&mut s.language, value, name);
+            }
+        });
 }
 
-/// The row of Localization (LANG-6): its label is the same in every language, and each
-/// language is named in itself.
-fn language_row(ui: &mut Ui, lang: Lang, s: &mut Settings) {
-    ui.horizontal_wrapped(|ui| {
-        ui.label(lang.settings_language());
-        for (value, name) in [
-            (LanguageChoice::System, lang.settings_language_system()),
-            (LanguageChoice::English, "English"),
-            (LanguageChoice::German, "Deutsch"),
-            (LanguageChoice::French, "Français"),
-            (LanguageChoice::Spanish, "Español"),
-            (LanguageChoice::Japanese, "日本語"),
-        ] {
-            ui.radio_value(&mut s.language, value, name);
-        }
-    });
-}
-
-/// The theme mode and the light style, each choice under an example of how it looks
-/// (WIN-12). Light, and the light half of Follow system, are in the chosen light style.
+/// The theme mode, each choice under an example of how it looks (WIN-12). Light, and the
+/// light half of Follow system, are in the chosen light style.
 fn theme_choices(ui: &mut Ui, lang: Lang, s: &mut Settings) {
     let (soft, classic, dark) = (Theme::light(), Theme::light_classic(), Theme::dark());
     let light = match s.light_style {
         LightStyle::Soft => &soft,
         LightStyle::Classic => &classic,
     };
-    ui.label(lang.theme_heading());
     ui.horizontal_top(|ui| {
-        let (theme, system) = (&mut s.theme, ThemeChoice::System);
+        let theme = &mut s.theme;
+        let system = lang.switch_theme_system();
         choice(
             ui,
             lang,
             theme,
+            ThemeChoice::System,
             system,
-            lang.switch_theme_system(),
             &[light, &dark],
         );
-        choice(
-            ui,
-            lang,
-            theme,
-            ThemeChoice::Light,
-            lang.switch_theme_light(),
-            &[light],
-        );
-        choice(
-            ui,
-            lang,
-            theme,
-            ThemeChoice::Dark,
-            lang.switch_theme_dark(),
-            &[&dark],
-        );
+        let light_name = lang.switch_theme_light();
+        choice(ui, lang, theme, ThemeChoice::Light, light_name, &[light]);
+        let dark_name = lang.switch_theme_dark();
+        choice(ui, lang, theme, ThemeChoice::Dark, dark_name, &[&dark]);
     });
-    ui.add_space(8.0);
-    ui.label(lang.theme_light_style());
+}
+
+/// The light style, each under an example (WIN-12).
+fn light_styles(ui: &mut Ui, lang: Lang, s: &mut Settings) {
+    let (soft, classic) = (Theme::light(), Theme::light_classic());
     ui.horizontal_top(|ui| {
         let style = &mut s.light_style;
         choice(
@@ -394,14 +805,8 @@ fn theme_choices(ui: &mut Ui, lang: Lang, s: &mut Settings) {
             lang.theme_soft(),
             &[&soft],
         );
-        choice(
-            ui,
-            lang,
-            style,
-            LightStyle::Classic,
-            lang.theme_classic(),
-            &[&classic],
-        );
+        let name = lang.theme_classic();
+        choice(ui, lang, style, LightStyle::Classic, name, &[&classic]);
     });
 }
 
@@ -413,13 +818,33 @@ mod tests {
 
     use super::*;
 
-    /// Every setting but the window's size, the recent files, the find options and what the update check
-    /// remembers is in a section, and every
-    /// section resets something, so resetting all sections gives the defaults. Naming every field without `..` makes a new
-    /// setting fail to compile here until it is given a section.
+    /// Every setting but the window's size, the recent files, the find options and what the
+    /// update check remembers is in a section, and every section resets something, so
+    /// resetting all sections gives the defaults.
     #[test]
     fn every_setting_has_a_section() {
-        let changed = Settings {
+        let changed = all_changed();
+        let mut reset = changed.clone();
+        for section in Section::ALL {
+            let before = reset.clone();
+            section.reset(&mut reset);
+            assert_ne!(before, reset, "{section:?} resets nothing");
+        }
+        let expected = Settings {
+            window: changed.window,
+            update_last: changed.update_last,
+            update_shown: changed.update_shown,
+            find: changed.find,
+            recent: changed.recent.clone(),
+            ..Settings::default()
+        };
+        assert_eq!(reset, expected);
+    }
+
+    /// Settings with every field other than its default. Naming every field without `..`
+    /// makes a new setting fail to compile here until it is given a section.
+    fn all_changed() -> Settings {
+        Settings {
             language: LanguageChoice::German,
             format: FormatOptions {
                 indent_size: 2,
@@ -466,22 +891,234 @@ mod tests {
                 assert!(panes.read("tree", "0.3"));
                 panes
             },
-        };
-        let mut reset = changed.clone();
-        for section in Section::ALL {
-            let before = reset.clone();
-            section.reset(&mut reset);
-            assert_ne!(before, reset, "{section:?} resets nothing");
         }
-        let expected = Settings {
-            window: changed.window,
-            update_last: changed.update_last,
-            update_shown: changed.update_shown,
-            find: changed.find,
-            recent: changed.recent.clone(),
-            ..Settings::default()
+    }
+
+    /// WIN-15: every setting but the rules files is marked when it differs from its default,
+    /// and *Reset setting* puts back that one alone; *Reset to defaults* leaves none of its
+    /// section's marked.
+    #[test]
+    fn each_setting_resets_on_its_own() {
+        let d = Settings::default();
+        let changed = all_changed();
+        for setting in Setting::ALL {
+            assert!(!setting.changed(&d, &d), "{setting:?}");
+            if setting == Setting::RulesFiles {
+                assert!(!setting.changed(&changed, &d));
+                continue;
+            }
+            assert!(setting.changed(&changed, &d), "{setting:?}");
+            let mut one = changed.clone();
+            setting.reset(&mut one);
+            assert!(!setting.changed(&one, &d), "{setting:?}");
+            // The others keep their values; the grid and the diagram share a place.
+            for other in Setting::ALL {
+                let shared = [Setting::Grid, Setting::Diagram];
+                if other != setting && !(shared.contains(&setting) && shared.contains(&other)) {
+                    assert_eq!(
+                        other.changed(&one, &d),
+                        other.changed(&changed, &d),
+                        "{setting:?} changed {other:?}"
+                    );
+                }
+            }
+        }
+        for section in Section::ALL {
+            let mut reset = changed.clone();
+            section.reset(&mut reset);
+            for setting in section.settings() {
+                assert!(!setting.changed(&reset, &d), "{section:?}: {setting:?}");
+            }
+        }
+    }
+
+    /// The texts the window drew in a frame, with their places and clips.
+    type Texts = Vec<(String, egui::Rect, egui::Rect)>;
+
+    /// Draws the window for a frame of `events` at the program's own window size, in `lang`.
+    fn frame(
+        ctx: &Context,
+        window: &mut SettingsWindow,
+        settings: &mut Settings,
+        lang: Lang,
+        events: Vec<egui::Event>,
+    ) -> Texts {
+        let mut files = RulesFiles::default();
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1280.0, 820.0),
+            )),
+            events,
+            ..Default::default()
         };
-        assert_eq!(reset, expected);
+        let mut out = ctx.run_ui(input, |ui| {
+            window.show(ui.ctx(), settings, no_rules(&mut files), false, lang);
+        });
+        out.textures_delta.clear();
+        let mut texts = Vec::new();
+        for clipped in out.shapes {
+            collect(clipped.shape, clipped.clip_rect, &mut texts);
+        }
+        texts
+    }
+
+    fn text_at(texts: &Texts, text: &str) -> egui::Pos2 {
+        texts
+            .iter()
+            .find(|(t, ..)| t == text)
+            .unwrap_or_else(|| panic!("{text:?} is not shown"))
+            .1
+            .center()
+    }
+
+    /// A click at `pos`: the pointer moves there, then presses and lets go, a frame each.
+    fn click(
+        ctx: &Context,
+        window: &mut SettingsWindow,
+        settings: &mut Settings,
+        pos: egui::Pos2,
+        button: egui::PointerButton,
+    ) {
+        let press = |pressed| egui::Event::PointerButton {
+            pos,
+            button,
+            pressed,
+            modifiers: Default::default(),
+        };
+        for event in [egui::Event::PointerMoved(pos), press(true), press(false)] {
+            frame(ctx, window, settings, Lang::En, vec![event]);
+        }
+    }
+
+    fn type_text(text: &str) -> Vec<egui::Event> {
+        vec![egui::Event::Text(text.into())]
+    }
+
+    fn key(key: Key) -> Vec<egui::Event> {
+        [true, false]
+            .map(|pressed| egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: Default::default(),
+            })
+            .into()
+    }
+
+    /// WIN-15's acceptance test: `wrap` lists Word wrap in every tab under Views, and the
+    /// list shows Views only; Escape brings back the section from before; `zzz` finds
+    /// nothing. The search field has the keys as soon as the window opens.
+    #[test]
+    fn the_search_filters_the_settings() {
+        let ctx = Context::default();
+        let mut window = SettingsWindow::default();
+        window.show_section(Section::Format);
+        let mut settings = Settings::default();
+        frame(&ctx, &mut window, &mut settings, Lang::En, vec![]);
+        // It opens at about 80% of the main window, in its middle.
+        let rect = ctx.memory(|m| m.area_rect(window.id())).unwrap();
+        let screen = egui::vec2(1280.0, 820.0);
+        assert!((rect.width() - screen.x * SHARE).abs() < 40.0, "{rect:?}");
+        assert!((rect.height() - screen.y * SHARE).abs() < 60.0, "{rect:?}");
+        assert!(
+            (rect.center() - (screen / 2.0).to_pos2()).length() < 40.0,
+            "{rect:?}"
+        );
+        let texts = frame(
+            &ctx,
+            &mut window,
+            &mut settings,
+            Lang::En,
+            type_text("Wrap"),
+        );
+        let has = |texts: &Texts, text: &str| texts.iter().any(|(t, ..)| t == text);
+        let texts2 = frame(&ctx, &mut window, &mut settings, Lang::En, vec![]);
+        for texts in [&texts, &texts2] {
+            assert!(has(texts, "Views: Word wrap in every tab"), "{texts:?}");
+            assert!(has(texts, "Views"));
+            assert!(!has(texts, "Format") && !has(texts, "Appearance"));
+            assert!(!has(texts, "Reset to defaults"));
+        }
+        frame(&ctx, &mut window, &mut settings, Lang::En, key(Key::Escape));
+        let texts = frame(&ctx, &mut window, &mut settings, Lang::En, vec![]);
+        assert!(has(&texts, "Format: Indent") && has(&texts, "Appearance"));
+        assert!(!has(&texts, "Views: Word wrap in every tab"));
+        window.query = "zzz".into();
+        let texts = frame(&ctx, &mut window, &mut settings, Lang::En, vec![]);
+        assert!(has(&texts, "No settings found"));
+        assert_eq!(settings, Settings::default());
+    }
+
+    /// In the language shown: German finds it as Zeilenumbruch, and a word of its
+    /// description counts as well as its name.
+    #[test]
+    fn the_search_reads_the_language_shown() {
+        let words =
+            |q: &str| -> Vec<String> { q.split_whitespace().map(str::to_lowercase).collect() };
+        let found = |lang, q: &str| -> Vec<Setting> {
+            Setting::ALL
+                .into_iter()
+                .filter(|s| s.matches(lang, &words(q)))
+                .collect()
+        };
+        assert!(found(Lang::De, "Zeilenumbruch").contains(&Setting::WordWrap));
+        assert!(!found(Lang::De, "wrap").contains(&Setting::WordWrap));
+        assert!(found(Lang::En, "minified").contains(&Setting::WordWrap));
+        assert_eq!(found(Lang::En, "minified views"), vec![Setting::WordWrap]);
+        let both = vec!["minified".to_string(), "format".to_string()];
+        assert!(!Setting::WordWrap.matches(Lang::En, &both));
+        assert!(found(Lang::Ja, "折り返し").contains(&Setting::WordWrap));
+    }
+
+    /// WIN-15's acceptance test: a changed setting has a bar at its left, and *Reset
+    /// setting* in its right-click menu puts it back; here the diagram, and the grid with it.
+    #[test]
+    fn a_right_click_resets_one_setting() {
+        let ctx = Context::default();
+        let mut window = SettingsWindow::default();
+        window.show_section(Section::Views);
+        let mut settings = Settings::default();
+        settings.show_diagram(true);
+        settings.word_wrap = true;
+        let bars = |ctx: &Context, window: &mut SettingsWindow, settings: &mut Settings| {
+            let mut files = RulesFiles::default();
+            let mut out = ctx.run_ui(Default::default(), |ui| {
+                window.show(ui.ctx(), settings, no_rules(&mut files), false, Lang::En);
+            });
+            out.textures_delta.clear();
+            // The window fades in, so its colours are not yet the theme's.
+            out.shapes
+                .iter()
+                .filter(
+                    |c| matches!(&c.shape, egui::Shape::Rect(r) if r.rect.width() == CHANGED_BAR),
+                )
+                .count()
+        };
+        bars(&ctx, &mut window, &mut settings);
+        // The diagram, the grid it replaced, and word wrap.
+        assert_eq!(bars(&ctx, &mut window, &mut settings), 3);
+        let texts = frame(&ctx, &mut window, &mut settings, Lang::En, vec![]);
+        let title = text_at(&texts, "Views: Diagram");
+        click(
+            &ctx,
+            &mut window,
+            &mut settings,
+            title,
+            egui::PointerButton::Secondary,
+        );
+        let texts = frame(&ctx, &mut window, &mut settings, Lang::En, vec![]);
+        let reset = text_at(&texts, "Reset setting");
+        click(
+            &ctx,
+            &mut window,
+            &mut settings,
+            reset,
+            egui::PointerButton::Primary,
+        );
+        assert!(!settings.diagram && settings.grid && settings.word_wrap);
+        assert_eq!(bars(&ctx, &mut window, &mut settings), 1);
     }
 
     /// With the theme examples, Appearance still fits: whole in the program's own window
@@ -526,7 +1163,7 @@ mod tests {
                 });
             }
             let rect = ctx
-                .memory(|m| m.area_rect(egui::Id::unique(WINDOW_ID)))
+                .memory(|m| m.area_rect(window.id()))
                 .expect("the window was drawn");
             assert!(
                 screen.expand(1.0).contains_rect(rect),
@@ -599,6 +1236,7 @@ mod tests {
             let mut window = SettingsWindow {
                 open: true,
                 section,
+                ..Default::default()
             };
             let mut settings = Settings {
                 references: true,
@@ -626,7 +1264,9 @@ mod tests {
             assert!(texts.iter().any(|(t, ..)| t == title), "{title}");
             // LANG-6: the language is chosen in its own section, and nowhere else.
             assert_eq!(
-                texts.iter().any(|(t, ..)| t == "Language / Sprache"),
+                texts
+                    .iter()
+                    .any(|(t, ..)| t.ends_with("Language / Sprache")),
                 section == Section::Localization,
                 "{title}"
             );

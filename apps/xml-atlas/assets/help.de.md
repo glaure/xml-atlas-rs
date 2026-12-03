@@ -279,6 +279,10 @@ Lokalisierung, Ansichten, Verweise, Formatieren, Updates und KI-Agenten. Eine
 Änderung gilt sofort. Unter Darstellung ist zu jedem Farbschema ein Beispiel zu sehen; ein
 Klick darauf verwendet es.
 
+Das Feld oben durchsucht alle Abschnitte nach Name oder Beschreibung einer Einstellung;
+Esc leert es. Eine Einstellung, die nicht ihren Standardwert hat, ist links mit einem Balken
+markiert; ein Rechtsklick darauf und Einstellung zurücksetzen stellen den Standardwert wieder her.
+
 Language / Sprache unter Lokalisierung wählt Englisch (Voreinstellung), Deutsch, Französisch, Spanisch, Japanisch oder
 die Sprache des Systems.
 

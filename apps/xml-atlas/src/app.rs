@@ -2379,7 +2379,7 @@ impl eframe::App for App {
         self.merge_window(&ctx);
         self.poll_merge();
         if keys::consume(&ctx, &keys::SETTINGS) {
-            self.settings_window.open = true;
+            self.settings_window.open();
         }
         self.settings_window(&ctx);
         self.rules_editor(&ctx);

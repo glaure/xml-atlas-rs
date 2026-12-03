@@ -155,6 +155,8 @@ Les agents peuvent lire les éléments, les tableaux d’éléments enfants, les
 
 Fichier > Paramètres… (Ctrl+,) réunit tous les réglages : apparence, langue et région, vues, références, mise en forme, mises à jour et agents IA. Les changements s’appliquent immédiatement. La rubrique Apparence présente un exemple de chaque thème ; cliquez sur celui de votre choix.
 
+Le champ du haut recherche un paramètre dans toutes les rubriques, par son nom ou sa description ; Échap le vide. Un paramètre qui n’a pas sa valeur par défaut est marqué d’une barre à gauche ; faites un clic droit et choisissez « Rétablir ce paramètre » pour la lui rendre.
+
 Dans « Langue et région », *Language / Sprache* permet de choisir l’anglais (par défaut), l’allemand, le japonais, le français, l’espagnol ou la langue du système.
 
 ## Mises à jour
