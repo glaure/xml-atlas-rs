@@ -240,6 +240,10 @@ File > Settings… (Ctrl+,) shows every setting in one window: appearance, local
 references, format options, updates and AI agents. A change applies at once. Appearance shows an example of
 each theme; click one to use it.
 
+The field at the top searches every section for a setting by its name or description;
+Escape empties it. A setting that is not at its default has a bar at its left; right-click
+it and choose Reset setting to put it back.
+
 *Language / Sprache*, under Localization, chooses English (the default), German, French, Spanish, Japanese or
 the system's language.
 

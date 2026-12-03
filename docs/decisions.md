@@ -2346,6 +2346,11 @@ Asked later:
     accent bar and can be reset on its own; *Reset to defaults* per section stays.
 - **Not chosen:** a tab (above); one long page; no search, though there are only about 30
   settings; blocks without the marker.
+- **Built 2026-12-03:** a list of the settings (`Setting` in
+  `apps/xml-atlas/src/settings_window.rs`) gives each its section, name, description,
+  whether it is at its default and how to reset it; the window, the search and the blocks
+  are drawn from it. A setting's name is in the strong text colour, not bold: egui's
+  interface font has no bold face.
 - **Rules:** WIN-15 in `docs/spec/window.md`. Nothing of VS Code's is copied: the layout is
   common to settings pages, and the colours and words are our own.
 
