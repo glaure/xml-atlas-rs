@@ -2354,3 +2354,58 @@ Asked later:
 - **Rules:** WIN-15 in `docs/spec/window.md`. Nothing of VS Code's is copied: the layout is
   common to settings pages, and the colours and words are our own.
 
+
+## D51: Validation against an XML Schema (XSD-1 to XSD-12)
+
+- **Problem:** a well-formed document can still be wrong for the program that reads it: an
+  element missing, a number out of range, an attribute nobody expects. XML Schema (XSD)
+  says what is expected; the roadmap has had schema validation since D20. XSD is a large
+  standard: the W3C's test suite for 1.0 has about 40,000 cases.
+- **Decided (owner, 2026-12-03), from four questions:**
+  - **Which schema:** both the one the document names (`xsi:schemaLocation`,
+    `xsi:noNamespaceSchemaLocation` on the root element) and a list in Settings > Schemas,
+    each with *Use for* patterns as rules files have (REF-13). The list comes first, so a
+    document can be checked against another schema without changing it. Schema files stay
+    where they are, not copied into the configuration folder as rules files are: a schema
+    includes and imports others by relative path. Nothing is searched for beside or above
+    the document, and no catalog file is read (D41).
+  - **When:** by itself, on a thread, after opening and after each pause in typing, as the
+    reference check runs; a new edit stops a run under way.
+  - **The web:** nothing is fetched, ever. An address is loaded only from a local copy that
+    Settings maps it to; one that is not mapped is a problem that says how to map it.
+  - **The validator:** the `xsd-schema` crate (MIT or Apache-2.0), not our own and not
+    libxml2.
+- **Why `xsd-schema`:** pure Rust; XSD 1.0 and 1.1; by its own report it passes 99.96% of
+  the W3C suite for 1.0 and 99.7% for 1.1, the rest being disputed cases. It is fed events
+  (push), and its driver streams the text with little memory, about 67 MB/s by its own
+  measurement. Each error names the element or attribute by path, and the driver gives the
+  byte offset of each start tag, from which a line and column follow. It reads schemas
+  through a loader we provide and maps addresses through a rewriter, so the web mapping and
+  the ban on fetching are ours to enforce.
+- **Not chosen:**
+  - Our own validator on the index, as XPath was (D35): XSD's types, content models,
+    identity constraints and regular expressions are months of work before real schemas
+    validate.
+  - libxml2 through the `libxml` crate: mature, but a C library to build and ship in the
+    Windows, macOS and Linux packages, and XSD 1.0 only.
+  - Other Rust crates (`xmlschema`, `oxixml-schema`, `fastxml`): younger or with less
+    conformance shown, or bound to a tree of their own.
+- **Risks:** `xsd-schema` is young (first release June 2026) and has one author. It is large
+  (about 230,000 lines), with dependencies of its own (`quick-xml` 0.41 next to our 0.42,
+  `chrono`, `regex`, `num-bigint`, `rust_decimal`, and `regexml-fork` under Apache-2.0 or
+  MPL-2.0 for XSD 1.1) and some `unsafe` in it, documented by its author. `AGENTS.md` forbids
+  `unsafe` in our workspace, not in dependencies, as for egui. The build's pull request
+  measures the build time and the program's size before and after; if either is out of
+  proportion, the owner decides again before it merges. It is used behind one engine
+  function, so that it can be replaced.
+- **How it is built:** one engine function validates a document's text against a set of
+  schemas and returns the problems with their positions (`AGENTS.md` rule 4); the window,
+  `xml-atlas-cli validate` and the MCP `problems` tool call it. The schemas are compiled once
+  and kept until a file changes. The text is validated as the window holds it, through the
+  crate's own streaming reader, a second read of the text, not the index: whitespace and
+  the details a schema checks are not all in the index, and the read runs off the window's
+  thread. Validation never changes the document (rule 7).
+- **Cost:** none when a file opens, and none for a document without a schema. Measured in the
+  build's pull request: the time and memory to validate the 100 MiB fixture against a schema
+  written for it.
+- **Rules:** XSD-1 to XSD-12 in `docs/spec/schema.md`.
