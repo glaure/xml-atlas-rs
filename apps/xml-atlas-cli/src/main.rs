@@ -13,6 +13,7 @@ use xml_atlas_engine::find::{self as find_text, Direction, FindOptions, Finder};
 use xml_atlas_engine::problems::Severity;
 use xml_atlas_engine::references::{self, Resolution, Rules};
 use xml_atlas_engine::rules_folder::RulesFolder;
+use xml_atlas_engine::schema::{self, SchemaList, Sources};
 use xml_atlas_engine::structure::{MAX_PATHS, PathId, Structure};
 use xml_atlas_engine::xpath::{self, Value};
 use xml_atlas_engine::{Document, Edit, FormatOptions, truncate};
@@ -213,6 +214,16 @@ enum Command {
         #[arg(long, default_value_t = 20)]
         limit: usize,
     },
+    /// Validate against an XML Schema (XSD-10): print each error as FILE:LINE:COLUMN:
+    /// message. Without --schema, the schemas come from File > Settings > Schemas, then from
+    /// the document's xsi:schemaLocation or xsi:noNamespaceSchemaLocation. Nothing is fetched
+    /// from the web. Exits with 0 when valid, 1 when not, 2 when it could not be validated.
+    Validate {
+        file: PathBuf,
+        /// A schema to validate against, in place of the others; may be given more than once.
+        #[arg(long = "schema", value_name = "XSD")]
+        schemas: Vec<PathBuf>,
+    },
     /// The document's structure (D36): one line per distinct path of element names, indented
     /// by depth, with how many elements have it, their attributes and whether they hold text.
     Structure { file: PathBuf },
@@ -401,6 +412,16 @@ fn main() -> anyhow::Result<()> {
         ),
         Command::Xpath { file, expr, limit } => xpath(&file, &expr, limit),
         Command::Structure { file } => structure(&file),
+        Command::Validate { file, schemas } => {
+            // 1 says the document is not valid: anything else that goes wrong is 2.
+            match validate(&file, schemas) {
+                Ok(code) => std::process::exit(code),
+                Err(e) => {
+                    eprintln!("Error: {e:#}");
+                    std::process::exit(2);
+                }
+            }
+        }
         Command::Replace {
             file,
             query,
@@ -578,6 +599,65 @@ fn xpath(file: &Path, expr: &str, limit: usize) -> anyhow::Result<()> {
         }
     }
     Ok(())
+}
+
+/// `validate` (XSD-10): the exit status, 0 valid, 1 not valid, 2 not validated.
+fn validate(file: &Path, schemas: Vec<PathBuf>) -> anyhow::Result<i32> {
+    let doc = Document::open(file).with_context(|| format!("opening {}", file.display()))?;
+    let list = match xml_atlas_mcp::bridge::settings_file() {
+        Some(settings) => SchemaList::load(settings.parent().unwrap_or(Path::new(".")))?,
+        None => SchemaList::default(),
+    };
+    let sources = if schemas.is_empty() {
+        schema::sources(&doc, &list)
+    } else {
+        Sources::Listed(schemas)
+    };
+    if sources == Sources::None {
+        anyhow::bail!(
+            "no schema for {}: it names none, and none in File > Settings > Schemas is on and \
+             for it; give one with --schema",
+            file.display()
+        );
+    }
+    let t = Instant::now();
+    let (read, outcome) = schema::check(&doc, &sources, &list.web);
+    let took = t.elapsed();
+    let print = |p: &xml_atlas_engine::problems::Problem| {
+        let line = doc.line_of(p.offset) + 1;
+        let column = doc.column_of(p.offset) + 1;
+        println!("{}:{line}:{column}: {}", file.display(), p.message);
+    };
+    read.problems.iter().for_each(print);
+    match outcome {
+        schema::Outcome::Checked { problems, more } => {
+            problems.iter().for_each(print);
+            let errors = problems.len() + more;
+            let against = read.names.join(", ");
+            if more > 0 {
+                println!("... and {more} more");
+            }
+            if errors == 0 && read.problems.is_empty() {
+                println!("valid against {against}, in {}", ms(took));
+                Ok(0)
+            } else {
+                let noun = if errors == 1 { "error" } else { "errors" };
+                println!("{errors} schema {noun} against {against}, in {}", ms(took));
+                Ok(if errors == 0 { 2 } else { 1 })
+            }
+        }
+        schema::Outcome::NotWellFormed => {
+            for p in doc.problems() {
+                print(&p);
+            }
+            println!("not validated: the document is not well-formed");
+            Ok(2)
+        }
+        schema::Outcome::NoSchema | schema::Outcome::Stopped => {
+            println!("not validated: no schema could be used");
+            Ok(2)
+        }
+    }
 }
 
 fn structure(file: &Path) -> anyhow::Result<()> {

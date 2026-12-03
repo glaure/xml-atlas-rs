@@ -2408,4 +2408,20 @@ Asked later:
 - **Cost:** none when a file opens, and none for a document without a schema. Measured in the
   build's pull request: the time and memory to validate the 100 MiB fixture against a schema
   written for it.
+- **Built 2026-12-03:** `crates/engine/src/schema.rs` (the list, which schemas apply, reading
+  them, validating), `xml-atlas-cli validate`, the MCP `problems` tool, and in the window a
+  worker thread per tab (`apps/xml-atlas/src/validation.rs`) with Settings > Schemas. Found
+  while building:
+  - The crate's compiled schemas cannot be shared between threads (it caches inside with
+    `RefCell`), only moved. So each tab's worker reads its schemas once and keeps them,
+    rather than the window holding one copy for all tabs.
+  - The list is kept in `schemas.json` beside the settings file, not in the settings file
+    itself as XSD-2 first said, so that the CLI and the agents read it through the engine.
+  - A schema that imports an address on the web that nothing maps makes the crate refuse
+    the whole schema with a message of its own. The engine follows the imports and
+    includes itself first and names such an address plainly (XSD-8).
+  - XSD 1.1 needs the crate's `xsd11` feature, and assertions a flag at validation.
+  - Measured (XSD-12): 4.6 s to validate the 100 MiB fixture, 1.4 s of it reading; no memory
+    beyond the opened file's; a clean release build 113 s against 98 s; the window 5.7 MB
+    and the CLI 5.5 MB larger.
 - **Rules:** XSD-1 to XSD-12 in `docs/spec/schema.md`.

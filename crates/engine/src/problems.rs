@@ -42,6 +42,13 @@ pub enum Message {
     SavedAsUtf8 { declared: String },
     /// A reference that finds nothing (REF-4).
     Reference { reference: String, why: Reason },
+    /// What the validator says is wrong against the schema (XSD-4), in its English.
+    Schema(String),
+    /// A schema that cannot be used (XSD-5): the file or address, and why.
+    SchemaUnusable {
+        location: String,
+        why: crate::schema::Fault,
+    },
 }
 
 impl fmt::Display for Message {
@@ -59,6 +66,8 @@ impl fmt::Display for Message {
                 "The declaration says encoding {declared}, but the document is saved as UTF-8"
             ),
             Self::Reference { reference, why } => write!(f, "Reference {reference:?} {why}"),
+            Self::Schema(text) => write!(f, "Schema: {text}"),
+            Self::SchemaUnusable { location, why } => write!(f, "Schema {location} {why}"),
         }
     }
 }

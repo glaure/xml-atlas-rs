@@ -80,6 +80,8 @@ pub struct Settings {
     pub text_font: crate::fonts::TextFont,
     /// Allow AI agents (MCP) in Settings (D28, WIN-11).
     pub agents: bool,
+    /// Validate documents against their XML Schema (XSD-2), on by default.
+    pub schemas: bool,
     /// Ask GitHub once a day for a newer version (PKG-7, D30).
     pub update_check: bool,
     /// When the update check last asked, in seconds since 1970; `None` before the first.
@@ -117,6 +119,7 @@ impl Default for Settings {
             text_font: Default::default(),
             agents: false,
             update_check: true,
+            schemas: true,
             update_last: None,
             update_shown: None,
             find: FindOptions::default(),
@@ -254,6 +257,7 @@ impl Settings {
              reference_preview = {}\n\
              preview_tree = {}\n\
              agents = {}\n\
+             schemas = {}\n\
              \n\
              [updates]\n\
              check = {}\n\
@@ -295,6 +299,7 @@ impl Settings {
             self.reference_preview,
             self.preview_tree,
             self.agents,
+            self.schemas,
             self.update_check,
             // 0 for never: no check was made in 1970.
             self.update_last.unwrap_or(0),
@@ -418,6 +423,7 @@ impl Settings {
                 ("view", "reference_preview") => set(&mut s.reference_preview, boolean(value)),
                 ("view", "preview_tree") => set(&mut s.preview_tree, boolean(value)),
                 ("view", "agents") => set(&mut s.agents, boolean(value)),
+                ("view", "schemas") => set(&mut s.schemas, boolean(value)),
                 ("updates", "check") => set(&mut s.update_check, boolean(value)),
                 ("updates", "last_check") => set(
                     &mut s.update_last,
@@ -567,6 +573,7 @@ mod tests {
             reference_preview: true,
             preview_tree: true,
             agents: true,
+            schemas: false,
             update_check: false,
             update_last: Some(1_800_000_000),
             update_shown: Some(crate::update::Version(1, 10, 2)),

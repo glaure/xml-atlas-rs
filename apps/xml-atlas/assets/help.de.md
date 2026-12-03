@@ -157,6 +157,22 @@ Mauszeiger auf einer Schaltfläche, erscheint ihr Name. Ansicht > Symbolleiste b
 - Namen ohne Präfix passen auch auf Elemente im Standardnamensraum des Wurzelelements. Text
   zwischen Elementen, der nur aus Leerraum besteht, ist kein Knoten.
 
+## Schemas
+
+- Ein Dokument, das sein XML-Schema in `xsi:schemaLocation` oder
+  `xsi:noNamespaceSchemaLocation` nennt, wird von selbst dagegen geprüft: nach dem Öffnen
+  und nach jeder Pause beim Tippen. Ein relativer Ort wird im Ordner des Dokuments gesucht.
+- Fehler kommen in die Problemliste, mit *Schema:* davor, an das Element oder Attribut,
+  das sie betreffen. Die Statusleiste sagt *Gültig*, wie viele Schemafehler es gibt, oder
+  *Kein Schema*; ein Klick darauf führt zum ersten Fehler oder zu Einstellungen > Schemas.
+- Einstellungen > Schemas listet Schemas, die statt des im Dokument genannten gelten:
+  mit Hinzufügen… eines aufnehmen und unter „Verwenden für“ die Dokumente angeben, wie bei
+  Regeldateien. Es gilt das erste, das an ist und das Dokument nennt.
+- Aus dem Netz wird nichts geladen. Ein Schema, das `https://…` importiert, wird aus einer
+  lokalen Kopie gelesen: unter Webadressen den Anfang der Adresse einem Ordner zuordnen.
+- `xml-atlas-cli validate FILE` tut dasselbe auf der Kommandozeile; `--schema` gibt das
+  Schema an.
+
 ## Dateien vergleichen
 
 - Extras > Vergleichen mit… vergleicht das Dokument nach Struktur mit einer anderen Datei:
@@ -275,7 +291,7 @@ ersetzen, formatieren, machen rückgängig und speichern.
 ## Einstellungen
 
 Datei > Einstellungen… (Strg+,) zeigt alle Einstellungen in einem Fenster: Darstellung,
-Lokalisierung, Ansichten, Verweise, Formatieren, Updates und KI-Agenten. Eine
+Lokalisierung, Ansichten, Verweise, Schemas, Formatieren, Updates und KI-Agenten. Eine
 Änderung gilt sofort. Unter Darstellung ist zu jedem Farbschema ein Beispiel zu sehen; ein
 Klick darauf verwendet es.
 

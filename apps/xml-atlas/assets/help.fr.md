@@ -80,6 +80,22 @@ Sous les menus se trouvent les boutons Nouveau, Ouvrir, Enregistrer, Couper, Cop
 - Un indicateur tourne pendant les requêtes longues. « Arrêter » interrompt la requête. Après une modification, Entrée permet de la relancer.
 - Les noms sans préfixe correspondent aussi aux éléments de l’espace de noms par défaut de la racine. Un texte composé uniquement de caractères d’espacement entre deux éléments ne constitue pas un nœud.
 
+## Schémas
+
+- Un document qui nomme son schéma XML dans `xsi:schemaLocation` ou
+  `xsi:noNamespaceSchemaLocation` est vérifié automatiquement : à l’ouverture et après
+  chaque pause dans la saisie. Un emplacement relatif est cherché dans le dossier du document.
+- Les erreurs vont dans la liste des problèmes, précédées de *Schéma :*, sur l’élément ou
+  l’attribut concerné. La barre d’état indique *Valide*, le nombre d’erreurs de schéma ou
+  *Aucun schéma* ; un clic mène à la première erreur ou à Paramètres > Schémas.
+- Paramètres > Schémas liste des schémas utilisés à la place de celui que nomme un
+  document : Ajouter… un schéma, puis indiquer ses documents dans « Utiliser pour », comme
+  pour les fichiers de règles. Le premier activé qui nomme le document est utilisé.
+- Rien n’est téléchargé. Un schéma qui importe `https://…` est lu depuis une copie locale :
+  associez le début de l’adresse à un dossier dans Adresses web.
+- `xml-atlas-cli validate FILE` fait de même en ligne de commande ; `--schema` donne le
+  schéma.
+
 ## Comparer des fichiers
 
 - Outils > Comparer avec… compare la structure du document à celle d’un autre fichier. La mise en page ne compte pas : un fichier et sa copie mise en forme sont donc identiques. La comparaison ignore les espaces entre balises, l’ordre des attributs, le choix des guillemets, les fins de ligne, l’encodage et la manière de représenter un caractère.
@@ -153,7 +169,7 @@ Les agents peuvent lire les éléments, les tableaux d’éléments enfants, les
 
 ## Paramètres
 
-Fichier > Paramètres… (Ctrl+,) réunit tous les réglages : apparence, langue et région, vues, références, mise en forme, mises à jour et agents IA. Les changements s’appliquent immédiatement. La rubrique Apparence présente un exemple de chaque thème ; cliquez sur celui de votre choix.
+Fichier > Paramètres… (Ctrl+,) réunit tous les réglages : apparence, langue et région, vues, références, schémas, mise en forme, mises à jour et agents IA. Les changements s’appliquent immédiatement. La rubrique Apparence présente un exemple de chaque thème ; cliquez sur celui de votre choix.
 
 Le champ du haut recherche un paramètre dans toutes les rubriques, par son nom ou sa description ; Échap le vide. Un paramètre qui n’a pas sa valeur par défaut est marqué d’une barre à gauche ; faites un clic droit et choisissez « Rétablir ce paramètre » pour la lui rendre.
 

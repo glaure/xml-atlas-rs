@@ -9,6 +9,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use xml_atlas_engine::Document;
+use xml_atlas_engine::problems::Problem;
 use xml_atlas_engine::rules_folder::Library;
 use xml_atlas_mcp::{Documents, ToolError};
 
@@ -88,6 +89,19 @@ impl Documents for WindowDocs<'_> {
     fn get_mut(&mut self, id: u64) -> Option<&mut Document> {
         let i = self.index(id)?;
         self.docs.get_mut(i).map(|o| &mut o.doc)
+    }
+
+    /// The tab's own, of its last run (XSD-11); none while it validates, with a note.
+    fn schema_problems(&self, id: u64) -> (Vec<Problem>, Option<&'static str>) {
+        let Some(open) = self.index(id).and_then(|i| self.docs.get(i)) else {
+            return (Vec::new(), None);
+        };
+        let v = &open.validation;
+        if v.busy(&open.doc) {
+            return (Vec::new(), Some(xml_atlas_mcp::VALIDATING));
+        }
+        let note = (v.more > 0).then_some(xml_atlas_mcp::MORE_SCHEMA_ERRORS);
+        (v.problems.clone(), note)
     }
 
     /// Runs the change through the tab's edit path, shows the tab, and selects the element

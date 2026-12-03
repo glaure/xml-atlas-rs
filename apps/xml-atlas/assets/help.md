@@ -130,6 +130,22 @@ Format and Diagram. Resting the pointer on a button names it. View > Toolbar hid
 - Names without a prefix also match elements in the default namespace of the root element.
   Text that is only whitespace between elements is not a node.
 
+## Schemas
+
+- A document that names its XML Schema in `xsi:schemaLocation` or
+  `xsi:noNamespaceSchemaLocation` is checked against it by itself: after it opens and after
+  each pause in typing. A relative location is read from the document's folder.
+- Errors go to the problems list, marked *Schema:*, at the element or attribute they are
+  about. The status bar says *Valid*, how many schema errors there are, or *No schema*;
+  click it to go to the first error, or to Settings > Schemas.
+- Settings > Schemas lists schemas to use in place of the one a document names: Add… one,
+  and give it the documents it is for under Use for, as for rules files. The first one
+  that is on and names the document is used.
+- Nothing is fetched from the web. A schema that imports `https://…` is read from a local
+  copy: map the start of the address to a folder under Web addresses.
+- `xml-atlas-cli validate FILE` does the same on the command line; `--schema` gives the
+  schema.
+
 ## Comparing files
 
 - Tools > Compare with… compares the document with another file by structure: layout is not
@@ -237,7 +253,7 @@ undo and save.
 ## Settings
 
 File > Settings… (Ctrl+,) shows every setting in one window: appearance, localization, views,
-references, format options, updates and AI agents. A change applies at once. Appearance shows an example of
+references, schemas, format options, updates and AI agents. A change applies at once. Appearance shows an example of
 each theme; click one to use it.
 
 The field at the top searches every section for a setting by its name or description;
