@@ -218,6 +218,8 @@ latest release, 2013) on 2026-11-21; the entries it adds to 1.x are below:
       (*after 1.0*, D20): unsigned DMG built by the release workflow (PKG-20); left: opening
       files from Finder, signing (PKG-21), Homebrew cask (PKG-22)
 - [x] Settings window: File > Settings… (WIN-11, D31), before the update notice
+- [ ] Settings in the style of VS Code: search, a block per setting, a marker for changed
+      settings (WIN-15, D50)
 - [x] Notice when a newer version is released, on by default, with Help > Check now (PKG-7,
       D30)
 - [x] Download and install from that notice, through the system's installer (PKG-8, D43);

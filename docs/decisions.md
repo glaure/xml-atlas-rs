@@ -2328,3 +2328,24 @@ Asked later:
    a moved, inserted or deleted element is followed.
 3. Which encodings do the owner's real files use? Answered: UTF-8. Other encodings are in
    1.0 anyway (D23).
+
+## D50: Settings in the style of VS Code (WIN-15)
+
+- **Problem:** Settings (WIN-11, D31) lists sections of plain checkboxes and radio buttons,
+  with a few notes under each. The owner (2026-12-03) showed VS Code's settings and wants
+  ours to look like them: a search field on top, a list of sections on the left, and each
+  setting as a block with its name in bold, a description and the control under it.
+- **Decided (owner, 2026-12-03), from four questions:**
+  - It stays a window, larger: about 80% of the main window. Not a tab, as in VS Code:
+    tabs stay documents, and the tabs, split view and close prompt would need a case
+    that is not a document.
+  - One section at a time, as now, not VS Code's one long page.
+  - A search field that filters the settings by section, name and description, in the
+    language shown.
+  - Each setting a block, as in VS Code. A setting that is not at its default is marked by an
+    accent bar and can be reset on its own; *Reset to defaults* per section stays.
+- **Not chosen:** a tab (above); one long page; no search, though there are only about 30
+  settings; blocks without the marker.
+- **Rules:** WIN-15 in `docs/spec/window.md`. Nothing of VS Code's is copied: the layout is
+  common to settings pages, and the colours and words are our own.
+
