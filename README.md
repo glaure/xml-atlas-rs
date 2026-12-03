@@ -66,7 +66,8 @@ Version 1.5, for Windows, Linux and macOS. What it does:
 - Format, Compact, remove comments and trim text change only whitespace and what was asked
   for; the byte order mark and line endings are kept.
 - Files in other encodings (Latin-1, UTF-16 and others) open and are saved in their own.
-- Word wrap, very long lines, and minified files, which open wrapped with an offer to format.
+- Word wrap, very long lines, and minified files, which open wrapped with an offer to format
+  them, or to show them formatted without changing the file (View > Formatted view).
 - Several documents as tabs, recent files, light and dark theme, a notice when a file changes
   on disk.
 - Save is atomic: a crash while saving leaves the old file intact.

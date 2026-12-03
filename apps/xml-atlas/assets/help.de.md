@@ -19,7 +19,8 @@ auch in den anderen.
 - Ändert ein anderes Programm die geöffnete Datei, bietet ein Hinweis über den Ansichten an,
   sie neu zu laden.
 - Eine minifizierte Datei, deren Elemente in einer langen Zeile stehen, öffnet sich mit
-  Zeilenumbruch und mit einem Hinweis, der anbietet, sie zu formatieren.
+  Zeilenumbruch und mit einem Hinweis, der anbietet, sie zu formatieren oder sie formatiert
+  zu zeigen, ohne sie zu ändern.
 
 ## Die Menüs
 
@@ -96,6 +97,11 @@ Mauszeiger auf einer Schaltfläche, erscheint ihr Name. Ansicht > Symbolleiste b
 - Ein Klick auf eine Zeile wählt ihr Element im Baum aus.
 - Alt+Z schaltet den Zeilenumbruch ein und aus. Sehr lange Zeilen lassen sich in beiden
   Fällen bis zum Ende lesen.
+- Ansicht > Formatierte Ansicht zeigt das Dokument eingerückt, wie Formatieren es schreiben
+  würde, ohne ein Byte der Datei zu ändern. In ihr können Sie nicht schreiben: Text der
+  Datei zeigen, im Hinweis darüber, führt zurück. Die Nummern daneben zählen ihre Zeilen;
+  die Statusleiste nennt weiter Zeile und Spalte in der Datei. Kopieren kopiert die Zeilen
+  so, wie sie zu sehen sind.
 - Ansicht > Schrift… wählt Schriftart, Stil und Größe von Text, Baum und Tabelle.
   Aufgeführt sind nur Schriften mit fester Zeichenbreite.
 - Ansicht > Teilen, oder Teilen im Kontextmenü des Textes, zeigt das Dokument in einer

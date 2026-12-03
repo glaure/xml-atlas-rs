@@ -2473,4 +2473,22 @@ Asked later:
   highlight or a Find match one row off. Mixed content and `xml:space="preserve"` keep their
   own line breaks, so one node can take several rows. Undo after an edit made in the file's
   text can leave the document not well-formed, and the view must step aside then (TEXT-42).
+- **Built 2026-12-03:** `crates/engine/src/formatted.rs` (the rows, a byte's row, the text
+  as shown) and `apps/xml-atlas/src/formatted_view.rs` (drawing them, the keys, turning the
+  view on and off), with View > Formatted view and the notices. Found while building:
+  - Where Format adds line breaks is not shared code after all: the view's walk keeps
+    Format's rules (`format.rs`) and a test holds the two together, over the corpus and
+    with non-ASCII names, a byte order mark and CRLF. Sharing the code would have put
+    rows into Format's writer.
+  - Line breaks inside a node are counted from the line index, not by reading the text,
+    and `xml:space` is looked for after a `:` only: together they took the rows of the
+    100 MiB fixture from 158 to 90 ms. Format uses the second too; its speed was not
+    measured again.
+  - A node of many lines (a long comment, a preserved element) gives its rows from the
+    line index, so a frame inside it does not walk all its lines.
+  - Where one row ends at the byte the next starts at, both are the same place in the
+    file; the cursor there shows on the next row, and Left and Right step one character
+    further so that they always move.
+  - After an edit the rows are all made again (about 90 ms on 100 MiB), not from the
+    changed node on as the rules first said; TEXT-44 says so.
 - **Rules:** TEXT-24, TEXT-37 to TEXT-44 in `docs/spec/text.md`.

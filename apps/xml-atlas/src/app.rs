@@ -323,6 +323,11 @@ pub struct Open {
     /// The file is minified, and the notice that says so waits for Format or Dismiss
     /// (TEXT-23).
     pub minified_notice: bool,
+    /// The formatted view, while it is on (TEXT-24): for all the tab's views.
+    pub formatted_view: Option<crate::formatted_view::FormattedView>,
+    /// When the formatted view was last turned off: the revision, where the text was
+    /// scrolled, and the byte at the formatted view's top, to go back to it (TEXT-40).
+    pub formatted_left: Option<(u64, crate::scroll::RowScroll, usize)>,
 }
 
 /// How a structured edit moves elements among their siblings, so that the selection and
@@ -1551,9 +1556,34 @@ impl App {
         }
     }
 
+    /// View > Formatted view, and the buttons of the notices (TEXT-24): on or off in the
+    /// active tab, its views at the same place. The keyboard goes back to the text.
+    pub(crate) fn toggle_formatted(&mut self) {
+        let format = self.settings.format;
+        if self.comparing() {
+            return;
+        }
+        if let Some(open) = self.docs.active_mut() {
+            if open.formatted_view.is_some() {
+                open.show_file_text();
+            } else {
+                open.show_formatted(format);
+            }
+            open.text.focus = true;
+        }
+    }
+
     /// View > Word wrap and Alt+Z (TEXT-13): for a tab with a choice of its own (a minified
     /// file, TEXT-23) only that tab, else the setting for every tab.
     fn toggle_wrap(&mut self) {
+        // Word wrap does not apply in the formatted view (TEXT-37).
+        if self
+            .docs
+            .active()
+            .is_some_and(|o| o.formatted_view.is_some())
+        {
+            return;
+        }
         let setting = self.settings.word_wrap;
         match self.docs.active_mut() {
             Some(open) if open.wrap.is_some() => open.wrap = Some(!open.wraps(setting)),
@@ -1867,10 +1897,48 @@ impl App {
             {
                 self.format_document();
             }
+            if !broken
+                && ui
+                    .button(lang.minified_show_formatted())
+                    .on_hover_text(lang.minified_show_formatted_tip())
+                    .clicked()
+            {
+                self.toggle_formatted();
+            }
             if ui.button(lang.minified_dismiss()).clicked()
                 && let Some(open) = self.docs.active_mut()
             {
                 open.minified_notice = false;
+            }
+        });
+    }
+
+    /// The notice above the views while the formatted view is on (TEXT-24): the file's text
+    /// is not changed; after a key that would type, that the view cannot be edited (TEXT-38).
+    fn formatted_bar(&mut self, ui: &mut Ui) {
+        let Some(open) = self.docs.active() else {
+            return;
+        };
+        let refused = open.formatted_view.as_ref().is_some_and(|v| v.refused);
+        let lang = self.lang();
+        ui.horizontal_wrapped(|ui| {
+            let text = if refused {
+                lang.formatted_refused()
+            } else {
+                lang.formatted_notice()
+            };
+            ui.label(format!("ℹ {text}"));
+            if ui.button(lang.formatted_show_text()).clicked() {
+                self.toggle_formatted();
+            }
+            if refused
+                && ui
+                    .button(lang.minified_format())
+                    .on_hover_text(lang.formatted_format_tip())
+                    .clicked()
+            {
+                self.toggle_formatted();
+                self.format_document();
             }
         });
     }
@@ -2487,7 +2555,13 @@ impl eframe::App for App {
         if self.docs.active().is_some_and(|o| o.disk.is_some()) {
             egui::Panel::top("disk").show(ui, |ui| self.disk_bar(ui));
         }
-        if self.docs.active().is_some_and(|o| o.minified_notice) {
+        if self
+            .docs
+            .active()
+            .is_some_and(|o| o.formatted_view.is_some())
+        {
+            egui::Panel::top("formatted").show(ui, |ui| self.formatted_bar(ui));
+        } else if self.docs.active().is_some_and(|o| o.minified_notice) {
             egui::Panel::top("minified").show(ui, |ui| self.minified_bar(ui));
         }
         egui::Panel::bottom("status").show(ui, |ui| self.status_bar(ui));
@@ -2699,6 +2773,8 @@ impl Open {
             reparse: None,
             wrap: minified.then_some(true),
             minified_notice: minified,
+            formatted_view: None,
+            formatted_left: None,
         };
         open.update_problems();
         open

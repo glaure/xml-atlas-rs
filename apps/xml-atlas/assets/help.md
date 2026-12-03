@@ -16,7 +16,7 @@ All three show the same document, and a change in one shows in the others.
   error; click one to go there.
 - When another program changes the open file, a notice above the views offers to reload it.
 - A minified file, its elements on one long line, opens with word wrap on and a notice that
-  offers to format it.
+  offers to format it, or to show it formatted without changing it.
 
 ## The menus
 
@@ -77,6 +77,10 @@ Format and Diagram. Resting the pointer on a button names it. View > Toolbar hid
 - The source, with colours. Type in it as in any editor; tree and grid follow.
 - Clicking a line selects its element in the tree.
 - Alt+Z turns word wrap on and off. Very long lines can be read to the end either way.
+- View > Formatted view shows the document indented, as Format would write it, without
+  changing a byte of the file. It cannot be typed into: Show the file's text, in the notice
+  above, goes back. The numbers beside it count its rows; the status bar still gives the
+  file's line and column. Copy copies the rows as they are shown.
 - View > Font… chooses the font, style and size of the text, the tree and the grid. Only
   monospaced fonts are listed.
 - View > Split, or Split in the text's right-click menu, shows the document in a second view

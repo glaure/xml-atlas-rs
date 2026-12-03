@@ -11,7 +11,7 @@ Les trois vues montrent le même document : toute modification dans l’une se r
 - Les fichiers dont l’encodage n’est pas UTF-8 (Latin-1, UTF-16, etc.) s’ouvrent tels quels et sont enregistrés dans leur encodage d’origine.
 - Même un fichier XML mal formé peut être ouvert. La liste des problèmes, sous le texte source, indique chaque erreur ; cliquez dessus pour atteindre son emplacement.
 - Si un autre programme modifie le fichier ouvert, un avis au-dessus des vues propose de le recharger.
-- Un fichier minifié, dont les éléments occupent une seule longue ligne, s’ouvre avec le retour à la ligne automatique. Un avis propose de le mettre en forme.
+- Un fichier minifié, dont les éléments occupent une seule longue ligne, s’ouvre avec le retour à la ligne automatique. Un avis propose de le mettre en forme, ou de l’afficher mis en forme sans le modifier.
 
 ## Les menus
 
@@ -54,6 +54,7 @@ Sous les menus se trouvent les boutons Nouveau, Ouvrir, Enregistrer, Couper, Cop
 - Le texte source s’affiche avec une coloration syntaxique. Saisissez du texte comme dans tout éditeur : l’arbre et la grille se mettent à jour.
 - Un clic sur une ligne sélectionne son élément dans l’arbre.
 - Alt+Z active ou désactive le retour à la ligne automatique. Dans les deux cas, vous pouvez lire les très longues lignes jusqu’au bout.
+- Affichage > Vue mise en forme montre le document indenté, tel que Mettre en forme l’écrirait, sans modifier un seul octet du fichier. Vous ne pouvez pas y écrire : Afficher le texte du fichier, dans l’avis au-dessus, revient au texte. Les numéros à côté comptent ses lignes ; la barre d’état donne toujours la ligne et la colonne dans le fichier. Copier copie les lignes telles qu’elles sont affichées.
 - Affichage > Police… permet de choisir la police, le style et la taille pour le texte source, l’arbre et la grille. Seules les polices à chasse fixe sont proposées.
 - Affichage > Diviser, ou Diviser dans le menu contextuel du texte, montre le document dans une autre vue au-dessus, en dessous, à gauche ou à droite de la dernière utilisée : jusqu’à 4 vues, chacune avec son propre défilement. L’arbre, la grille, Rechercher et Aller à la ligne agissent sur la vue où vous avez cliqué ou saisi en dernier, dont l’en-tête est mis en évidence. Le bouton de division en haut à droite du texte fait de même : un clic divise vers la droite, Alt+clic vers le bas. Chaque vue a alors un en-tête avec le nom du fichier. Faites glisser les bordures entre les vues ; la croix après le nom ferme une vue.
 

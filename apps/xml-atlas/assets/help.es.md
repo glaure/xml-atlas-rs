@@ -11,7 +11,7 @@ Las tres vistas muestran el mismo documento: los cambios que haga en una se refl
 - Los archivos con una codificación distinta de UTF-8 (Latin-1, UTF-16 y otras) se abren y se guardan en su propia codificación.
 - Un archivo se abre aunque no esté bien formado. La lista de problemas bajo el texto fuente indica los errores; haga clic en uno para ir a él.
 - Si otro programa modifica el archivo abierto, un aviso sobre las vistas ofrece recargarlo.
-- Si el archivo está minificado y tiene los elementos en una sola línea larga, se abre con el ajuste de línea activado y un aviso que ofrece darle formato.
+- Si el archivo está minificado y tiene los elementos en una sola línea larga, se abre con el ajuste de línea activado y un aviso que ofrece darle formato o mostrarlo con formato sin cambiarlo.
 
 ## Los menús
 
@@ -54,6 +54,7 @@ Bajo el menú están Nuevo, Abrir, Guardar, Cortar, Copiar, Pegar, Deshacer, Reh
 - El texto fuente se muestra con colores. Escriba como en cualquier editor: el árbol y la cuadrícula se actualizan.
 - Al hacer clic en una línea, se selecciona su elemento en el árbol.
 - Alt+Z activa o desactiva el ajuste de línea. Las líneas muy largas se pueden leer hasta el final en ambos modos.
+- Ver > Vista con formato muestra el documento sangrado, como lo escribiría Dar formato, sin cambiar ni un byte del archivo. No se puede escribir en ella: Mostrar el texto del archivo, en el aviso de arriba, vuelve al texto. Los números de al lado cuentan sus filas; la barra de estado sigue indicando la línea y la columna del archivo. Copiar copia las filas tal como se ven.
 - Ver > Fuente… permite elegir la tipografía, el estilo y el tamaño para el texto fuente, el árbol y la cuadrícula. Solo se muestran fuentes monoespaciadas.
 - Ver > Dividir, o Dividir en el menú contextual del texto, muestra el documento en otra vista encima, debajo, a la izquierda o a la derecha de la última usada: hasta 4 vistas, cada una con su propio desplazamiento. El árbol, la cuadrícula, Buscar e Ir a la línea actúan en la vista donde se hizo clic o se escribió por última vez, cuyo encabezado aparece resaltado. El botón de dividir de la esquina superior derecha del texto hace lo mismo: un clic divide hacia la derecha y Alt+clic hacia abajo. Cada vista tiene entonces un encabezado con el nombre del archivo. Arrastre los bordes entre las vistas; la cruz junto al nombre cierra una vista.
 

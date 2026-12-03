@@ -242,14 +242,14 @@ of it.
 
 ### Formatted view (D52)
 
-- **TEXT-24** `[planned]` A formatted view: View > Formatted view shows the tab's document
+- **TEXT-24** `[built]` A formatted view: View > Formatted view shows the tab's document
   indented, as Format would write it, without changing a byte of it. It is for a minified
   file above all, but works for any well-formed document. It is a choice per tab, for all
   its views, as word wrap is (TEXT-29). The minified notice (TEXT-23) offers *Show
   formatted*. Nothing turns it on by itself, and it is not remembered after quitting. While
   it is on, the View entry is checked and a notice above the views says *Formatted view: the
   file's text is not changed* with *Show the file's text*, which turns it off.
-- **TEXT-37** `[planned]` What it shows. The rows read as Format's result would, with the
+- **TEXT-37** `[done]` What it shows. The rows read as Format's result would, with the
   Format options in force (FMT-10, FMT-11, or the document's own, FMT-15), except that
   comments are always shown and text is never trimmed, whatever *Remove comments* and *Trim
   text* say (FMT-12, FMT-13): the view shows the file, not a cleaned copy. Each character
@@ -257,10 +257,11 @@ of it.
   the view adds where Format would add them; whitespace that Format would replace is not
   shown. Text, CDATA, mixed content and `xml:space="preserve"` are shown as they are in the
   file, with their own line breaks (FMT-2, FMT-3). A test formats the corpus with Format
-  and checks that the view's rows are the same lines. Colours are as in the text (TEXT-2,
+  and checks that the view's rows are the same lines, with the default options and with
+  tabs and one attribute per tag line. Colours are as in the text (TEXT-2,
   TEXT-3). Word wrap does not apply: Alt+Z and View > Word wrap are greyed out while the
   view is on, and a long row, such as a long text, scrolls sideways (TEXT-5).
-- **TEXT-38** `[planned]` It cannot be typed into. Typing, Enter, Backspace, Delete, Cut,
+- **TEXT-38** `[built]` It cannot be typed into. Typing, Enter, Backspace, Delete, Cut,
   Paste, Replace and the input method change nothing in it, and the first such key shows a
   note in the notice: *The formatted view cannot be edited*, with *Show the file's text* and
   *Format* (FMT-1, one undo step, after which the file's text is shown). Everything else
@@ -268,35 +269,46 @@ of it.
   Format, Compact, undo and redo (one history, TEXT-31), and the agents' changes (D28).
   Selecting, Copy, Select All, Find, Go to line, the problems list, bookmarks and XPath
   work as in the file's text. This is the one exception to "no read-only mode" (Decided).
-- **TEXT-39** `[planned]` Line numbers. The gutter numbers the view's rows from 1, in a
+- **TEXT-39** `[built]` Line numbers. The gutter numbers the view's rows from 1, in a
   dimmer colour than the file's line numbers, so that they are not taken for them. The
   status bar, the problems list, Go to line (TEXT-27) and the CLI keep giving the file's
   line and column: in a file of one line, *Line 1, column 523,411*. Go to line goes to that
   place in the file and shows the row that holds it.
-- **TEXT-40** `[planned]` Positions. The cursor, the text selection and every mark stay byte
+- **TEXT-40** `[built]` Positions. The cursor, the text selection and every mark stay byte
   offsets in the file (D19). A place in an added line break or indent is the file's
   position between the two nodes it separates. A click on a row selects the innermost
   element of its first non-blank character (TEXT-7). Tree, grid, Find and the problems list
   scroll the active view to the row with what they show, highlighted as in the text (TEXT-6,
   TEXT-11). Turning the view on or off keeps the selected element and the cursor, and the
-  element at the top of the view stays at the top.
-- **TEXT-41** `[planned]` Copy copies the selection as shown, with the added line breaks and
+  element at the top of the view stays at the top. Where one row ends at the byte the next
+  starts at, as in a file of one line, that byte is shown at the start of the next row;
+  Left from there goes to before the last character of the row above, and Right back.
+- **TEXT-41** `[done]` Copy copies the selection as shown, with the added line breaks and
   indents, in the file's line-ending style (FMT-5; LF for a file of one line).
-- **TEXT-42** `[planned]` A document that is not well-formed has no formatted view, as it
+- **TEXT-42** `[built]` A document that is not well-formed has no formatted view, as it
   cannot be formatted (FMT-7): View > Formatted view is greyed out and says why on hover,
   and the minified notice does not offer it. If the document stops being well-formed while
   the view is on, by an undo or an agent's change, the tab goes back to the file's text and
-  the notice says why. The view does not come back by itself.
-- **TEXT-43** `[planned]` Only a document's own tab has it; in compare and merge tabs it is
+  a note says why. The view does not come back by itself.
+- **TEXT-43** `[built]` Only a document's own tab has it; in compare and merge tabs it is
   greyed out (TEXT-34).
-- **TEXT-44** `[planned]` Cost. Opening a file does no more than before. Turning the view on
-  reads the index once and keeps, every few thousand nodes, the row that node starts on:
-  not a row per node, and no formatted copy of the text. A frame finds the first node on
-  screen through those marks and builds only the rows it shows (`AGENTS.md` rule 2); an
-  edit works out the marks again from the changed node on. Goals, measured in the build's
-  pull request on the 100 MiB fixture and on a compacted copy of it (release build): turning
-  the view on in under 100 ms and under 10 MB, and a frame while scrolling within a few
-  tenths of a millisecond of the file's text view (TEXT-36).
+- **TEXT-44** `[done]` Cost. Opening a file does no more than before. Turning the view on
+  reads the index once and keeps, every 1,024th node that starts a row, the row that node
+  starts on: not a row per node, and no formatted copy of the text. A frame finds the first
+  node on screen through those marks and builds only the rows it shows (`AGENTS.md`
+  rule 2). An edit made while the view is on (tree, grid, undo, an agent) makes the marks
+  again for the whole document, not from the changed node on as first planned: it takes as
+  long as turning the view on. Measured 2026-12-03 on Linux (Ryzen, release build), on the
+  100 MiB fixture and on a compacted copy of it (one line), both 3,614,755 rows:
+  - making the rows: 89 to 91 ms (median of 5, engine test `layout_cost`); turning the view
+    on in the window the first time, with what it reads for the first time, 116 to 120 ms
+    (`formatted_frame_cost`). The goal was under 100 ms: met when repeated, not the first
+    time;
+  - the marks take 37 KB (2,292 of them); the goal was under 10 MB;
+  - the 60 rows of a screen are found in about 26 µs, the row of a byte in about 24 µs;
+  - a frame scrolling a row at a time (1280 × 820, median of 100): 131 µs on both files,
+    against 86 µs for the file's text of the fixture and 129 µs for the compacted copy's
+    text, wrapped. The goal was within a few tenths of a millisecond: met.
 
 ## Acceptance tests
 
@@ -359,6 +371,8 @@ of it.
   rows and copy: the clipboard holds them indented, with a line break between them.
 - Break a minified file by typing `<` into its text: View > Formatted view is greyed out and
   says why.
+- With the formatted view on, split the view: both views show rows, each scrolled on its
+  own; close one, and the other is where it was.
 
 ## Seen in the reference programs
 
