@@ -56,6 +56,8 @@ pub struct Theme {
     /// Fill of the tree, grid, cell pane and text; the menus, toolbars and status bar have
     /// the visuals' `panel_fill`.
     pub view_background: Color32,
+    /// The line across the top of the active text view, when the text is split (TEXT-30).
+    pub active_view: Color32,
 }
 
 /// The greys of a softer light theme (WIN-8): chrome around the views, the views themselves,
@@ -192,6 +194,7 @@ impl Theme {
             text_selection: selection.bg_fill,
             hatch: visuals.weak_text_color().gamma_multiply(HATCH_ALPHA),
             view_background: visuals.panel_fill,
+            active_view: selection.stroke.color,
             visuals,
             syntax,
         }

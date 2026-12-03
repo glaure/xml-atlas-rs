@@ -43,7 +43,7 @@ impl GoToBar {
         self.visible = false;
         // The keys go back to the text, where Go to line was asked for.
         if let Some(open) = open {
-            open.text_focus = true;
+            open.text.focus = true;
         }
     }
 
@@ -113,10 +113,10 @@ impl GoToBar {
         };
         match text::go_to(&open.doc, &input) {
             Ok(at) => {
-                open.text_sel = Some(Selection::cursor(at));
-                open.text_goal = None;
-                open.text_reveal = true;
-                open.scroll_text_to = Some(at as u64);
+                open.text.sel = Some(Selection::cursor(at));
+                open.text.goal = None;
+                open.text.reveal = true;
+                open.text.scroll_to = Some(at as u64);
                 self.error = None;
                 self.close(Some(open));
             }

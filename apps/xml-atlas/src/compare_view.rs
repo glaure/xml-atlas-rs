@@ -395,7 +395,7 @@ impl Compare {
             // A part that is only on the other side has no place here (DIFF-9).
             open.mark = range.as_ref().map(|r| r.start as u64..r.end as u64);
             if let Some(r) = range {
-                open.scroll_text_to = Some(r.start as u64);
+                open.text.scroll_to = Some(r.start as u64);
                 reveal_in_tree(open, r.start as u64);
             }
         }

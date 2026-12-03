@@ -285,7 +285,7 @@ impl MergeView {
             // A part that a side does not have has no place there.
             open.mark = range.as_ref().map(|r| r.start as u64..r.end as u64);
             if let Some(r) = range {
-                open.scroll_text_to = Some(r.start as u64);
+                open.text.scroll_to = Some(r.start as u64);
             }
         }
         // In the result: where mine's part went, or else what is before it in mine.
@@ -301,7 +301,7 @@ impl MergeView {
                 let at = self.edit.as_ref().map_or(at, |e| e.position_after(at));
                 at.min(len) as u64
             };
-            result.scroll_text_to = Some(moved(at.unwrap_or(0)));
+            result.text.scroll_to = Some(moved(at.unwrap_or(0)));
             result.mark = entry.mine.as_ref().map(|r| moved(r.start)..moved(r.end));
         }
     }
@@ -339,7 +339,7 @@ impl MergeView {
                     self.output = Some(saved);
                 }
                 let fresh = made.document;
-                result.text_sel = None;
+                result.text.sel = None;
                 result.refresh(|doc| {
                     doc.reload_from(fresh);
                     true

@@ -257,9 +257,6 @@ pub struct Open {
     pub grid: Option<Grid>,
     /// The cells of the grid's rows on screen, kept from frame to frame (GRID-9).
     pub grid_cells: xml_atlas_engine::grid_cells::Cells,
-    /// Where the text view jumps on the next frame: a byte of the source. Its line, or with
-    /// word wrap its row, goes near the top, and a long line scrolls sideways to it.
-    pub scroll_text_to: Option<u64>,
     /// Warnings and errors, in document order (OPEN-13), with the references that find
     /// nothing (REF-4).
     pub problems: Vec<Problem>,
@@ -304,37 +301,18 @@ pub struct Open {
     pub note: Option<Note>,
     /// What the pane beside the grid shows for the clicked cell (GRID-16).
     pub cell_pane: Option<crate::cell_pane::CellPane>,
-    /// The text cursor and selection (TEXT-16); `None` until the text is clicked.
-    pub text_sel: Option<xml_atlas_engine::text::Selection>,
-    /// The display column Up and Down keep, from where they started.
-    pub text_goal: Option<usize>,
-    /// Scroll the cursor into view on the next frame.
-    pub text_reveal: bool,
     /// A click in the text expands the tree to the clicked element (TREE-12); from the
     /// settings, every frame.
     pub text_click_expands: bool,
-    /// Give the text view the keyboard on the next frame: an Edit menu command acts there.
-    pub text_focus: bool,
-    /// Text an input method is composing at the cursor; shown, not yet in the document
-    /// (TEXT-19).
-    pub text_preedit: Option<crate::text_view::Preedit>,
     /// The document being read again on a worker thread after typing broke it (D19).
     reparse: Option<Receiver<Reparsed>>,
-    /// Lines the text view showed last frame; rows with word wrap, for Page Up and Down.
-    pub text_rows: std::ops::Range<usize>,
-    /// How far the text view is scrolled down, by whole lines (D16, TEXT-8).
-    pub text_scroll: crate::scroll::RowScroll,
-    /// How far the text view is scrolled sideways, in pixels; `f64`, as a line of 100 MiB is
-    /// about 800 million pixels wide (TEXT-5).
-    pub text_left: f64,
-    /// The widest line the text view drew last frame, gutter included.
-    pub text_width: f64,
     /// Columns of the long lines the text view shows (TEXT-5).
     pub text_long: crate::text_view::LongLines,
-    /// Where the lines break into rows with word wrap (TEXT-13).
-    pub text_wrap: xml_atlas_engine::wrap::Wrap,
-    /// Whether the text view wrapped lines last frame.
-    pub text_wrapped: bool,
+    /// The active text view's own state (TEXT-29, TEXT-30): its cursor, scroll position and
+    /// rows. Commands that act on the text act on it.
+    pub text: crate::split_view::TextPane,
+    /// The other text views of a split, and how they are laid out (TEXT-28).
+    pub views: crate::split_view::Views,
     /// Word wrap for this tab alone, over the setting: a minified file opens wrapped
     /// (TEXT-23).
     pub wrap: Option<bool>,
@@ -987,13 +965,13 @@ impl App {
             if let (Some(open), Unencodable::Char { offset, ch, .. }) =
                 (self.docs.active_mut(), error)
             {
-                open.text_sel = Some(xml_atlas_engine::text::Selection {
+                open.text.sel = Some(xml_atlas_engine::text::Selection {
                     anchor: offset,
                     head: offset + ch.len_utf8(),
                 });
-                open.scroll_text_to = Some(offset as u64);
-                open.text_reveal = true;
-                open.text_focus = true;
+                open.text.scroll_to = Some(offset as u64);
+                open.text.reveal = true;
+                open.text.focus = true;
             }
         } else if cancel || modal.should_close() {
             self.unencodable = None;
@@ -1896,12 +1874,12 @@ impl App {
         let Some(open) = self.docs.active_mut() else {
             return;
         };
-        open.text_focus = true;
+        open.text.focus = true;
         match command {
             Some(command) => ctx.send_viewport_cmd(command),
             None => {
-                open.text_sel = Some(xml_atlas_engine::text::select_all(&open.doc));
-                open.text_goal = None;
+                open.text.sel = Some(xml_atlas_engine::text::select_all(&open.doc));
+                open.text.goal = None;
                 open.doc.history.seal();
             }
         }
@@ -2053,7 +2031,7 @@ impl App {
         let open = active.is_some();
         let modified = active.is_some_and(|o| o.doc.is_modified());
         let selected = active
-            .and_then(|o| o.text_sel)
+            .and_then(|o| o.text.sel)
             .is_some_and(|s| !s.is_empty());
         let history = active.map(|o| &o.doc.history);
         let undo = history.is_some_and(|h| h.undo_label().is_some());
@@ -2501,6 +2479,7 @@ impl eframe::App for App {
         let wrap = open.wraps(self.settings.word_wrap);
         let expand_on_click = self.settings.expand_on_text_click;
         let text_font = self.settings.text_font.font_id();
+        let mut clipboard = None;
         egui::CentralPanel::default().show(ui, |ui| {
             let panes = &mut self.settings.panes;
             if show_diagram {
@@ -2579,12 +2558,17 @@ impl eframe::App for App {
                 .show(ui, |ui| {
                     ui.push_id(open.id, |ui| {
                         open.text_click_expands = expand_on_click;
-                        crate::text_view::show(ui, open, &format, wrap, &text_font)
+                        let menu = |ui: &mut Ui, open: &Open| menus::text_menu(ui, lang, open);
+                        clipboard =
+                            crate::split_view::show(ui, open, &format, wrap, &text_font, menu);
                     });
                 });
         });
         if let Some(note) = open.note.take() {
             self.notice = Some(note);
+        }
+        if let Some(command) = clipboard {
+            self.clipboard(&ctx, command);
         }
     }
 }
@@ -2615,7 +2599,6 @@ impl Open {
             diagram: Default::default(),
             grid: None,
             grid_cells: Default::default(),
-            scroll_text_to: None,
             problems: Vec::new(),
             resolve_references: false,
             references_from: None,
@@ -2636,20 +2619,11 @@ impl Open {
             grid_edit: None,
             note: None,
             cell_pane: None,
-            text_sel: None,
-            text_goal: None,
-            text_reveal: false,
             text_click_expands: true,
-            text_focus: false,
-            text_scroll: crate::scroll::RowScroll::default(),
-            text_left: 0.0,
-            text_width: 0.0,
             text_long: Default::default(),
-            text_wrap: Default::default(),
-            text_wrapped: false,
-            text_preedit: None,
+            text: crate::split_view::TextPane::new(id),
+            views: Default::default(),
             reparse: None,
-            text_rows: 0..0,
             wrap: minified.then_some(true),
             minified_notice: minified,
         };
@@ -2871,6 +2845,7 @@ impl Open {
         if !change(&mut self.doc)? {
             return Ok(false);
         }
+        self.views.follow(&self.doc);
         if let Some(marked) = marked {
             let idx = &self.doc.index;
             self.doc.bookmarks.set(
@@ -2937,6 +2912,7 @@ impl Open {
         let within_start = self.find_within.map(|id| self.doc.index.node(id).start);
         let choices = crate::ref_preview::chosen(self);
         self.doc.apply_typed(edit)?;
+        self.views.follow(&self.doc);
         let Some(ns) = self.doc.node_splice() else {
             // Not expected for a typed change; build the views again.
             self.refresh(|_| true);
@@ -3082,9 +3058,9 @@ impl Open {
     /// Rebuilds tree, grid and problems when `change` changed the index but not the text,
     /// keeping what is selected and expanded; nothing scrolls.
     pub(crate) fn refresh(&mut self, change: impl FnOnce(&mut Document) -> bool) {
-        let text_scroll = self.scroll_text_to;
+        let text_scroll = self.text.scroll_to;
         if let Ok(true) = self.edit(|doc| Ok(change(doc))) {
-            self.scroll_text_to = text_scroll;
+            self.text.scroll_to = text_scroll;
             self.tree.keep_scroll();
         }
     }
@@ -3092,14 +3068,14 @@ impl Open {
     /// After undo or redo, the text cursor goes where the change was, behind what it put back
     /// (TEXT-20). Only when the text has a cursor already.
     pub fn cursor_to_change(&mut self) {
-        if self.text_sel.is_none() {
+        if self.text.sel.is_none() {
             return;
         }
         if let Some(c) = self.doc.last_change() {
-            self.text_sel = Some(xml_atlas_engine::text::Selection::cursor(c.at + c.inserted));
-            self.text_goal = None;
-            self.text_reveal = true;
-            self.scroll_text_to = None;
+            self.text.sel = Some(xml_atlas_engine::text::Selection::cursor(c.at + c.inserted));
+            self.text.goal = None;
+            self.text.reveal = true;
+            self.text.scroll_to = None;
         }
     }
 
@@ -3123,7 +3099,7 @@ impl Open {
         } else {
             self.tree.select_visible(&self.doc, id);
         }
-        self.scroll_text_to = Some(self.doc.index.node(id).start);
+        self.text.scroll_to = Some(self.doc.index.node(id).start);
     }
 
     /// Marks `id` in the grid and tree and highlights it in the text view, without changing the
@@ -3132,7 +3108,7 @@ impl Open {
         self.focus = Some(id);
         let n = self.doc.index.node(id);
         self.mark = (self.selected != Some(id)).then_some(n.start..n.end);
-        self.scroll_text_to = Some(n.start);
+        self.text.scroll_to = Some(n.start);
     }
 
     /// Highlights the `index`th attribute of `element` in the text view.
@@ -3140,7 +3116,7 @@ impl Open {
         let spans = self.doc.index.attribute_spans(&self.doc.src, element);
         if let Some(span) = spans.get(index as usize) {
             self.mark = Some(span.start as u64..span.end as u64);
-            self.scroll_text_to = Some(span.start as u64);
+            self.text.scroll_to = Some(span.start as u64);
         }
     }
 
@@ -3149,7 +3125,7 @@ impl Open {
         if let Some(span) = self.doc.index.folded_span(&self.doc.src, element) {
             self.focus = Some(element);
             self.mark = Some(span.start as u64..span.end as u64);
-            self.scroll_text_to = Some(span.start as u64);
+            self.text.scroll_to = Some(span.start as u64);
         }
     }
 
@@ -3265,7 +3241,7 @@ fn save_dialog(suggested: Option<&Path>) -> rfd::FileDialog {
 
 /// What a tab is called: its file's name, or for the result of a merge that has none yet,
 /// whose it is. `None` for a document that is untitled.
-fn tab_name(open: &Open, lang: Lang) -> Option<String> {
+pub(crate) fn tab_name(open: &Open, lang: Lang) -> Option<String> {
     match (&open.doc.path, &open.merge) {
         (Some(path), _) => Some(file_name(path)),
         (None, Some(merge)) => Some(lang.merge3_tab(&merge.name(1))),

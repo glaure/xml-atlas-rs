@@ -689,7 +689,7 @@ fn go_to(open: &mut Open, i: usize, scroll: bool) {
         {
             let span = item.span(&open.doc.src, &open.doc.index);
             open.mark = Some(span.start as u64..span.end as u64);
-            open.scroll_text_to = Some(span.start as u64);
+            open.text.scroll_to = Some(span.start as u64);
         }
         _ => {}
     }

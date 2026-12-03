@@ -1928,7 +1928,14 @@ TEXT-10, TEXT-16 to TEXT-22 in `docs/spec/text.md`.
   A 2-pixel line across its top marks the active view. The text gets a right-click menu
   with Cut, Copy, Paste and Select All beside *Split*. Only a document's own tab splits;
   compare and merge tabs do not.
-- **Rules:** TEXT-28 to TEXT-36 in `docs/spec/text.md`. Not built.
+- **Decided (owner, 2026-12-03), after the first build:** as in VS Code, which the owner
+  showed: a split button (click: right; Alt+click: down) and, with several views, a header
+  per view with the file's name and its ✕, the active one highlighted, in place of the line
+  alone. With one view no header, only the button in the text's corner. The header shows
+  the file's name, not the lines on screen.
+- **Rules:** TEXT-28 to TEXT-36 in `docs/spec/text.md`. Built 2026-12-03: the active
+  view's state stays where the commands find it, and the other views wait beside it, each
+  keeping its top line as the byte that line starts with and following every edit.
 
 ## D45: UI localization, English and German (#183)
 

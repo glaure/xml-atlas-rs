@@ -81,6 +81,15 @@ pub fn text(ctx: &Context, lang: Lang, shortcut: &KeyboardShortcut) -> String {
     text
 }
 
+/// The Alt key's name, for "Alt+click": ⌥ on macOS, elsewhere the language's (LANG-9).
+pub fn alt_name(ctx: &Context, lang: Lang) -> &'static str {
+    if ctx.os().is_mac() {
+        ModifierNames::SYMBOLS.alt
+    } else {
+        lang.key_alt()
+    }
+}
+
 fn key_name(lang: Lang, key: Key) -> &'static str {
     match key {
         Key::Comma => ",",

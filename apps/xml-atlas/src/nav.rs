@@ -42,7 +42,7 @@ pub fn handle(ctx: &egui::Context, open: &mut Open) {
     // While the text view has the keyboard, only the drill keys work from here (TREE-10);
     // a text field (Find) keeps them all.
     let focused = ctx.memory(|m| m.focused());
-    let in_text = focused == Some(crate::text_view::focus_id(open.id));
+    let in_text = focused == Some(crate::text_view::focus_id(open.text.id));
     if focused.is_some() && !in_text {
         return;
     }

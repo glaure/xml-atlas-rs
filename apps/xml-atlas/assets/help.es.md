@@ -17,7 +17,7 @@ Las tres vistas muestran el mismo documento: los cambios que haga en una se refl
 
 - Archivo: crear, abrir, guardar y cerrar archivos, abrir la configuración y salir.
 - Editar: deshacer y rehacer, usar el portapapeles, buscar y reemplazar. En Elemento puede cambiar el nombre, eliminar, duplicar y mover un elemento hacia arriba o hacia abajo.
-- Ver: cambiar la disposición, los paneles visibles, las opciones del árbol, el ajuste de línea, la barra de herramientas, la fuente y el tema.
+- Ver: cambiar la disposición, los paneles visibles, las opciones del árbol, el ajuste de línea, la vista dividida, la barra de herramientas, la fuente y el tema.
 - Navegar: subir y bajar un nivel, ir al destino de una referencia o a una línea, cambiar de pestaña y gestionar marcadores.
 - Herramientas: XPath, Comparar con, Comparar con una revisión, Dar formato, Compactar y Referencias.
 - Las opciones no disponibles aparecen en gris. Sitúe el puntero sobre una para ver el motivo.
@@ -55,6 +55,7 @@ Bajo el menú están Nuevo, Abrir, Guardar, Cortar, Copiar, Pegar, Deshacer, Reh
 - Al hacer clic en una línea, se selecciona su elemento en el árbol.
 - Alt+Z activa o desactiva el ajuste de línea. Las líneas muy largas se pueden leer hasta el final en ambos modos.
 - Ver > Fuente… permite elegir la tipografía, el estilo y el tamaño para el texto fuente, el árbol y la cuadrícula. Solo se muestran fuentes monoespaciadas.
+- Ver > Dividir, o Dividir en el menú contextual del texto, muestra el documento en otra vista encima, debajo, a la izquierda o a la derecha de la última usada: hasta 4 vistas, cada una con su propio desplazamiento. El árbol, la cuadrícula, Buscar e Ir a la línea actúan en la vista donde se hizo clic o se escribió por última vez, cuyo encabezado aparece resaltado. El botón de dividir de la esquina superior derecha del texto hace lo mismo: un clic divide hacia la derecha y Alt+clic hacia abajo. Cada vista tiene entonces un encabezado con el nombre del archivo. Arrastre los bordes entre las vistas; la cruz junto al nombre cierra una vista.
 
 ## Referencias
 
