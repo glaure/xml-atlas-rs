@@ -193,6 +193,47 @@ of it.
   new width is held back until it has stayed the same for 150 ms, so resizing the window does
   not break the line at every width it passes; the rows are the old width's meanwhile.
 
+### Split view (D44)
+
+- **TEXT-28** `[planned]` Split view: View > Split, and the text's right-click menu, offer
+  *Split Up*, *Split Down*, *Split Left* and *Split Right*. Each halves the active view
+  (TEXT-30) and puts the new view on that side: *Split Down* puts it below. Every view shows
+  the tab's own document. A tab has at most 4 views; with 4 the commands are greyed out. Any
+  view can be split again, in any direction, so views stand in rows and columns inside each
+  other. The border between two views can be dragged; a view keeps at least 3 rows and 20
+  columns of text. The commands have no keys.
+- **TEXT-29** `[planned]` A new view starts where the split one is: the same top line, the
+  same sideways scroll, the same cursor and selection. After that each view has its own
+  scroll position, cursor and text selection, and with word wrap its own rows, at its own
+  width. Word wrap stays one choice per tab (TEXT-13, TEXT-23), for all its views.
+- **TEXT-30** `[planned]` The view last typed or clicked in is the *active* view; a new view
+  is active. With more than one view, a 2-pixel line across the active view's top marks it,
+  in a colour each theme gives it. The tree, the grid, the problems list, Find, Replace, Go to
+  line, the XPath results and the agents' changes (D28) act on the active view and scroll only
+  it; so do the Edit menu's commands.
+- **TEXT-31** `[planned]` Shared by all views of a tab: the selected element and what is marked
+  inside it (TEXT-6, TEXT-11), highlighted in every view that shows them; a click on a line in
+  any view selects its element (TEXT-7). Text typed in one view shows at once in the others;
+  each keeps the same text at its top line, as lines are added or removed above it, and its
+  cursor stays on the same text. Undo and redo are one history per tab, and put the cursor in
+  the active view.
+- **TEXT-32** `[planned]` With more than one view, each has a ✕ in its top right corner, and
+  the right-click menu offers *Close view*. Closing a view gives its room to the other half
+  of the split that made it; if it was active, the view that takes the room becomes active.
+  The last view has no ✕.
+- **TEXT-33** `[planned]` The text's right-click menu holds Cut, Copy, Paste and Select All
+  (TEXT-17, TEXT-18), the *Split* submenu, and with more than one view *Close view*. A
+  right-click outside the text selection first moves the cursor there, as a left click does.
+- **TEXT-34** `[planned]` Only a document's own tab splits. In compare and merge tabs (DIFF-11,
+  DIFF-36) *Split* is greyed out. The Find and Go to line bars, the minified notice and the
+  problems list stay one per tab, above and below all of its views.
+- **TEXT-35** `[planned]` The split is not remembered after quitting; each tab keeps its own
+  while the program runs.
+- **TEXT-36** `[planned]` Cost: with one view the text view does what it does today. Each further
+  view draws only its own rows on screen, so a frame costs more with each view, never with
+  the size of the file. Opening a file does no more work, and a split allocates nothing per
+  line: the long lines' columns (TEXT-5) are counted once per tab, for all its views.
+
 ## Acceptance tests
 
 - Open a file whose comments contain umlauts and CJK characters: no crash, text is intact.
@@ -231,6 +272,16 @@ of it.
   minified. Alt+Z unwraps it; another, formatted file in a second tab is not wrapped.
   Format in the notice: each element is on its own line, the notice is gone, and Ctrl+Z puts
   the one line back.
+- In the 100 MiB fixture, put the cursor on line 1,000, then View > Split > Split Down: two
+  views, both at line 1,000, the lower one marked active. Scroll the lower one to the end:
+  the upper one stays. Click `order` 5 in the tree: only the lower view moves to it. Type a
+  newline at line 10 in the upper view: the lower view shows the same text as before, one
+  line number higher.
+- Split three more times: the fourth split leaves *Split* greyed out. Close the views one by
+  one with their ✕: the last view has none, and shows the text as before the splits.
+- In `utf8_bom_crlf.xml`, split, select `Söhne` in one view and Ctrl+X: both views show the
+  text without it; Ctrl+Z brings it back in both, and the file saves byte for byte as before.
+- Open a compare tab: View > Split is greyed out.
 
 ## Seen in the reference programs
 
