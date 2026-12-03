@@ -1923,8 +1923,12 @@ TEXT-10, TEXT-16 to TEXT-22 in `docs/spec/text.md`.
   - The tree, the grid, Find and Go to line act on the view last typed or clicked in, which
     is marked.
   - Not remembered after quitting; each tab keeps its split while the program runs.
-- **Assumed, not yet asked:** the direction is where the new view appears.
-- **Next:** rules in `docs/spec/`. Not built.
+- **Decided (owner, 2026-12-03), as proposed:** the direction is where the new view
+  appears, and it starts at the place, cursor and selection of the view it was split from.
+  A 2-pixel line across its top marks the active view. The text gets a right-click menu
+  with Cut, Copy, Paste and Select All beside *Split*. Only a document's own tab splits;
+  compare and merge tabs do not.
+- **Rules:** TEXT-28 to TEXT-36 in `docs/spec/text.md`. Not built.
 
 ## D45: UI localization, English and German (#183)
 
