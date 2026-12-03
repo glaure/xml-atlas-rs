@@ -99,6 +99,10 @@ pub fn show(
     wrap: bool,
     font: &FontId,
 ) -> egui::Response {
+    if open.formatted_view.is_some() {
+        // In this view's place (TEXT-24).
+        return crate::formatted_view::show(ui, open, font);
+    }
     ui.spacing_mut().item_spacing.y = 0.0;
     let font = font.clone();
     let row_h = ui.fonts_mut(|f| f.row_height(&font)).ceil() + 1.0;
@@ -281,6 +285,15 @@ pub fn show(
         // The state the next row starts in, when the row above was laid out whole (TEXT-3);
         // else it comes from the index.
         let mut carry = None;
+        open.text.row_h = row_h;
+        open.text.revision = doc.revision();
+        if let Some(row) = rows.first() {
+            // Where the view is, for the formatted view to start at (TEXT-40).
+            open.text.top_byte = row
+                .bytes
+                .as_ref()
+                .map_or(doc.line_starts[row.line] as usize, |b| b.start);
+        }
         for row in rows {
             let n = row.line;
             let line_start = (doc.line_starts[n] as usize).max(text::text_start(&doc.src));

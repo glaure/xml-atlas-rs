@@ -407,6 +407,7 @@ impl App {
         }
         ui.separator();
         self.wrap_switch(ui);
+        self.formatted_switch(ui);
         let why = document.or_else(|| {
             let merging = self.docs.active().is_some_and(|o| o.merge.is_some());
             (self.comparing() || merging).then_some(lang.why_no_split_here())
@@ -488,12 +489,52 @@ impl App {
             lang.switch_wrap()
         };
         let key = keys::text(ui.ctx(), lang, &keys::WORD_WRAP);
-        let wrap_check = ui.add(egui::Checkbox::new(
-            &mut wrap,
-            (label, egui::Atom::grow(), RichText::new(key).weak()),
-        ));
+        let formatted = self
+            .docs
+            .active()
+            .is_some_and(|o| o.formatted_view.is_some());
+        let wrap_check = ui
+            .add_enabled(
+                !formatted,
+                egui::Checkbox::new(
+                    &mut wrap,
+                    (label, egui::Atom::grow(), RichText::new(key).weak()),
+                ),
+            )
+            .on_disabled_hover_text(lang.why_wrap_formatted());
         if wrap_check.changed() || wrap_check.released_over() {
             self.toggle_wrap();
+        }
+    }
+
+    /// View > Formatted view (TEXT-24): on or off in the active tab; greyed out, saying why,
+    /// for a document that is not well-formed and in comparisons and merges (TEXT-42, TEXT-43).
+    fn formatted_switch(&mut self, ui: &mut Ui) {
+        let lang = self.lang();
+        let why = match self.docs.active() {
+            None => Some(lang.why_no_document()),
+            Some(o) if o.formatted_view.is_some() => None,
+            Some(_) if self.comparing() => Some(lang.why_no_formatted_here()),
+            Some(o) => match o.why_no_formatted() {
+                Some(true) => Some(lang.why_formatted_not_well_formed()),
+                Some(false) => Some(lang.why_no_formatted_here()),
+                None => None,
+            },
+        };
+        let mut on = self
+            .docs
+            .active()
+            .is_some_and(|o| o.formatted_view.is_some());
+        let check = ui.add_enabled(
+            why.is_none(),
+            egui::Checkbox::new(&mut on, lang.switch_formatted()),
+        );
+        let check = match why {
+            Some(why) => check.on_disabled_hover_text(why),
+            None => check.on_hover_text(lang.switch_formatted_hint()),
+        };
+        if check.changed() || check.released_over() {
+            self.toggle_formatted();
         }
     }
 
@@ -1124,6 +1165,7 @@ mod tests {
                     "Expand the tree on a click in the text",
                     "Collapse the tree",
                     "Word wrap",
+                    "Formatted view",
                     "Split",
                     "Toolbar",
                     "Font…",

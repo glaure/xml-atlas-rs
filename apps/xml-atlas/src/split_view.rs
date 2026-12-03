@@ -10,6 +10,7 @@
 use std::ops::Range;
 
 use egui::{CursorIcon, FontId, Id, Rect, Sense, Ui, UiBuilder, Vec2, pos2, vec2};
+use xml_atlas_engine::formatted::Formatted;
 use xml_atlas_engine::text::{self, Selection};
 use xml_atlas_engine::{Document, FormatOptions, edit::Splice};
 
@@ -90,9 +91,11 @@ pub struct TextPane {
     /// Whether the view wrapped lines last frame.
     pub wrapped: bool,
     /// While the view waits: the first byte of its top line, and the document revision that
-    /// byte and the cursor are for.
-    top_byte: usize,
-    revision: u64,
+    /// byte and the cursor are for. While it is drawn, the first byte on its top row.
+    pub(crate) top_byte: usize,
+    pub(crate) revision: u64,
+    /// The height of its rows when it was last drawn.
+    pub(crate) row_h: f32,
 }
 
 /// The text views of a tab other than the active one, and how all of them are laid out.
@@ -144,21 +147,45 @@ impl TextPane {
             wrapped: false,
             top_byte: 0,
             revision: 0,
+            row_h: 0.0,
         }
     }
 
-    /// Puts the view aside: notes the byte its top line starts with.
-    fn wait(&mut self, doc: &Document) {
-        let line = self.scroll.top.min(doc.line_count().saturating_sub(1));
-        self.top_byte = doc.line_starts.get(line).map_or(0, |&s| s as usize);
+    /// Puts the view aside: notes the byte its top line starts with, or in the formatted
+    /// view (TEXT-24) its top row.
+    fn wait(&mut self, doc: &Document, shown: Option<&Formatted>) {
+        self.top_byte = match shown {
+            Some(rows) => rows
+                .rows(doc, self.scroll.top, 1)
+                .first()
+                .map_or(0, |r| r.start()),
+            None => {
+                let line = self.scroll.top.min(doc.line_count().saturating_sub(1));
+                doc.line_starts.get(line).map_or(0, |&s| s as usize)
+            }
+        };
         self.revision = doc.revision();
     }
 
-    /// Takes the view up again: its top line is the one that starts with the byte noted,
-    /// after the edits made meanwhile.
-    fn resume(&mut self, doc: &Document) {
+    /// Takes the view up again: its top line, or row in the formatted view, is the one that
+    /// starts with the byte noted, after the edits made meanwhile.
+    fn resume(&mut self, doc: &Document, shown: Option<&Formatted>) {
         self.follow(doc);
-        self.scroll.top = doc.line_of(self.top_byte as u64);
+        self.scroll.top = match shown {
+            Some(rows) => rows.row_of(doc, self.top_byte),
+            None => doc.line_of(self.top_byte as u64),
+        };
+    }
+
+    /// The byte noted at the top of the view, after the document's last change.
+    pub(crate) fn followed_top(&self, doc: &Document) -> usize {
+        let mut at = self.top_byte;
+        if self.revision + 1 == doc.revision()
+            && let Some(c) = doc.last_change()
+        {
+            at = moved(at, c);
+        }
+        text::snap(&doc.src, at.min(doc.src.len()))
     }
 
     /// Moves what the view keeps in bytes over the document's last change; after more than
@@ -196,7 +223,14 @@ impl Views {
 
     /// Splits the view `active` and makes the new view on `side` active (TEXT-28): it starts
     /// where `active` is (TEXT-29). Nothing happens with [`MAX_VIEWS`] already.
-    pub fn split(&mut self, active: &mut TextPane, side: Side, tab: Id, doc: &Document) {
+    pub fn split(
+        &mut self,
+        active: &mut TextPane,
+        side: Side,
+        tab: Id,
+        doc: &Document,
+        shown: Option<&Formatted>,
+    ) {
         if self.count() >= MAX_VIEWS {
             return;
         }
@@ -230,14 +264,20 @@ impl Views {
         }
         let mut old = std::mem::replace(active, new);
         old.focus = false;
-        old.wait(doc);
+        old.wait(doc, shown);
         self.waiting.push(old);
     }
 
     /// Closes view `key` (TEXT-32); its room goes to the other half of the split that made it.
     /// When it was `active`, a view in that half becomes active and gets the keyboard. The
     /// last view stays.
-    pub fn close(&mut self, active: &mut TextPane, key: u32, doc: &Document) {
+    pub fn close(
+        &mut self,
+        active: &mut TextPane,
+        key: u32,
+        doc: &Document,
+        shown: Option<&Formatted>,
+    ) {
         if self.count() == 1 {
             return;
         }
@@ -247,7 +287,7 @@ impl Views {
         if key == active.key {
             if let Some(i) = self.waiting.iter().position(|p| p.key == heir) {
                 let mut next = self.waiting.swap_remove(i);
-                next.resume(doc);
+                next.resume(doc, shown);
                 next.focus = true;
                 *active = next;
             }
@@ -257,11 +297,17 @@ impl Views {
     }
 
     /// Makes view `key` the active one (TEXT-30).
-    fn activate(&mut self, active: &mut TextPane, key: u32, doc: &Document) {
+    fn activate(
+        &mut self,
+        active: &mut TextPane,
+        key: u32,
+        doc: &Document,
+        shown: Option<&Formatted>,
+    ) {
         if let Some(i) = self.waiting.iter().position(|p| p.key == key) {
-            active.wait(doc);
+            active.wait(doc, shown);
             std::mem::swap(active, &mut self.waiting[i]);
-            active.resume(doc);
+            active.resume(doc, shown);
         }
     }
 
@@ -287,6 +333,8 @@ pub fn show(
 ) -> Option<Option<egui::ViewportCommand>> {
     let mut action = None;
     let row_h = ui.fonts_mut(|f| f.row_height(font)).ceil() + 1.0;
+    // The formatted view's rows follow the document before any view uses them (TEXT-24).
+    open.follow_formatted(format);
     if open.views.count() == 1 {
         let resp = crate::text_view::show(ui, open, format, wrap, font);
         resp.context_menu(|ui| action = menu(ui, open));
@@ -325,7 +373,8 @@ pub fn show(
     if let Some(at) = pressed.filter(|&p| ui.ctx().layer_id_at(p) == Some(ui.layer_id()))
         && let Some(&(key, _)) = leaves.iter().find(|(_, r)| r.contains(at))
     {
-        open.views.activate(&mut open.text, key, &open.doc);
+        let shown = open.formatted_view.as_ref().and_then(|v| v.rows(&open.doc));
+        open.views.activate(&mut open.text, key, &open.doc, shown);
     }
 
     let theme = crate::theme::current(ui);
@@ -341,7 +390,8 @@ pub fn show(
         let (head, body) = rect.split_top_bottom_at_y(rect.top() + header_h);
         if !active {
             // Another view is drawn in the active one's place, and then put back.
-            open.views.activate(&mut open.text, key, &open.doc);
+            let shown = open.formatted_view.as_ref().and_then(|v| v.rows(&open.doc));
+            open.views.activate(&mut open.text, key, &open.doc, shown);
         }
         let mut child = ui.new_child(UiBuilder::new().max_rect(body).id_salt(("text-view", key)));
         let resp = crate::text_view::show(&mut child, open, format, wrap, font);
@@ -351,7 +401,12 @@ pub fn show(
             }
         });
         if !active {
-            open.views.activate(&mut open.text, active_key, &open.doc);
+            open.views.activate(
+                &mut open.text,
+                active_key,
+                &open.doc,
+                open.formatted_view.as_ref().and_then(|v| v.rows(&open.doc)),
+            );
         }
         // The header (TEXT-30, TEXT-32): the name, its ✕, the split button; the active
         // view's on the text's ground with a line along its top, the others on the window's.
@@ -392,7 +447,8 @@ pub fn show(
         }
     }
     if let Some(key) = close {
-        open.views.close(&mut open.text, key, &open.doc);
+        let shown = open.formatted_view.as_ref().and_then(|v| v.rows(&open.doc));
+        open.views.close(&mut open.text, key, &open.doc, shown);
     }
     act(open, action)
 }
@@ -442,13 +498,16 @@ impl Open {
     /// Splits the active text view (TEXT-28).
     pub fn split_text(&mut self, side: Side) {
         let tab = self.id;
-        self.views.split(&mut self.text, side, tab, &self.doc);
+        let shown = self.formatted_view.as_ref().and_then(|v| v.rows(&self.doc));
+        self.views
+            .split(&mut self.text, side, tab, &self.doc, shown);
     }
 
     /// Closes the active text view (TEXT-32).
     pub fn close_text_view(&mut self) {
         let key = self.text.key;
-        self.views.close(&mut self.text, key, &self.doc);
+        let shown = self.formatted_view.as_ref().and_then(|v| v.rows(&self.doc));
+        self.views.close(&mut self.text, key, &self.doc, shown);
     }
 }
 
@@ -765,7 +824,12 @@ mod tests {
         let newline = text::insert(&open.doc, Selection::cursor(at), "\n");
         typed(&mut open, newline);
         let new = open.text.key;
-        open.views.activate(&mut open.text, 0, &open.doc);
+        open.views.activate(
+            &mut open.text,
+            0,
+            &open.doc,
+            open.formatted_view.as_ref().and_then(|v| v.rows(&open.doc)),
+        );
         assert_eq!(open.text.scroll.top, 101, "the same text at the top");
         assert_eq!(
             open.text.sel,
@@ -773,7 +837,12 @@ mod tests {
             "the cursor on the same text, past the CRLF"
         );
         // And back: the view typed in is where it was.
-        open.views.activate(&mut open.text, new, &open.doc);
+        open.views.activate(
+            &mut open.text,
+            new,
+            &open.doc,
+            open.formatted_view.as_ref().and_then(|v| v.rows(&open.doc)),
+        );
         assert_eq!(open.text.scroll.top, 0);
     }
 
@@ -808,7 +877,12 @@ mod tests {
         let lower_right = open.text.key;
         open.text.focus = false;
         // The upper right view is active; closing it leaves the lower right one.
-        open.views.activate(&mut open.text, right, &open.doc);
+        open.views.activate(
+            &mut open.text,
+            right,
+            &open.doc,
+            open.formatted_view.as_ref().and_then(|v| v.rows(&open.doc)),
+        );
         open.close_text_view();
         assert_eq!(open.text.key, lower_right);
         assert!(open.text.focus);

@@ -388,11 +388,13 @@ fn can_reindent(src: &[u8], index: &Index, id: NodeId) -> bool {
     layout_only && !preserves_space(src, index, id)
 }
 
-fn preserves_space(src: &[u8], index: &Index, id: NodeId) -> bool {
+pub(crate) fn preserves_space(src: &[u8], index: &Index, id: NodeId) -> bool {
     let n = index.node(id);
     let head = &src[n.start as usize..n.start as usize + n.head_len as usize];
-    // Cheap byte search first; attributes are decoded only for the rare element that has it.
-    memchr::memmem::find(head, b"xml:space").is_some()
+    // Cheap byte search first, for a `:` that `xml:space` would have; attributes are decoded
+    // only for the rare element that has it.
+    memchr::memchr_iter(b':', head)
+        .any(|i| head[..i].ends_with(b"xml") && head[i + 1..].starts_with(b"space"))
         && index
             .attributes(src, id)
             .iter()
@@ -400,7 +402,7 @@ fn preserves_space(src: &[u8], index: &Index, id: NodeId) -> bool {
 }
 
 /// The `</name>` at the end of an element's source. An end tag cannot contain `<`.
-fn end_tag(element: &[u8]) -> &[u8] {
+pub(crate) fn end_tag(element: &[u8]) -> &[u8] {
     let start = memchr::memrchr(b'<', element).unwrap_or(0);
     &element[start..]
 }

@@ -19,6 +19,7 @@ mod disk_watch;
 mod engine_words;
 mod find_bar;
 mod fonts;
+mod formatted_view;
 mod goto_bar;
 mod grid;
 mod help;

@@ -312,6 +312,12 @@ impl FindBar {
             self.find(open, d);
         }
         match action {
+            // The formatted view cannot be edited (TEXT-38).
+            Some(_) if open.formatted_view.is_some() => {
+                if let Some(view) = &mut open.formatted_view {
+                    view.refused = true;
+                }
+            }
             Some(true) => self.replace_all(open),
             Some(false) => self.replace(open),
             None => {}
