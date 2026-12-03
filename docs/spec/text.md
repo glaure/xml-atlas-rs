@@ -97,7 +97,7 @@ of it.
   count. Such a file opens with word wrap on (TEXT-13) for its tab only; Alt+Z still turns
   it off there, and the setting for other files stays as it was. A notice above the views
   says the file is minified and offers Format (FMT-1), which is one undo step and saves
-  nothing by itself, and Dismiss. A file that is not well-formed gets the notice without
+  nothing by itself, *Show formatted* (TEXT-24), and Dismiss. A file that is not well-formed gets the notice without
   Format (FMT-7). After a Format, from the notice or the Edit menu, the notice goes, and the
   tab wraps as the setting says. Undoing the Format brings neither back. Telling a minified
   file costs 1.8 ms on the 100 MiB fixture and 5.8 ms on 300 MiB (release build, once when
@@ -118,10 +118,6 @@ of it.
   not found leaves Hack and says so in the log. Listing the fonts takes about 0.6 s for this
   machine's 53 monospaced families, on a thread of its own while the dialog shows that it
   is looking. XML Marker has Options > Font (XM-2).
-- **TEXT-24** `[planned]` (after 1.0) A formatted view: the text view shows a minified file
-  indented, built from the index for the lines on screen, without changing the file. While
-  it is shown, the text cannot be typed into; tree and grid jump into it as into the text.
-  It is an exception to "no read-only mode" below, to be decided when it is built.
 - **TEXT-11** `[done]` What is clicked inside the selection gets a second, outlined highlight
   of its own, inside the first (XM-37): a grid row or a cell that stands for a child element,
   and in the tree a text row or an attribute row (just its `name="value"`).
@@ -244,6 +240,64 @@ of it.
   `main` 80 to 84 µs; with headers, two views 147 to 156 µs, three 211 to 215 µs, four 209
   to 216 µs.
 
+### Formatted view (D52)
+
+- **TEXT-24** `[planned]` A formatted view: View > Formatted view shows the tab's document
+  indented, as Format would write it, without changing a byte of it. It is for a minified
+  file above all, but works for any well-formed document. It is a choice per tab, for all
+  its views, as word wrap is (TEXT-29). The minified notice (TEXT-23) offers *Show
+  formatted*. Nothing turns it on by itself, and it is not remembered after quitting. While
+  it is on, the View entry is checked and a notice above the views says *Formatted view: the
+  file's text is not changed* with *Show the file's text*, which turns it off.
+- **TEXT-37** `[planned]` What it shows. The rows read as Format's result would, with the
+  Format options in force (FMT-10, FMT-11, or the document's own, FMT-15), except that
+  comments are always shown and text is never trimmed, whatever *Remove comments* and *Trim
+  text* say (FMT-12, FMT-13): the view shows the file, not a cleaned copy. Each character
+  shown is one of the file's own, in the file's order, but for the line breaks and indents
+  the view adds where Format would add them; whitespace that Format would replace is not
+  shown. Text, CDATA, mixed content and `xml:space="preserve"` are shown as they are in the
+  file, with their own line breaks (FMT-2, FMT-3). A test formats the corpus with Format
+  and checks that the view's rows are the same lines. Colours are as in the text (TEXT-2,
+  TEXT-3). Word wrap does not apply: Alt+Z and View > Word wrap are greyed out while the
+  view is on, and a long row, such as a long text, scrolls sideways (TEXT-5).
+- **TEXT-38** `[planned]` It cannot be typed into. Typing, Enter, Backspace, Delete, Cut,
+  Paste, Replace and the input method change nothing in it, and the first such key shows a
+  note in the notice: *The formatted view cannot be edited*, with *Show the file's text* and
+  *Format* (FMT-1, one undo step, after which the file's text is shown). Everything else
+  that changes the document works as before, and the view follows: tree and grid edits,
+  Format, Compact, undo and redo (one history, TEXT-31), and the agents' changes (D28).
+  Selecting, Copy, Select All, Find, Go to line, the problems list, bookmarks and XPath
+  work as in the file's text. This is the one exception to "no read-only mode" (Decided).
+- **TEXT-39** `[planned]` Line numbers. The gutter numbers the view's rows from 1, in a
+  dimmer colour than the file's line numbers, so that they are not taken for them. The
+  status bar, the problems list, Go to line (TEXT-27) and the CLI keep giving the file's
+  line and column: in a file of one line, *Line 1, column 523,411*. Go to line goes to that
+  place in the file and shows the row that holds it.
+- **TEXT-40** `[planned]` Positions. The cursor, the text selection and every mark stay byte
+  offsets in the file (D19). A place in an added line break or indent is the file's
+  position between the two nodes it separates. A click on a row selects the innermost
+  element of its first non-blank character (TEXT-7). Tree, grid, Find and the problems list
+  scroll the active view to the row with what they show, highlighted as in the text (TEXT-6,
+  TEXT-11). Turning the view on or off keeps the selected element and the cursor, and the
+  element at the top of the view stays at the top.
+- **TEXT-41** `[planned]` Copy copies the selection as shown, with the added line breaks and
+  indents, in the file's line-ending style (FMT-5; LF for a file of one line).
+- **TEXT-42** `[planned]` A document that is not well-formed has no formatted view, as it
+  cannot be formatted (FMT-7): View > Formatted view is greyed out and says why on hover,
+  and the minified notice does not offer it. If the document stops being well-formed while
+  the view is on, by an undo or an agent's change, the tab goes back to the file's text and
+  the notice says why. The view does not come back by itself.
+- **TEXT-43** `[planned]` Only a document's own tab has it; in compare and merge tabs it is
+  greyed out (TEXT-34).
+- **TEXT-44** `[planned]` Cost. Opening a file does no more than before. Turning the view on
+  reads the index once and keeps, every few thousand nodes, the row that node starts on:
+  not a row per node, and no formatted copy of the text. A frame finds the first node on
+  screen through those marks and builds only the rows it shows (`AGENTS.md` rule 2); an
+  edit works out the marks again from the changed node on. Goals, measured in the build's
+  pull request on the 100 MiB fixture and on a compacted copy of it (release build): turning
+  the view on in under 100 ms and under 10 MB, and a frame while scrolling within a few
+  tenths of a millisecond of the file's text view (TEXT-36).
+
 ## Acceptance tests
 
 - Open a file whose comments contain umlauts and CJK characters: no crash, text is intact.
@@ -293,6 +347,19 @@ of it.
   text without it; Ctrl+Z brings it back in both, and the file saves byte for byte as before.
 - Open a compare tab: View > Split is greyed out.
 
+- Compact the 100 MiB fixture into a new file with `xml-atlas-cli compact` and open it: the
+  minified notice offers *Show formatted*. Click it: the text is indented as Format would
+  make it, the gutter numbers rows, the tab has no ` *`. Type a letter: nothing is typed, and
+  the notice says the view cannot be edited. Click `order` 100,000 in the tree: the view
+  shows its row, highlighted, and the status bar says line 1 and its column. *Show the
+  file's text*: the one long line, at the same element. Save: the file is byte for byte as
+  before.
+- In the formatted view of a minified copy of `utf8_bom_crlf.xml`, rename `Söhne`'s
+  element in the tree: its row shows the new name; Ctrl+Z puts the old one back. Select two
+  rows and copy: the clipboard holds them indented, with a line break between them.
+- Break a minified file by typing `<` into its text: View > Formatted view is greyed out and
+  says why.
+
 ## Seen in the reference programs
 
 Details and limits in `reference.md`.
@@ -329,10 +396,23 @@ Details and limits in `reference.md`.
 - Enter keeps the line's indentation; Tab inserts one indent from the Format options, not a
   tab character. (Owner, 2026-11-15.)
 - The text is editable as soon as a file opens; there is no read-only mode. (Owner,
-  2026-11-15.)
+  2026-11-15.) The formatted view is the one exception (TEXT-38). (Owner, 2026-12-03.)
 - Undo goes word by word while typing (TEXT-20), as code editors do. (Owner, 2026-11-15.)
 - A font, style and size for the text, the tree and the grid, monospaced fonts only
   (TEXT-25). (Owner, 2026-11-17: first the text view only, then all three, for
   readability.)
 - Minified files open wrapped, with a notice that offers Format (TEXT-23); a formatted view
   that leaves the file as it is comes after 1.0 (TEXT-24). (Owner, 2026-11-17.)
+- The formatted view cannot be typed into; it is turned on from View > Formatted view, for
+  any well-formed document, or from the minified notice, never by itself; its gutter
+  numbers its rows, and the status bar keeps the file's line and column (TEXT-24 to
+  TEXT-44, D52). (Owner, 2026-12-03.)
+
+## Questions
+
+- Should each view of a split choose for itself, so that the file's text and the formatted
+  view can be seen side by side? TEXT-24 makes it one choice per tab, as word wrap is.
+- Should Copy in the formatted view copy the file's own bytes instead of what is shown
+  (TEXT-41)?
+- Should a setting open minified files in the formatted view, once it has been used for a
+  while?

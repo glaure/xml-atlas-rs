@@ -179,7 +179,7 @@ How the views are laid out, and how the window looks.
     tree and give the tree the arrow keys.
   - *View*: Layout> (Grid above text, Text above grid, Reset layout) | Grid, Diagram, Cell
     pane | Attributes in the tree, Expand the tree on a click in the text, Collapse the tree
-    | Word wrap | Toolbar, Font, Theme>.
+    | Word wrap, Formatted view (TEXT-24) | Toolbar, Font, Theme>.
   - *Navigate*: Drill Up, Drill Down | Go to reference target, Go to line | Next tab,
     Previous tab | the bookmarks (TREE-15).
   - *Tools*: XPath | Format, Compact, Format options | References> (Resolve references,
