@@ -125,6 +125,7 @@ How the views are laid out, and how the window looks.
   keeps references, their preview and its tree, as shortcuts to the same settings; *Allow AI
   agents* and *Light style* are only in Settings. Not in Settings: the recent files, window and pane sizes, the find
   options (`docs/decisions.md`, D31).
+  How the window looks is WIN-15.
 - **WIN-12** `[built]` Settings > Appearance shows how each theme looks: above each of
   *Follow system*, *Light*, *Dark*, *Soft grey* and *Classic* a small example window with
   menu, toolbar, tree, coloured text, the selected element, grid and status bar, in that
@@ -132,6 +133,37 @@ How the views are laid out, and how the window looks.
   light style. A click on an example chooses it. The examples are drawn from the themes,
   not stored as images. On a screen too low for the section, it scrolls.
 
+- **WIN-15** `[planned]` Settings looks like VS Code's settings (`docs/decisions.md`, D50):
+  - *Window:* it stays a window over the main one, which can be moved and resized. It opens
+    at about 80% of the main window's width and height, and never smaller than its least
+    size. Its size is not remembered (D38).
+  - *Search:* a field across the top, *Search settings*, which has the keys as soon as the window
+    opens. Every word typed must appear, case ignored, in a setting's section, name or
+    description, in the language shown. While the field has text, the page lists the
+    matching settings of every section, each group under its section's title, and the
+    list on the left shows only the sections that have a match; a click on one scrolls to
+    its group. With no match the page says *No settings found*. Escape empties the field,
+    and the section chosen before shows again.
+  - *Sections:* the list on the left names them as plain text; the one shown is bold and
+    marked. One section is shown at a time, under its title, as now.
+  - *A setting* is a block. Its first line is the section in normal weight and the name in
+    bold, *Views: **Word wrap in every tab***. Under it a description in weak text says what
+    the setting does, and under that is its control, left-aligned and no wider than it needs.
+    A block under the pointer gets a faint background. On/off settings are a checkbox with
+    the description as its label; choices without pictures (the layout, the language)
+    are a drop-down; the theme and the light style keep their examples (WIN-12). The notes
+    under today's sections become the descriptions of the settings they explain.
+  - *Changed:* a setting that is not at its default has a 2-pixel accent bar along the
+    left of its block. Its right-click menu has *Reset setting*, greyed out with the reason
+    when it is at its default. *Reset to defaults* stays under each section. Changes apply and
+    are saved at once, as now (WIN-11).
+  - The settings, by section: *Appearance:* Theme, Light style, Font (the font and size,
+    *Choose…*), Toolbar. *Localization:* Language (LANG-6). *Views:* Layout, Attributes in
+    the tree, Expand the tree on a click in the text, Grid, Cell pane, Diagram, Word wrap in
+    every tab. *References:* Resolve references, Preview, Preview tree, Rules files (the
+    list of REF-13 as one block). *Format:* Indent, Attributes in a tag line, Remove
+    comments, Trim text. *Updates:* Check for newer versions (with when it last checked and
+    *Check now*). *AI agents:* Allow AI agents (MCP).
 - **WIN-13** `[built]` Keys in menus, context menus and tooltips (D37) are set to the right
   of the entry, aligned, and read as the platform names them: Cmd for Ctrl on macOS. Each
   label is made from the shortcut its handler takes (`apps/xml-atlas/src/keys.rs`). Ctrl+Q is
@@ -174,6 +206,12 @@ How the views are laid out, and how the window looks.
   window follows within a moment.
 - In Settings > Appearance click the picture of Dark: the window turns dark. Click the
   picture of Classic: the pictures of Light and of Follow system's left half change with it.
+- Open Settings and type `wrap`: Views: Word wrap in every tab is listed, under Views, and
+  the list on the left shows Views only. Press Escape: the section from before is back.
+  Type `zzz`: *No settings found*.
+- In Settings > Views turn on Diagram: an accent bar appears at its left. Right-click it,
+  *Reset setting*: the bar is gone and the grid is back. In German, the same search with
+  `Zeilenumbruch` finds the same setting.
 - Press F1: the help window opens, its text wraps with the window's width and scrolls. Help >
   About XML Atlas shows the version the package was built as; its links open in the browser.
 - Turn on *Allow AI agents (MCP)* in Settings and connect Claude Code with `xml-atlas-cli mcp
