@@ -79,6 +79,10 @@ Version 1.5, for Windows, Linux and macOS. What it does:
 - XPath 1.0 queries (Tools > XPath, and `xml-atlas-cli xpath`): checked as you type, the
   nodes in a list to step through, or a count, sum or text; well under a second on a
   300 MiB file. Agents have them too.
+- Validation against an XML Schema (XSD 1.0 and 1.1): the schema the document names, or
+  one chosen in File > Settings > Schemas, checked by itself after each pause in typing,
+  with the errors in the problems list. Nothing is fetched from the web. Also
+  `xml-atlas-cli validate`, and agents get the errors too.
 - A diagram of the document's structure (View > Diagram): one box per path of element
   names with how many there are, their attributes and whether they hold text; a click goes
   to the elements. A *Levels* control collapses it to a depth, and Find's match and XPath's

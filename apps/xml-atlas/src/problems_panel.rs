@@ -33,7 +33,7 @@ pub fn show(ui: &mut Ui, open: &mut Open) {
             for i in rows {
                 let p = &open.problems[i];
                 let line = open.doc.line_of(p.offset);
-                let column = column_of(open, p.offset);
+                let column = open.doc.column_of(p.offset);
                 let text = lang.problems_entry(
                     &(line + 1).to_string(),
                     &(column + 1).to_string(),
@@ -49,6 +49,9 @@ pub fn show(ui: &mut Ui, open: &mut Open) {
                 });
             }
         });
+    if open.validation.more > 0 {
+        ui.label(RichText::new(lang.problems_more_schema(open.validation.more as u64)).weak());
+    }
     if let Some(i) = go {
         go_to(open, i);
     }
@@ -85,16 +88,6 @@ pub fn color(visuals: &Visuals, severity: Severity) -> Color32 {
 
 fn count(problems: &[Problem], severity: Severity) -> usize {
     problems.iter().filter(|p| p.severity == severity).count()
-}
-
-/// Zero-based column of byte `offset`, in characters.
-fn column_of(open: &Open, offset: u64) -> usize {
-    let line = open.doc.line_of(offset);
-    let start = open.doc.line_starts[line] as usize;
-    let end = (offset as usize).min(open.doc.src.len());
-    String::from_utf8_lossy(&open.doc.src[start..end])
-        .chars()
-        .count()
 }
 
 /// The byte after the character that starts at `at`; one byte on if that is not UTF-8.

@@ -18,7 +18,8 @@ use serde_json::{Map, Value, json};
 use xml_atlas_engine::command::{self, CommandError, Direction as MoveDirection};
 use xml_atlas_engine::find::{self as find_text, Direction, FindOptions, Finder};
 use xml_atlas_engine::grid::{Cell, Column, Grid};
-use xml_atlas_engine::problems::Severity;
+use xml_atlas_engine::problems::{Message, Problem, Severity};
+use xml_atlas_engine::schema::{self, SchemaList};
 use xml_atlas_engine::xml::{NodeId, NodeKind};
 use xml_atlas_engine::{Document, Edit, EditError, FormatOptions, StepName};
 
@@ -42,6 +43,14 @@ const XPATH_VALUE_CHARS: usize = 200;
 /// How long `xpath` may run before it is stopped. In the window it runs on the window's
 /// thread, so an expression that walks the document for each node must not freeze it.
 pub const XPATH_TIME_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// The note of `problems` when schema errors past [`xml_atlas_engine::schema::MAX_ERRORS`] were
+/// only counted.
+pub const MORE_SCHEMA_ERRORS: &str = "There are more schema errors than are listed.";
+/// The note of `problems` when the document was not validated.
+const NOT_WELL_FORMED: &str = "Not validated against its schema: the document is not well-formed.";
+/// The note of `problems` while the window validates the document.
+pub const VALIDATING: &str = "The document is being validated; call again for its schema errors.";
 
 /// A tool: its name, what it does, and its arguments as a JSON Schema object.
 pub struct Tool {
@@ -77,6 +86,33 @@ pub trait Documents {
     fn ids(&self) -> Vec<u64>;
     fn get(&self, id: u64) -> Option<&Document>;
     fn get_mut(&mut self, id: u64) -> Option<&mut Document>;
+
+    /// The schema errors of a document (XSD-11), and a note when they are not final. Here
+    /// the document is validated now, against the schemas File > Settings > Schemas and the
+    /// document name; the window gives those of its last run instead.
+    fn schema_problems(&self, id: u64) -> (Vec<Problem>, Option<&'static str>) {
+        let Some(d) = self.get(id) else {
+            return (Vec::new(), None);
+        };
+        let list = bridge::settings_file()
+            .and_then(|f| SchemaList::load(f.parent()?).ok())
+            .unwrap_or_default();
+        let sources = schema::sources(d, &list);
+        if sources == schema::Sources::None {
+            return (Vec::new(), None);
+        }
+        let (read, outcome) = schema::check(d, &sources, &list.web);
+        let mut all = read.problems;
+        match outcome {
+            schema::Outcome::Checked { problems, more } => {
+                all.extend(problems);
+                let note = (more > 0).then_some(MORE_SCHEMA_ERRORS);
+                (all, note)
+            }
+            schema::Outcome::NotWellFormed => (all, Some(NOT_WELL_FORMED)),
+            _ => (all, None),
+        }
+    }
 
     /// Runs `f`, a change, on a document; `None` when there is none of that number. The
     /// window runs it through its own edit path, so that its views follow (D28).
@@ -265,7 +301,8 @@ pub fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "problems",
-            description: "The document's errors and warnings, with line and column.",
+            description: "The document's errors and warnings, with line and column; also those \
+                          against its XML Schema, of kind `schema`.",
             schema: object(page(props(&[("document", &document)])), &["document"]),
             read_only: true,
         },
@@ -451,7 +488,10 @@ pub fn call(
         "problems" => {
             let d = doc(docs, number(args, "document")?)?;
             let (offset, limit) = page(args);
-            let all = d.problems();
+            let mut all = d.problems();
+            let (schema, note) = docs.schema_problems(number(args, "document")?);
+            all.extend(schema);
+            all.sort_by_key(|p| p.offset);
             let shown: Vec<Value> = all
                 .iter()
                 .skip(offset)
@@ -460,13 +500,18 @@ pub fn call(
                     let (line, column) = position(d, p.offset as usize);
                     json!({
                         "severity": if p.severity == Severity::Error { "error" } else { "warning" },
+                        "kind": kind(&p.message),
                         "line": line,
                         "column": column,
                         "message": p.message.to_string(),
                     })
                 })
                 .collect();
-            Ok(json!({"total": all.len(), "problems": shown}))
+            let mut out = json!({"total": all.len(), "problems": shown});
+            if let Some(note) = note {
+                out["note"] = json!(note);
+            }
+            Ok(out)
         }
         "set_text" => {
             let text = string(args, "text")?;
@@ -881,6 +926,18 @@ fn save(d: &mut Document, path: &Path) -> Result<Value, ToolError> {
 }
 
 /// Line and column of byte `at`, both from 1.
+/// What a problem is about, for an agent to tell them apart.
+fn kind(message: &Message) -> &'static str {
+    match message {
+        Message::Parse(_) => "parse",
+        Message::IgnoredEncoding(_)
+        | Message::InvalidBytes { .. }
+        | Message::SavedAsUtf8 { .. } => "encoding",
+        Message::Reference { .. } => "reference",
+        Message::Schema(_) | Message::SchemaUnusable { .. } => "schema",
+    }
+}
+
 fn position(d: &Document, at: usize) -> (usize, usize) {
     (
         d.line_of(at as u64) + 1,

@@ -39,6 +39,7 @@ pub mod references;
 pub mod repeat;
 pub mod rules_folder;
 pub mod rules_text;
+pub mod schema;
 pub mod structure;
 pub mod text;
 pub mod tree;
@@ -632,6 +633,15 @@ impl Document {
         self.line_starts
             .partition_point(|&s| s <= offset)
             .saturating_sub(1)
+    }
+
+    /// Zero-based column of byte `offset` on its line, in characters.
+    pub fn column_of(&self, offset: u64) -> usize {
+        let start = self.line_starts[self.line_of(offset)] as usize;
+        let end = (offset as usize).min(self.src.len());
+        String::from_utf8_lossy(&self.src[start..end.max(start)])
+            .chars()
+            .count()
     }
 
     /// Bytes of line `n` without the line terminator.

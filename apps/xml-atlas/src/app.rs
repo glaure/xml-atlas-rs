@@ -28,7 +28,7 @@ use crate::tool_icons::{self, Tool};
 use crate::update::{self, Notice};
 use crate::{problems_panel, tree};
 use xml_atlas_engine::grid::Grid;
-use xml_atlas_engine::problems::{Problem, Severity};
+use xml_atlas_engine::problems::{Message, Problem, Severity};
 use xml_atlas_engine::references::{self, Rules};
 use xml_atlas_engine::rules_folder::Library;
 
@@ -109,6 +109,8 @@ pub struct App {
     settings_window: crate::settings_window::SettingsWindow,
     /// The rules files in the configuration folder (REF-13).
     rules_files: crate::rules_files::RulesFiles,
+    /// The schemas of Settings > Schemas (XSD-2).
+    pub(crate) schema_files: crate::validation::SchemaFiles,
     /// The update check under way (PKG-7, D30).
     updates: update::Checker,
     /// What the last update check found, in the status bar until it is closed.
@@ -274,6 +276,8 @@ pub struct Open {
     pub edit_rules: Option<PathBuf>,
     /// References that find nothing, as of the last check.
     reference_problems: Vec<Problem>,
+    /// Validation against the document's XML Schema (XSD-3): its worker, problems and status.
+    pub validation: crate::validation::Validation,
     /// When to check the references again: typing waits for a pause.
     pub(crate) references_due: Option<Instant>,
     /// The reference preview of the selected element (REF-5), kept until it changes.
@@ -479,6 +483,9 @@ impl App {
             merge_tool: None,
             revisions: None,
             settings_window: Default::default(),
+            schema_files: crate::validation::SchemaFiles::new(
+                crate::settings::path().as_deref().and_then(Path::parent),
+            ),
             rules_files: crate::rules_files::RulesFiles::new(
                 crate::settings::path().as_deref().and_then(Path::parent),
             ),
@@ -1910,6 +1917,7 @@ impl App {
         let before = self.settings.clone();
         let rules = crate::settings_window::RulesList {
             files: &mut self.rules_files,
+            schemas: Some(&mut self.schema_files),
             document: self.docs.active().and_then(|o| o.doc.path.as_deref()),
         };
         let request =
@@ -2214,6 +2222,7 @@ impl App {
 
     fn status_text(&mut self, ui: &mut Ui) {
         let lang = self.lang();
+        let mut choose_schema = false;
         ui.horizontal(|ui| {
             if let Some(l) = self.loading.first() {
                 ui.spinner();
@@ -2285,7 +2294,62 @@ impl App {
                     problems_panel::go_to(open, i);
                 }
             }
+            if validation_status(ui, open, lang) {
+                choose_schema = true;
+            }
         });
+        if choose_schema {
+            self.settings_window
+                .show_section(crate::settings_window::Section::Schemas);
+        }
+    }
+}
+
+/// What the status bar says of the tab's validation (XSD-6); `true` when it was clicked to
+/// choose a schema.
+fn validation_status(ui: &mut Ui, open: &mut Open, lang: Lang) -> bool {
+    use crate::validation::Status;
+    let text = match &open.validation.status {
+        Status::Off => return false,
+        Status::NoSchema => lang.status_schema_none().to_owned(),
+        Status::Validating => lang.status_schema_validating().to_owned(),
+        Status::Valid(names) => lang.status_schema_valid(names),
+        Status::Errors(n) => lang.status_schema_errors(*n as u64),
+        Status::NotWellFormed => lang.status_schema_not_well_formed().to_owned(),
+    };
+    ui.label(RichText::new("  ·  ").weak());
+    match &open.validation.status {
+        Status::NoSchema => ui
+            .link(RichText::new(text).weak())
+            .on_hover_text(lang.status_schema_choose())
+            .clicked(),
+        Status::Errors(_) => {
+            let first = open.problems.iter().position(|p| {
+                matches!(
+                    p.message,
+                    Message::Schema(_) | Message::SchemaUnusable { .. }
+                )
+            });
+            let color = ui.visuals().error_fg_color;
+            if ui
+                .link(RichText::new(text).color(color))
+                .on_hover_text(lang.status_schema_first())
+                .clicked()
+                && let Some(i) = first
+            {
+                problems_panel::go_to(open, i);
+            }
+            false
+        }
+        Status::Validating => {
+            ui.spinner();
+            ui.label(RichText::new(text).weak());
+            false
+        }
+        _ => {
+            ui.label(RichText::new(text).weak());
+            false
+        }
     }
 }
 
@@ -2439,6 +2503,14 @@ impl eframe::App for App {
         let library = self.rules_in_use();
         for open in self.docs.iter_mut() {
             open.set_references(library.as_ref());
+        }
+        let schemas = self.settings.schemas.then_some(&self.schema_files.list);
+        let active = self.docs.active().map(|o| o.id);
+        for open in self.docs.iter_mut() {
+            let shown = Some(open.id) == active;
+            if open.validation.update(&ctx, &open.doc, schemas, shown) {
+                open.update_problems();
+            }
         }
 
         if self.compare_views(ui) || self.merge_views(ui) {
@@ -2607,6 +2679,7 @@ impl Open {
             rules_status: Default::default(),
             edit_rules: None,
             reference_problems: Vec::new(),
+            validation: Default::default(),
             references_due: None,
             reference_preview: None,
             reference_choices: Vec::new(),
@@ -2715,6 +2788,7 @@ impl Open {
     fn update_problems(&mut self) {
         let mut all = self.doc.problems();
         all.extend(self.reference_problems.iter().cloned());
+        all.extend(self.validation.problems.iter().cloned());
         all.sort_by_key(|p| p.offset);
         self.problems = all;
     }

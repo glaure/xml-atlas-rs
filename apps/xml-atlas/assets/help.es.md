@@ -80,6 +80,22 @@ Bajo el menú están Nuevo, Abrir, Guardar, Cortar, Copiar, Pegar, Deshacer, Reh
 - Mientras se ejecuta una consulta larga aparece un indicador de actividad. Pulse Detener para interrumpirla. Tras una edición, Intro vuelve a ejecutar la consulta.
 - Los nombres sin prefijo también coinciden con elementos del espacio de nombres predeterminado del elemento raíz. El espacio en blanco entre elementos no cuenta como nodo.
 
+## Esquemas
+
+- Un documento que nombra su esquema XML en `xsi:schemaLocation` o
+  `xsi:noNamespaceSchemaLocation` se comprueba solo: al abrirlo y tras cada pausa al
+  escribir. Una ubicación relativa se busca en la carpeta del documento.
+- Los errores van a la lista de problemas, precedidos de *Esquema:*, en el elemento o
+  atributo al que se refieren. La barra de estado dice *Válido*, cuántos errores de esquema
+  hay o *Sin esquema*; un clic lleva al primer error o a Configuración > Esquemas.
+- Configuración > Esquemas lista esquemas que se usan en lugar del que nombra un documento:
+  Añadir… uno e indicar sus documentos en «Usar para», como con los archivos de reglas. Se
+  usa el primero activado que nombra el documento.
+- No se descarga nada. Un esquema que importa `https://…` se lee de una copia local: asigne
+  el inicio de la dirección a una carpeta en Direcciones web.
+- `xml-atlas-cli validate FILE` hace lo mismo en la línea de órdenes; `--schema` indica
+  el esquema.
+
 ## Comparar archivos
 
 - Herramientas > Comparar con… compara la estructura del documento con la de otro archivo. Un archivo y su copia con formato no presentan diferencias: se ignoran los espacios en blanco entre etiquetas, el orden de los atributos, las comillas, los finales de línea, la codificación y las distintas maneras de escribir un mismo carácter.
@@ -153,7 +169,7 @@ Los agentes pueden leer elementos, tablas de elementos hijos, líneas de texto, 
 
 ## Configuración
 
-Archivo > Configuración… (Ctrl+,) reúne todos los ajustes en una ventana: apariencia, localización, vistas, referencias, opciones de formato, actualizaciones y agentes de IA. Los cambios se aplican de inmediato. En Apariencia se muestra un ejemplo de cada tema; haga clic en uno para usarlo.
+Archivo > Configuración… (Ctrl+,) reúne todos los ajustes en una ventana: apariencia, localización, vistas, referencias, esquemas, opciones de formato, actualizaciones y agentes de IA. Los cambios se aplican de inmediato. En Apariencia se muestra un ejemplo de cada tema; haga clic en uno para usarlo.
 
 El campo de arriba busca un ajuste en todas las secciones por su nombre o descripción; Esc lo vacía. Un ajuste que no tiene su valor predeterminado lleva una barra a la izquierda; haga clic derecho y elija Restablecer este ajuste para devolverlo.
 

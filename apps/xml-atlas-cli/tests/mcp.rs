@@ -183,3 +183,47 @@ fn an_agent_works_in_the_window() {
         "\u{feff}<r>\r\n  <a n=\"Bäume\"/>\r\n</r>\r\n"
     );
 }
+
+/// `problems` gives the errors against the schema the document names, of kind `schema`
+/// (XSD-11).
+#[test]
+fn an_agent_gets_the_schema_errors() {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("mcp-schema");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("menge.xsd"),
+        "<xs:schema xmlns:xs=\"http://www.w3.org/2001/XMLSchema\">\
+         <xs:element name=\"Größe\" type=\"xs:positiveInteger\"/></xs:schema>",
+    )
+    .unwrap();
+    let path = dir.join("größe.xml");
+    std::fs::write(
+        &path,
+        "\u{feff}<?xml version=\"1.0\"?>\r\n<Größe \
+         xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" \
+         xsi:noNamespaceSchemaLocation=\"menge.xsd\">-3</Größe>\r\n",
+    )
+    .unwrap();
+    let mut c = Client::start_with(&["mcp"], Some(&dir.join("config/settings.toml")));
+    c.request(
+        "initialize",
+        json!({
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {"name": "test", "version": "1"},
+        }),
+    );
+    let doc = c.tool("open", json!({"path": path}))["document"].clone();
+    let problems = c.tool("problems", json!({"document": doc}));
+    assert_eq!(problems["total"], 1, "{problems}");
+    let p = &problems["problems"][0];
+    assert_eq!(
+        (p["kind"].as_str(), p["line"].as_u64()),
+        (Some("schema"), Some(2)),
+        "{p}"
+    );
+    assert!(
+        p["message"].as_str().unwrap().starts_with("Schema: "),
+        "{p}"
+    );
+}

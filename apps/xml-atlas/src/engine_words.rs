@@ -13,6 +13,7 @@ use xml_atlas_engine::references::check::{Remark, RuleName};
 use xml_atlas_engine::references::{Invalid, PathPart, Reason};
 use xml_atlas_engine::rules_folder::{FolderError, ListFault, Unusable};
 use xml_atlas_engine::rules_text::TextError;
+use xml_atlas_engine::schema::Fault;
 use xml_atlas_engine::text::GoToError;
 use xml_atlas_engine::xml::{IllFormedError, ParseError, ParseReason, SyntaxError};
 use xml_atlas_engine::xpath::{
@@ -217,6 +218,22 @@ pub fn problem(lang: Lang, message: &Message) -> String {
         Message::Reference { reference, why } => {
             lang.problem_reference(&escaped(reference), &reference_reason(lang, why))
         }
+        // The validator's words stay English (XSD-4).
+        Message::Schema(text) => lang.problem_schema(text),
+        Message::SchemaUnusable { location, why } => {
+            lang.problem_schema_unusable(location, &schema_fault(lang, why))
+        }
+    }
+}
+
+/// Why a schema cannot be used (XSD-5).
+fn schema_fault(lang: Lang, fault: &Fault) -> String {
+    match fault {
+        Fault::NotFound => lang.schema_not_found().into(),
+        Fault::Unreadable(e) => lang.schema_unreadable(e),
+        Fault::Invalid(e) => lang.schema_invalid(e),
+        Fault::NotFetched => lang.schema_not_fetched().into(),
+        Fault::NoFolder => lang.schema_no_folder().into(),
     }
 }
 

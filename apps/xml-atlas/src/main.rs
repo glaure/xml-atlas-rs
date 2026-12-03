@@ -56,6 +56,7 @@ mod theme_preview;
 mod tool_icons;
 mod tree;
 mod update;
+mod validation;
 mod xpath_bar;
 mod zebra;
 

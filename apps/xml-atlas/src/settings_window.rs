@@ -18,6 +18,7 @@ use crate::rules_files::RulesFiles;
 use crate::settings::{Layout, LightStyle, Settings, ThemeChoice};
 use crate::theme::Theme;
 use crate::theme_preview::choice;
+use crate::validation::SchemaFiles;
 
 /// Width of the list of sections on the left.
 const SECTIONS_WIDTH: f32 = 150.0;
@@ -47,6 +48,7 @@ pub enum Section {
     Localization,
     Views,
     References,
+    Schemas,
     Format,
     Updates,
     Agents,
@@ -71,6 +73,9 @@ pub enum Setting {
     Preview,
     PreviewTree,
     RulesFiles,
+    SchemaValidate,
+    SchemaFiles,
+    SchemaWeb,
     Indent,
     MaxAttributes,
     RemoveComments,
@@ -88,9 +93,11 @@ pub enum Request {
     CheckForUpdates,
 }
 
-/// What Settings > References shows: the rules files, and the document they may be for.
+/// What Settings > References and Settings > Schemas show: the rules files, the schemas
+/// (`None` in tests that need none), and the document they may be for.
 pub struct RulesList<'a> {
     pub files: &'a mut RulesFiles,
+    pub schemas: Option<&'a mut SchemaFiles>,
     pub document: Option<&'a std::path::Path>,
 }
 
@@ -120,11 +127,12 @@ struct Block<'a, 'b> {
 
 impl Section {
     /// Every section, in the order the window lists them.
-    pub const ALL: [Section; 7] = [
+    pub const ALL: [Section; 8] = [
         Section::Appearance,
         Section::Localization,
         Section::Views,
         Section::References,
+        Section::Schemas,
         Section::Format,
         Section::Updates,
         Section::Agents,
@@ -136,6 +144,7 @@ impl Section {
             Section::Localization => lang.settings_localization(),
             Section::Views => lang.settings_views(),
             Section::References => lang.settings_references(),
+            Section::Schemas => lang.settings_schemas(),
             Section::Format => lang.settings_format(),
             Section::Updates => lang.settings_updates(),
             Section::Agents => lang.settings_agents(),
@@ -170,6 +179,8 @@ impl Section {
                 settings.reference_preview = d.reference_preview;
                 settings.preview_tree = d.preview_tree;
             }
+            // The switch only: the list is the user's.
+            Section::Schemas => settings.schemas = d.schemas,
             Section::Format => settings.format = d.format,
             // When it last asked, and what it told, are not settings to reset.
             Section::Updates => settings.update_check = d.update_check,
@@ -187,7 +198,7 @@ impl Section {
 
 impl Setting {
     /// Every setting, by section, in the order the window shows them.
-    pub const ALL: [Setting; 22] = [
+    pub const ALL: [Setting; 25] = [
         Setting::Theme,
         Setting::LightStyle,
         Setting::Font,
@@ -204,6 +215,9 @@ impl Setting {
         Setting::Preview,
         Setting::PreviewTree,
         Setting::RulesFiles,
+        Setting::SchemaValidate,
+        Setting::SchemaFiles,
+        Setting::SchemaWeb,
         Setting::Indent,
         Setting::MaxAttributes,
         Setting::RemoveComments,
@@ -221,6 +235,7 @@ impl Setting {
                 Section::Views
             }
             References | Preview | PreviewTree | RulesFiles => Section::References,
+            SchemaValidate | SchemaFiles | SchemaWeb => Section::Schemas,
             Indent | MaxAttributes | RemoveComments | TrimText => Section::Format,
             UpdateCheck => Section::Updates,
             Agents => Section::Agents,
@@ -245,6 +260,9 @@ impl Setting {
             Setting::Preview => lang.switch_preview(),
             Setting::PreviewTree => lang.switch_preview_tree(),
             Setting::RulesFiles => lang.settings_rules_files(),
+            Setting::SchemaValidate => lang.settings_schema_validate(),
+            Setting::SchemaFiles => lang.settings_schema_files(),
+            Setting::SchemaWeb => lang.settings_schema_web(),
             Setting::Indent => lang.settings_format_indent(),
             Setting::MaxAttributes => lang.settings_format_attributes(),
             Setting::RemoveComments => lang.settings_format_remove_comments(),
@@ -273,6 +291,9 @@ impl Setting {
             Setting::Preview => lang.switch_preview_hint(),
             Setting::PreviewTree => lang.switch_preview_tree_hint(),
             Setting::RulesFiles => lang.rules_note(),
+            Setting::SchemaValidate => lang.setting_about_schema_validate(),
+            Setting::SchemaFiles => lang.setting_about_schema_files(),
+            Setting::SchemaWeb => lang.setting_about_schema_web(),
             Setting::Indent => lang.setting_about_indent(),
             Setting::MaxAttributes => lang.setting_about_max_attributes(),
             Setting::RemoveComments => lang.setting_about_remove_comments(),
@@ -288,7 +309,15 @@ impl Setting {
         use Setting::*;
         matches!(
             self,
-            Theme | LightStyle | Font | Language | Layout | Indent | MaxAttributes
+            Theme
+                | LightStyle
+                | Font
+                | Language
+                | Layout
+                | Indent
+                | MaxAttributes
+                | SchemaFiles
+                | SchemaWeb
         )
     }
 
@@ -324,7 +353,8 @@ impl Setting {
             Setting::References => s.references != d.references,
             Setting::Preview => s.reference_preview != d.reference_preview,
             Setting::PreviewTree => s.preview_tree != d.preview_tree,
-            Setting::RulesFiles => false,
+            Setting::RulesFiles | Setting::SchemaFiles | Setting::SchemaWeb => false,
+            Setting::SchemaValidate => s.schemas != d.schemas,
             Setting::Indent => {
                 (s.format.tabs, s.format.indent_size) != (d.format.tabs, d.format.indent_size)
             }
@@ -356,7 +386,8 @@ impl Setting {
             Setting::References => s.references = d.references,
             Setting::Preview => s.reference_preview = d.reference_preview,
             Setting::PreviewTree => s.preview_tree = d.preview_tree,
-            Setting::RulesFiles => {}
+            Setting::RulesFiles | Setting::SchemaFiles | Setting::SchemaWeb => {}
+            Setting::SchemaValidate => s.schemas = d.schemas,
             Setting::Indent => {
                 s.format.tabs = d.format.tabs;
                 s.format.indent_size = d.format.indent_size;
@@ -655,6 +686,20 @@ impl Block<'_, '_> {
                 let rules = &mut *self.rules;
                 rules.files.show(ui, lang, rules.document);
             }
+            Setting::SchemaValidate => {
+                ui.checkbox(&mut s.schemas, about);
+            }
+            Setting::SchemaFiles => {
+                let rules = &mut *self.rules;
+                if let Some(schemas) = rules.schemas.as_deref_mut() {
+                    schemas.show_files(ui, lang, rules.document);
+                }
+            }
+            Setting::SchemaWeb => {
+                if let Some(schemas) = self.rules.schemas.as_deref_mut() {
+                    schemas.show_web(ui, lang);
+                }
+            }
             Setting::Indent => {
                 let f = &mut s.format;
                 ui.horizontal(|ui| {
@@ -874,6 +919,7 @@ mod tests {
                 file: Some((PathBuf::from("C:\\Fonts\\Größe.ttf"), 1)),
             },
             agents: true,
+            schemas: false,
             update_check: false,
             update_last: Some(1_800_000_000),
             update_shown: Some(crate::update::Version(1, 2, 0)),
@@ -894,7 +940,7 @@ mod tests {
         }
     }
 
-    /// WIN-15: every setting but the rules files is marked when it differs from its default,
+    /// WIN-15: every setting but the lists of files is marked when it differs from its default,
     /// and *Reset setting* puts back that one alone; *Reset to defaults* leaves none of its
     /// section's marked.
     #[test]
@@ -903,7 +949,12 @@ mod tests {
         let changed = all_changed();
         for setting in Setting::ALL {
             assert!(!setting.changed(&d, &d), "{setting:?}");
-            if setting == Setting::RulesFiles {
+            let lists = [
+                Setting::RulesFiles,
+                Setting::SchemaFiles,
+                Setting::SchemaWeb,
+            ];
+            if lists.contains(&setting) {
                 assert!(!setting.changed(&changed, &d));
                 continue;
             }
@@ -944,6 +995,7 @@ mod tests {
         events: Vec<egui::Event>,
     ) -> Texts {
         let mut files = RulesFiles::default();
+        let mut schemas = SchemaFiles::new(None);
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
@@ -953,7 +1005,13 @@ mod tests {
             ..Default::default()
         };
         let mut out = ctx.run_ui(input, |ui| {
-            window.show(ui.ctx(), settings, no_rules(&mut files), false, lang);
+            window.show(
+                ui.ctx(),
+                settings,
+                no_rules(&mut files, &mut schemas),
+                false,
+                lang,
+            );
         });
         out.textures_delta.clear();
         let mut texts = Vec::new();
@@ -1084,8 +1142,15 @@ mod tests {
         settings.word_wrap = true;
         let bars = |ctx: &Context, window: &mut SettingsWindow, settings: &mut Settings| {
             let mut files = RulesFiles::default();
+            let mut schemas = SchemaFiles::new(None);
             let mut out = ctx.run_ui(Default::default(), |ui| {
-                window.show(ui.ctx(), settings, no_rules(&mut files), false, Lang::En);
+                window.show(
+                    ui.ctx(),
+                    settings,
+                    no_rules(&mut files, &mut schemas),
+                    false,
+                    Lang::En,
+                );
             });
             out.textures_delta.clear();
             // The window fades in, so its colours are not yet the theme's.
@@ -1136,6 +1201,7 @@ mod tests {
             };
             let mut settings = Settings::default();
             let mut files = RulesFiles::default();
+            let mut schemas = SchemaFiles::new(None);
             let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
             let mut reset_shown = false;
             // A window learns its size in its first frames.
@@ -1148,7 +1214,7 @@ mod tests {
                     window.show(
                         ui.ctx(),
                         &mut settings,
-                        no_rules(&mut files),
+                        no_rules(&mut files, &mut schemas),
                         false,
                         Lang::En,
                     );
@@ -1173,9 +1239,11 @@ mod tests {
         }
     }
 
-    fn no_rules(files: &mut RulesFiles) -> RulesList<'_> {
+    /// No rules files and, without a configuration folder, no schemas.
+    fn no_rules<'a>(files: &'a mut RulesFiles, schemas: &'a mut SchemaFiles) -> RulesList<'a> {
         RulesList {
             files,
+            schemas: Some(schemas),
             document: None,
         }
     }
@@ -1190,6 +1258,7 @@ mod tests {
         };
         let mut settings = Settings::default();
         let mut files = RulesFiles::default();
+        let mut schemas = SchemaFiles::new(None);
         for section in Section::ALL {
             window.section = section;
             let mut out = ctx.run_ui(Default::default(), |ui| {
@@ -1197,7 +1266,7 @@ mod tests {
                     window.show(
                         ui.ctx(),
                         &mut settings,
-                        no_rules(&mut files),
+                        no_rules(&mut files, &mut schemas),
                         false,
                         crate::lang::Lang::En
                     ),
@@ -1244,6 +1313,7 @@ mod tests {
                 ..Settings::default()
             };
             let mut files = RulesFiles::new(Some(&config));
+            let mut schemas = SchemaFiles::new(None);
             let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 820.0));
             let mut texts = Vec::new();
             for _ in 0..6 {
@@ -1252,7 +1322,13 @@ mod tests {
                     ..Default::default()
                 };
                 let mut out = ctx.run_ui(input, |ui| {
-                    window.show(ui.ctx(), &mut settings, no_rules(&mut files), false, lang);
+                    window.show(
+                        ui.ctx(),
+                        &mut settings,
+                        no_rules(&mut files, &mut schemas),
+                        false,
+                        lang,
+                    );
                 });
                 out.textures_delta.clear();
                 texts.clear();
