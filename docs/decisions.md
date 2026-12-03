@@ -2425,3 +2425,52 @@ Asked later:
     beyond the opened file's; a clean release build 113 s against 98 s; the window 5.7 MB
     and the CLI 5.5 MB larger.
 - **Rules:** XSD-1 to XSD-12 in `docs/spec/schema.md`.
+
+## D52: A formatted view that leaves the file as it is (TEXT-24, TEXT-37 to TEXT-44)
+
+- **Problem:** many large XML files are written as one line. TEXT-23 opens them wrapped and
+  offers Format, but Format rewrites the file: a diff against the original then shows every
+  line changed, and a file that a program writes and reads back should often not be touched
+  at all. Wrapped, one line is hard to read. The roadmap has had a formatted view that changes
+  nothing since 1.0's scope was set (2026-11-17).
+- **Decided (owner, 2026-12-03), from three questions:**
+  - **Editing:** the formatted view cannot be typed into. The first key says so and offers
+    the file's text and Format. Tree, grid, undo, Format and the agents still change the
+    document, and the view follows. It is the one exception to "no read-only mode"
+    (`docs/spec/text.md`, Decided).
+  - **Turning it on:** View > Formatted view, per tab, for any well-formed document, and
+    *Show formatted* in the minified notice. Never by itself.
+  - **Line numbers:** the gutter numbers the view's rows, dimmed; the status bar, the
+    problems list and Go to line keep the file's line and column.
+- **Why read-only:** each character shown is the file's own except the added line breaks and
+  indents. Typing into those would need a rule for every key at every gap (what Backspace
+  does to an indent that is not there, where Enter's new line goes) and tests for each, all
+  to save one click on *Show the file's text*. Read-only keeps `AGENTS.md` rule 7 plain:
+  what the user did not type cannot change.
+- **Not chosen:**
+  - An editable view that maps each key back to the file: see above; it can come later on
+    top of the same rows if read-only proves too strict.
+  - Opening minified files formatted by themselves: a read-only view the user did not ask
+    for would look like a broken editor.
+  - The file's line numbers in the gutter: in a one-line file every row would read 1.
+  - A formatted copy of the text in memory, made by Format into a second buffer: a second
+    100 MiB, made again after each edit, and positions would still need mapping back.
+  - A new tab holding a formatted copy: two documents for one file, with the question which
+    one Save writes.
+- **How it is built:** an engine module works out the rows from the index, which already has
+  every node's offsets and descendants in file order, and skips whitespace-only text.
+  It keeps the starting row of every few thousandth node, and maps a row to a file offset
+  and back. Where a line break and an indent go is decided by the same code that Format uses
+  (`crates/engine/src/format.rs`), so that the view and Format cannot disagree; a test
+  compares the two on the corpus, with a byte order mark, CRLF and non-ASCII names. The
+  text view paints these rows instead of the file's lines; cursor, selection and marks stay
+  file offsets (D19), so tree, grid, Find, the problems list and the split views work
+  unchanged.
+- **Cost:** nothing when a file opens. Turning the view on reads the index once; the goals
+  are under 100 ms and 10 MB on the 100 MiB fixture, and frames as fast as the file's text
+  view. Measured in the build's pull request.
+- **Risks:** two ways round between rows and offsets is where mistakes hide: a click, a
+  highlight or a Find match one row off. Mixed content and `xml:space="preserve"` keep their
+  own line breaks, so one node can take several rows. Undo after an edit made in the file's
+  text can leave the document not well-formed, and the view must step aside then (TEXT-42).
+- **Rules:** TEXT-24, TEXT-37 to TEXT-44 in `docs/spec/text.md`.

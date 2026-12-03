@@ -129,7 +129,7 @@ marked *after 1.0* (D20): all of 0.4 and the macOS package.
       change, not after each edit. Left: an idle frame still compares the column list
       (0.7 ms at 100,000), and a row still builds a cell for every column, in sight or not
       (16 ms for a row that has them all); far from real files
-- [ ] Text: a formatted view of a minified file that leaves the file as it is (TEXT-24)
+- [ ] Text: a formatted view of a minified file that leaves the file as it is (TEXT-24, TEXT-37 to TEXT-44, D52)
 - [x] Help menu: a built-in guide (F1) and About with the version (WIN-4)
 - [x] Toolbar after XML Marker's (WIN-5), and File > New (OPEN-22)
 - [x] Font, style and size of the text, tree and grid (TEXT-25)
