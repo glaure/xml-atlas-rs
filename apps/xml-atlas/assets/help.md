@@ -23,8 +23,8 @@ All three show the same document, and a change in one shows in the others.
 - File: new, open, save, close, Settings and quit.
 - Edit: undo and redo, the clipboard, Find and Replace, and Element for Rename, Delete,
   Duplicate and Move up and down.
-- View: the layout, which panes are shown, the tree's options, word wrap, the toolbar, the
-  font and the theme.
+- View: the layout, which panes are shown, the tree's options, word wrap, split views, the
+  toolbar, the font and the theme.
 - Navigate: drill up and down, go to a reference's target or to a line, switch tabs, and
   bookmarks.
 - Tools: XPath, Compare with and Compare with revision, Format and Compact, and
@@ -79,6 +79,10 @@ Format and Diagram. Resting the pointer on a button names it. View > Toolbar hid
 - Alt+Z turns word wrap on and off. Very long lines can be read to the end either way.
 - View > Font… chooses the font, style and size of the text, the tree and the grid. Only
   monospaced fonts are listed.
+- View > Split, or Split in the text's right-click menu, shows the document in a second view
+  above, below, left or right of the one you used last: up to 4 views, each scrolled on its
+  own. The tree, the grid, Find and Go to line act on the view last clicked or typed in,
+  marked by a line along its top. Drag the borders between views; the cross at a view's top right closes it.
 
 ## References
 

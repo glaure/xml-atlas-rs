@@ -848,3 +848,13 @@ merge3_unlike = "ma version et l’autre diffèrent"
 merge3_only_mine = "uniquement dans ma version"
 merge3_only_theirs = "uniquement dans l’autre version"
 refused_read_only = "le document est en lecture seule"
+
+# Affichage > Diviser et le menu contextuel du texte, la vue divisée (TEXT-28 à TEXT-34).
+menu_view_split = "Diviser"
+menu_split_up = "Diviser vers le haut"
+menu_split_down = "Diviser vers le bas"
+menu_split_left = "Diviser vers la gauche"
+menu_split_right = "Diviser vers la droite"
+menu_close_view = "Fermer la vue"
+why_four_views = "Un onglet montre son texte dans 4 vues au plus"
+why_no_split_here = "Les comparaisons et les fusions ne se divisent pas"

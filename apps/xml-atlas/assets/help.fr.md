@@ -17,7 +17,7 @@ Les trois vues montrent le même document : toute modification dans l’une se r
 
 - Fichier : créer, ouvrir, enregistrer ou fermer un document, accéder aux paramètres et quitter.
 - Édition : annuler et rétablir, utiliser le presse-papiers, rechercher et remplacer. Le sous-menu Élément permet de renommer, supprimer, dupliquer et déplacer un élément vers le haut ou vers le bas.
-- Affichage : choisir la disposition, les volets visibles, les options de l’arbre, le retour à la ligne, la barre d’outils, la police et le thème.
+- Affichage : choisir la disposition, les volets visibles, les options de l’arbre, le retour à la ligne, la vue divisée, la barre d’outils, la police et le thème.
 - Navigation : remonter au parent ou ouvrir la sélection, aller à la cible d’une référence ou à une ligne, changer d’onglet et gérer les signets.
 - Outils : XPath, Comparer avec…, Comparer avec une révision…, Mettre en forme, Compacter et Références.
 - Une commande indisponible est grisée ; survolez-la pour savoir pourquoi.
@@ -55,6 +55,7 @@ Sous les menus se trouvent les boutons Nouveau, Ouvrir, Enregistrer, Couper, Cop
 - Un clic sur une ligne sélectionne son élément dans l’arbre.
 - Alt+Z active ou désactive le retour à la ligne automatique. Dans les deux cas, vous pouvez lire les très longues lignes jusqu’au bout.
 - Affichage > Police… permet de choisir la police, le style et la taille pour le texte source, l’arbre et la grille. Seules les polices à chasse fixe sont proposées.
+- Affichage > Diviser, ou Diviser dans le menu contextuel du texte, montre le document dans une autre vue au-dessus, en dessous, à gauche ou à droite de la dernière utilisée : jusqu’à 4 vues, chacune avec son propre défilement. L’arbre, la grille, Rechercher et Aller à la ligne agissent sur la vue où vous avez cliqué ou saisi en dernier, marquée par une ligne en haut. Faites glisser les bordures entre les vues ; la croix en haut à droite d’une vue la ferme.
 
 ## Les références
 

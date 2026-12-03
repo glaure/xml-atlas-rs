@@ -27,7 +27,7 @@ auch in den anderen.
 - Bearbeiten: Rückgängig und Wiederholen, die Zwischenablage, Suchen und Ersetzen sowie
   Element mit Umbenennen, Löschen, Duplizieren, Nach oben und Nach unten.
 - Ansicht: die Anordnung, welche Bereiche zu sehen sind, die Optionen des Baums,
-  Zeilenumbruch, die Symbolleiste, die Schrift und das Farbschema.
+  Zeilenumbruch, die geteilte Ansicht, die Symbolleiste, die Schrift und das Farbschema.
 - Navigieren: Ebene höher und Ebene tiefer, zum Ziel eines Verweises oder zu einer Zeile
   gehen, den Tab wechseln und Lesezeichen.
 - Extras: XPath, Vergleichen mit und Mit Revision vergleichen, Formatieren und Kompakt
@@ -98,6 +98,12 @@ Mauszeiger auf einer Schaltfläche, erscheint ihr Name. Ansicht > Symbolleiste b
   Fällen bis zum Ende lesen.
 - Ansicht > Schrift… wählt Schriftart, Stil und Größe von Text, Baum und Tabelle.
   Aufgeführt sind nur Schriften mit fester Zeichenbreite.
+- Ansicht > Teilen, oder Teilen im Kontextmenü des Textes, zeigt das Dokument in einer
+  weiteren Ansicht über, unter, links oder rechts neben der zuletzt benutzten: bis zu 4
+  Ansichten, jede für sich gescrollt. Baum, Tabelle, Suchen und Gehe zu Zeile wirken in der
+  Ansicht, in die zuletzt geklickt oder getippt wurde; eine Linie an ihrem oberen Rand
+  zeigt sie an. Die Grenzen zwischen den Ansichten lassen sich ziehen; das Kreuz oben
+  rechts in einer Ansicht schließt sie.
 
 ## Verweise
 

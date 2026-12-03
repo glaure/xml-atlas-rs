@@ -136,7 +136,7 @@ marked *after 1.0* (D20): all of 0.4 and the macOS package.
 - [x] Themes: an example of each in Settings > Appearance (WIN-12)
 - [ ] Themes: style next to mode, theme files the user can change and share, a native look
       with the system's accent colour (D29, WIN-9, WIN-10)
-- [ ] Text: split view, with Split Up, Down, Left and Right, up to 4 views of the document
+- [x] Text: split view, with Split Up, Down, Left and Right, up to 4 views of the document
       (D44, #182; TEXT-28 to TEXT-36)
 - [x] UI localization: English (default), German, French, Spanish and Japanese, a file per language, English
       where a text is missing (D45, D46, #183; LANG-1 to LANG-19). The window, the engine's

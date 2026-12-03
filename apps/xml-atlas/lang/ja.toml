@@ -890,3 +890,13 @@ merge3_unlike = "自分と相手で異なる"
 merge3_only_mine = "自分にだけある"
 merge3_only_theirs = "相手にだけある"
 refused_read_only = "ドキュメントは読み取り専用です"
+
+# 表示 > 分割とテキストの右クリックメニュー、分割ビュー (TEXT-28 から TEXT-34)。
+menu_view_split = "分割"
+menu_split_up = "上に分割"
+menu_split_down = "下に分割"
+menu_split_left = "左に分割"
+menu_split_right = "右に分割"
+menu_close_view = "ビューを閉じる"
+why_four_views = "1 つのタブに表示できるテキストのビューは 4 つまでです"
+why_no_split_here = "比較とマージは分割できません"

@@ -361,9 +361,9 @@ impl FindBar {
                 apply(open, edit, done);
                 self.note = None;
                 // A text selection still covers what it covered, now replaced.
-                if open.text_sel.is_some_and(|s| s.range() == within) {
+                if open.text.sel.is_some_and(|s| s.range() == within) {
                     let end = (within.end + open.doc.src.len()).saturating_sub(before);
-                    open.text_sel = Some(Selection {
+                    open.text.sel = Some(Selection {
                         anchor: within.start,
                         head: end,
                     });
@@ -400,7 +400,7 @@ impl FindBar {
         if let Some(id) = open.element_at(range.start) {
             open.select(id);
         }
-        open.scroll_text_to = Some(range.start);
+        open.text.scroll_to = Some(range.start);
         self.current = Some(range.start);
         open.mark = Some(range);
         let element = open.find_within.is_some();
@@ -553,7 +553,7 @@ fn apply(open: &mut Open, edit: Edit, done: String) {
 /// What *In selection* limits Replace All to (TEXT-14): the text selected in the text view,
 /// or when none is, the element selected in tree or grid, its tags included.
 fn scope(open: &Open) -> Option<Range<usize>> {
-    match open.text_sel.filter(|s| !s.is_empty()) {
+    match open.text.sel.filter(|s| !s.is_empty()) {
         Some(s) => Some(s.range()),
         None => open.selected.map(|id| open.doc.index.node(id).span()),
     }

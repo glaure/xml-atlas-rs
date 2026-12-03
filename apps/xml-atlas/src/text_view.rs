@@ -89,8 +89,16 @@ pub fn focus_id(id: egui::Id) -> egui::Id {
     id.with("text-edit")
 }
 
-/// The text view of `open`; with `wrap`, long lines wrap at the view's width (TEXT-13).
-pub fn show(ui: &mut Ui, open: &mut Open, format: &FormatOptions, wrap: bool, font: &FontId) {
+/// The text view of `open`, of its active view's state (TEXT-30); with `wrap`, long lines
+/// wrap at the view's width (TEXT-13). Gives the response of the text, for its right-click
+/// menu (TEXT-33).
+pub fn show(
+    ui: &mut Ui,
+    open: &mut Open,
+    format: &FormatOptions,
+    wrap: bool,
+    font: &FontId,
+) -> egui::Response {
     ui.spacing_mut().item_spacing.y = 0.0;
     let font = font.clone();
     let row_h = ui.fonts_mut(|f| f.row_height(&font)).ceil() + 1.0;
@@ -106,22 +114,22 @@ pub fn show(ui: &mut Ui, open: &mut Open, format: &FormatOptions, wrap: bool, fo
     let theme = theme::current(ui);
     let visuals = &theme.visuals;
 
-    let id = focus_id(open.id);
+    let id = focus_id(open.text.id);
     // The whole text is one widget with the keyboard focus id; the lines only paint. egui
     // keeps the focus only on an id a widget uses, and surrenders it on a click elsewhere.
     // The text, a vertical scroll bar right of it and, when a line is wider than the view, a
     // horizontal one below. The view scrolls by whole lines (D16).
     let area_rect = ui.available_rect_before_wrap();
     ui.allocate_rect(area_rect, Sense::hover());
-    if open.text_wrapped != wrap {
+    if open.text.wrapped != wrap {
         // Wrap turned on or off: the top line stays at the top.
-        open.text_wrapped = wrap;
-        open.text_scroll.px = 0.0;
-        open.text_left = 0.0;
-        open.text_goal = None;
-        open.text_reveal = true;
+        open.text.wrapped = wrap;
+        open.text.scroll.px = 0.0;
+        open.text.left = 0.0;
+        open.text.goal = None;
+        open.text.reveal = true;
     }
-    let wide = !wrap && open.text_width > (area_rect.width() - BAR) as f64;
+    let wide = !wrap && open.text.width > (area_rect.width() - BAR) as f64;
     let text_rect = Rect::from_min_max(
         area_rect.min,
         pos2(
@@ -135,14 +143,15 @@ pub fn show(ui: &mut Ui, open: &mut Open, format: &FormatOptions, wrap: bool, fo
         let wanted = columns.saturating_sub(1).max(MIN_WRAP_COLUMNS);
         // A new width may be held back while it still changes (a heavy line).
         if let Some(wait) = open
-            .text_wrap
+            .text
+            .wrap
             .offer_width(wanted, std::time::Instant::now())
         {
             ui.ctx().request_repaint_after(wait);
         }
     }
     let resp = ui.interact(text_rect, id, Sense::click_and_drag());
-    if std::mem::take(&mut open.text_focus) {
+    if std::mem::take(&mut open.text.focus) {
         // After `interact`: egui drops the focus there when the frame has a click elsewhere,
         // such as the one on the Edit menu that asked for it.
         resp.request_focus();
@@ -164,10 +173,10 @@ pub fn show(ui: &mut Ui, open: &mut Open, format: &FormatOptions, wrap: bool, fo
         keys(ui, open, format, wrap);
     } else {
         // Losing the keyboard ends the composition; the input method is told by `ime` below.
-        open.text_preedit = None;
+        open.text.preedit = None;
     }
     // Another command may have changed the text under the cursor.
-    if let Some(sel) = &mut open.text_sel {
+    if let Some(sel) = &mut open.text.sel {
         sel.anchor = text::snap(&open.doc.src, sel.anchor);
         sel.head = text::snap(&open.doc.src, sel.head);
     }
@@ -187,12 +196,12 @@ pub fn show(ui: &mut Ui, open: &mut Open, format: &FormatOptions, wrap: bool, fo
 
     let total = open.doc.line_count();
     let visible = ((text_rect.height() / row_h).floor() as usize).max(1);
-    let jump = open.scroll_text_to;
+    let jump = open.text.scroll_to;
     let v_bar = Rect::from_min_max(
         pos2(text_rect.right(), area_rect.top()),
         pos2(area_rect.right(), text_rect.bottom()),
     );
-    let cursor_line = open.text_sel.map(|s| open.doc.line_of(s.head as u64));
+    let cursor_line = open.text.sel.map(|s| open.doc.line_of(s.head as u64));
     if wrap {
         wrap_scroll(ui, open, area_rect, v_bar, row_h, visible);
     } else {
@@ -207,28 +216,28 @@ pub fn show(ui: &mut Ui, open: &mut Open, format: &FormatOptions, wrap: bool, fo
                 pos2(text_rect.right(), area_rect.bottom()),
             ),
             id.with("h-bar"),
-            open.text_width - gutter as f64,
+            open.text.width - gutter as f64,
             text_view_w as f64,
-            &mut open.text_left,
+            &mut open.text.left,
         );
     }
-    let room = (open.text_width - (gutter + text_view_w) as f64).max(0.0);
-    open.text_left = if wrap {
+    let room = (open.text.width - (gutter + text_view_w) as f64).max(0.0);
+    open.text.left = if wrap {
         0.0
     } else {
-        open.text_left.clamp(0.0, room)
+        open.text.left.clamp(0.0, room)
     };
 
-    let reveal = std::mem::take(&mut open.text_reveal);
-    let sel = open.text_sel;
-    let preedit = open.text_preedit.clone();
+    let reveal = std::mem::take(&mut open.text.reveal);
+    let sel = open.text.sel;
+    let preedit = open.text.preedit.clone();
     let mut caret_rect = None;
     // The byte under the pointer, and the first non-blank byte of its line.
     let mut under: Option<(usize, usize)> = None;
     let pointer_pos = ui
         .input(|i| i.pointer.interact_pos())
         .filter(|p| text_rect.contains(*p) || resp.dragged());
-    let RowScroll { top, px } = open.text_scroll;
+    let RowScroll { top, px } = open.text.scroll;
     // Line numbers stay; the text scrolls sideways under its own clip.
     let numbers = ui.painter_at(Rect::from_min_max(
         text_rect.min,
@@ -239,7 +248,7 @@ pub fn show(ui: &mut Ui, open: &mut Open, format: &FormatOptions, wrap: bool, fo
         text_rect.max,
     );
     let painter = ui.painter_at(text_clip);
-    let left = open.text_left;
+    let left = open.text.left;
     // The lines of the bookmarks, in order (TREE-15).
     let marked_lines: Vec<usize> = open
         .doc
@@ -256,7 +265,7 @@ pub fn show(ui: &mut Ui, open: &mut Open, format: &FormatOptions, wrap: bool, fo
         let long_cache = &mut open.text_long;
         long_cache.follow(doc);
         let rows = if wrap {
-            wrapped_rows(&mut open.text_wrap, doc, open.text_scroll, row_h, text_rect)
+            wrapped_rows(&mut open.text.wrap, doc, open.text.scroll, row_h, text_rect)
         } else {
             (top..(top + visible + 2).min(total))
                 .enumerate()
@@ -503,7 +512,7 @@ pub fn show(ui: &mut Ui, open: &mut Open, format: &FormatOptions, wrap: bool, fo
             }
         }
     }
-    open.text_width = widest;
+    open.text.width = widest;
     // Sideways, the cursor stays in view with a few characters around it, and a match or
     // item the view jumped to (Find, a click in grid or tree) is shown, however far along a
     // long line it is.
@@ -548,22 +557,27 @@ pub fn show(ui: &mut Ui, open: &mut Open, format: &FormatOptions, wrap: bool, fo
         }
     }
     if to != left {
-        open.text_left = to;
+        open.text.left = to;
         ui.ctx().request_repaint();
     }
     let shift = ui.input(|i| i.modifiers.shift);
     let mut interrupt = false;
     if let Some((at, line_first)) = under {
         let pressed = resp.is_pointer_button_down_on() && ui.input(|i| i.pointer.any_pressed());
-        if pressed || resp.double_clicked() || resp.triple_clicked() {
+        // A right-click inside the selection keeps it for the menu (TEXT-33).
+        let keeps = ui.input(|i| i.pointer.button_pressed(egui::PointerButton::Secondary))
+            && open.text.sel.is_some_and(|s| s.range().contains(&at));
+        if pressed && keeps {
+            resp.request_focus();
+        } else if pressed || resp.double_clicked() || resp.triple_clicked() {
             // A click ends a composition without committing it.
-            interrupt = open.text_preedit.take().is_some();
+            interrupt = open.text.preedit.take().is_some();
             mouse(ui, open, &resp, at);
         } else if resp.dragged()
-            && let Some(s) = open.text_sel
+            && let Some(s) = open.text.sel
         {
             // Dragging extends the selection to the byte under the pointer.
-            open.text_sel = Some(s.moved(at, true));
+            open.text.sel = Some(s.moved(at, true));
         }
         if resp.clicked()
             && !shift
@@ -572,7 +586,7 @@ pub fn show(ui: &mut Ui, open: &mut Open, format: &FormatOptions, wrap: bool, fo
             // A click still selects the element of its line (TEXT-7, TREE-12).
             open.select_in(element, open.text_click_expands);
             // The click came from the text view; don't jump it.
-            open.scroll_text_to = None;
+            open.text.scroll_to = None;
         }
     }
     if ui.memory(|m| m.has_focus(id)) {
@@ -592,6 +606,7 @@ pub fn show(ui: &mut Ui, open: &mut Open, format: &FormatOptions, wrap: bool, fo
             })
         });
     }
+    resp
 }
 
 /// Scrolling without word wrap: by whole lines and the pixels of the top one out of sight
@@ -601,37 +616,38 @@ fn line_scroll(ui: &Ui, open: &mut Open, area_rect: Rect, v_bar: Rect, row_h: f3
     let total = open.doc.line_count();
     let max_top = RowScroll::max_top(total, visible);
     // The document may have become shorter than where the view was.
-    if open.text_scroll.top > max_top {
-        open.text_scroll.to(max_top, max_top);
+    if open.text.scroll.top > max_top {
+        open.text.scroll.to(max_top, max_top);
     }
-    let cursor_line = open.text_sel.map(|s| open.doc.line_of(s.head as u64));
-    if let Some(at) = open.scroll_text_to.take() {
+    let cursor_line = open.text.sel.map(|s| open.doc.line_of(s.head as u64));
+    if let Some(at) = open.text.scroll_to.take() {
         let line = open.doc.line_of(at);
-        open.text_scroll
+        open.text
+            .scroll
             .to(line.saturating_sub(CONTEXT_LINES), max_top);
-    } else if open.text_reveal
+    } else if open.text.reveal
         && let Some(line) = cursor_line
     {
         // Only when the cursor's line is off screen; the line itself scrolls sideways later.
-        let top = open.text_scroll.top;
+        let top = open.text.scroll.top;
         if line < top + 1 || line + 2 > top + visible {
             let to = if line < top + 1 {
                 line.saturating_sub(CONTEXT_LINES)
             } else {
                 (line + CONTEXT_LINES + 1).saturating_sub(visible)
             };
-            open.text_scroll.to(to, max_top);
+            open.text.scroll.to(to, max_top);
         }
     }
     // The mouse wheel, by whole lines and the pixels left over, however far down.
     if ui.rect_contains_pointer(area_rect) {
         let delta = ui.input_mut(|i| std::mem::take(&mut i.smooth_scroll_delta));
-        open.text_scroll.by(-delta.y, row_h, max_top);
-        open.text_left -= delta.x as f64;
+        open.text.scroll.by(-delta.y, row_h, max_top);
+        open.text.left -= delta.x as f64;
     }
-    let id = focus_id(open.id).with("v-bar");
-    scroll::vertical_bar(ui, v_bar, id, total, visible, &mut open.text_scroll);
-    open.text_rows = open.text_scroll.top..(open.text_scroll.top + visible).min(total);
+    let id = focus_id(open.text.id).with("v-bar");
+    scroll::vertical_bar(ui, v_bar, id, total, visible, &mut open.text.scroll);
+    open.text.rows = open.text.scroll.top..(open.text.scroll.top + visible).min(total);
 }
 
 /// Scrolling with word wrap (TEXT-13): the top is a line and the pixels of its rows above
@@ -640,8 +656,8 @@ fn line_scroll(ui: &Ui, open: &mut Open, area_rect: Rect, v_bar: Rect, row_h: f3
 /// the whole file. The bar counts lines, and rows within the line at the top.
 fn wrap_scroll(ui: &Ui, open: &mut Open, area_rect: Rect, v_bar: Rect, row_h: f32, visible: usize) {
     let doc = &open.doc;
-    let w = &mut open.text_wrap;
-    let s = &mut open.text_scroll;
+    let w = &mut open.text.wrap;
+    let s = &mut open.text.scroll;
     let total = doc.line_count();
     // The last row at the bottom of the view is as far as it goes.
     let last = RowPos {
@@ -656,13 +672,13 @@ fn wrap_scroll(ui: &Ui, open: &mut Open, area_rect: Rect, v_bar: Rect, row_h: f3
         }
     };
     clamp(s);
-    if let Some(at) = open.scroll_text_to.take() {
+    if let Some(at) = open.text.scroll_to.take() {
         // The row the target starts on, not the first of its line: a minified file is one.
         let row = w.row_of(doc, at as usize);
         let (to, _) = w.moved(doc, row, -(CONTEXT_LINES as isize));
         *s = at_row(to, row_h);
-    } else if open.text_reveal
-        && let Some(sel) = open.text_sel
+    } else if open.text.reveal
+        && let Some(sel) = open.text.sel
     {
         // Only when the cursor's row is at the edge or off screen.
         let cursor = w.row_of(doc, sel.head);
@@ -697,7 +713,7 @@ fn wrap_scroll(ui: &Ui, open: &mut Open, area_rect: Rect, v_bar: Rect, row_h: f3
         lines += 1;
     }
     let per_line = rows as f64 / lines.max(1) as f64;
-    let id = focus_id(open.id).with("v-bar");
+    let id = focus_id(open.text.id).with("v-bar");
     let fraction = if end > 0.0 { at / end } else { 0.0 };
     let shown = visible as f64;
     match scroll::vertical_bar_at(ui, v_bar, id, shown, shown + end * per_line, fraction) {
@@ -717,7 +733,7 @@ fn wrap_scroll(ui: &Ui, open: &mut Open, area_rect: Rect, v_bar: Rect, row_h: f3
         }
         None => {}
     }
-    open.text_rows = s.top..s.top + visible;
+    open.text.rows = s.top..s.top + visible;
 }
 
 /// The scroll position that shows row `pos` at the top.
@@ -856,13 +872,13 @@ fn mouse(ui: &Ui, open: &mut Open, resp: &egui::Response, at: usize) {
     } else if resp.double_clicked() {
         range(text::word_at(&open.doc.src, at))
     } else {
-        match open.text_sel {
+        match open.text.sel {
             Some(s) if shift => s.moved(at, true),
             _ => Selection::cursor(at),
         }
     };
-    open.text_sel = Some(sel);
-    open.text_goal = None;
+    open.text.sel = Some(sel);
+    open.text.goal = None;
     open.doc.history.seal();
     resp.request_focus();
 }
@@ -871,11 +887,12 @@ fn mouse(ui: &Ui, open: &mut Open, resp: &egui::Response, at: usize) {
 /// With `wrap`, Up and Down go by rows (TEXT-13).
 fn keys(ui: &Ui, open: &mut Open, format: &FormatOptions, wrap: bool) {
     let events = ui.input(|i| i.events.clone());
-    let page = open.text_rows.len().saturating_sub(1).max(1) as isize;
+    let page = open.text.rows.len().saturating_sub(1).max(1) as isize;
     let options = open.doc.format_options(*format).options;
     for event in events {
         let sel = open
-            .text_sel
+            .text
+            .sel
             .unwrap_or_else(|| Selection::cursor(text::text_start(&open.doc.src)));
         let doc = &open.doc;
         let src = &doc.src;
@@ -892,7 +909,7 @@ fn keys(ui: &Ui, open: &mut Open, format: &FormatOptions, wrap: bool) {
             Event::Paste(t) => apply(open, text::paste(doc, sel, &t)),
             // Input methods, dead keys and compose (TEXT-19).
             Event::Ime(ime) => {
-                if let Some(t) = ime_event(&mut open.text_preedit, ime) {
+                if let Some(t) = ime_event(&mut open.text.preedit, ime) {
                     apply(open, text::insert(&open.doc, sel, &t));
                 }
             }
@@ -902,7 +919,7 @@ fn keys(ui: &Ui, open: &mut Open, format: &FormatOptions, wrap: bool) {
                 modifiers,
                 ..
             } if modifiers.command_only() => {
-                open.text_goal = None;
+                open.text.goal = None;
                 move_to(open, text::select_all(doc));
             }
             Event::Key {
@@ -934,21 +951,22 @@ fn keys(ui: &Ui, open: &mut Open, format: &FormatOptions, wrap: bool) {
                     _ => None,
                 };
                 if let Some(at) = to {
-                    open.text_goal = None;
+                    open.text.goal = None;
                     move_to(open, sel.moved(at, shift));
                 } else if let Some(lines) = vertical {
                     // The column it started from: in the row with word wrap.
-                    let w = &mut open.text_wrap;
+                    let w = &mut open.text.wrap;
                     let (col, at) = if wrap {
-                        let col = open.text_goal.unwrap_or_else(|| w.column(doc, sel.head));
+                        let col = open.text.goal.unwrap_or_else(|| w.column(doc, sel.head));
                         (col, w.vertical(doc, sel.head, lines, col))
                     } else {
                         let col = open
-                            .text_goal
+                            .text
+                            .goal
                             .unwrap_or_else(|| text::column(doc, sel.head));
                         (col, text::vertical(doc, sel.head, lines, col))
                     };
-                    open.text_goal = Some(col);
+                    open.text.goal = Some(col);
                     move_to(open, sel.moved(at, shift));
                 } else {
                     let change = match key {
@@ -969,8 +987,8 @@ fn keys(ui: &Ui, open: &mut Open, format: &FormatOptions, wrap: bool) {
 /// The cursor moved by a key: a new undo step starts with the next keystroke (TEXT-20), and
 /// the view follows the cursor. Tree and grid stay (TREE-12).
 fn move_to(open: &mut Open, sel: Selection) {
-    open.text_sel = Some(sel);
-    open.text_reveal = true;
+    open.text.sel = Some(sel);
+    open.text.reveal = true;
     open.doc.history.seal();
 }
 
@@ -979,7 +997,7 @@ fn apply(open: &mut Open, change: Option<TextEdit>) {
     let Some(change) = change.filter(|_| !open.read_only) else {
         return;
     };
-    open.text_goal = None;
+    open.text.goal = None;
     let step = change.edit.label().clone();
     let t = std::time::Instant::now();
     let result = open.type_edit(change.edit);
@@ -995,10 +1013,10 @@ fn apply(open: &mut Open, change: Option<TextEdit>) {
     );
     match result {
         Ok(_) => {
-            open.text_sel = Some(change.selection);
-            open.text_reveal = true;
+            open.text.sel = Some(change.selection);
+            open.text.reveal = true;
             // Typing moves neither the text to the selected element nor the tree (TREE-12).
-            open.scroll_text_to = None;
+            open.text.scroll_to = None;
             open.tree.keep_scroll();
         }
         Err(e) => {
@@ -1432,8 +1450,8 @@ mod tests {
         open.select(id);
         let row_h = frame(&mut open);
         let start = open.doc.index.node(id).start as usize;
-        let row = open.text_wrap.row_of(&open.doc, start);
-        let top = top_row(open.text_scroll, row_h);
+        let row = open.text.wrap.row_of(&open.doc, start);
+        let top = top_row(open.text.scroll, row_h);
         let visible = (screen.height() / row_h) as usize;
         assert_eq!(row.line, 0);
         assert!(row.row > 100, "{row:?}");
@@ -1451,7 +1469,7 @@ mod tests {
         let ctx = egui::Context::default();
         let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(600.0, 300.0));
         run(&ctx, screen, &mut open, false);
-        assert_eq!(open.text_left, 0.0);
+        assert_eq!(open.text.left, 0.0);
         let id = open.element_at(open.doc.src.len() as u64 - 20).unwrap();
         open.select(id);
         assert_eq!(open.mark, None);
@@ -1460,9 +1478,9 @@ mod tests {
         let char_w = ctx.fonts_mut(|f| f.glyph_width(&FontId::monospace(13.0), '0')) as f64;
         let x = column * char_w;
         assert!(
-            open.text_left <= x && x < open.text_left + screen.width() as f64,
+            open.text.left <= x && x < open.text.left + screen.width() as f64,
             "x {x} not on screen from {}",
-            open.text_left
+            open.text.left
         );
     }
 
@@ -1476,7 +1494,7 @@ mod tests {
         let mut out = ctx.run_ui(input, |ui| {
             let font = FontId::monospace(13.0);
             row_h = ui.fonts_mut(|f| f.row_height(&font)).ceil() + 1.0;
-            show(ui, open, &FormatOptions::default(), wrap, &font);
+            let _ = show(ui, open, &FormatOptions::default(), wrap, &font);
         });
         // No renderer here takes the font atlas.
         out.textures_delta.clear();

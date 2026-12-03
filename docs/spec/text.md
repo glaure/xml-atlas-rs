@@ -195,44 +195,47 @@ of it.
 
 ### Split view (D44)
 
-- **TEXT-28** `[planned]` Split view: View > Split, and the text's right-click menu, offer
+- **TEXT-28** `[built]` Split view: View > Split, and the text's right-click menu, offer
   *Split Up*, *Split Down*, *Split Left* and *Split Right*. Each halves the active view
   (TEXT-30) and puts the new view on that side: *Split Down* puts it below. Every view shows
   the tab's own document. A tab has at most 4 views; with 4 the commands are greyed out. Any
   view can be split again, in any direction, so views stand in rows and columns inside each
   other. The border between two views can be dragged; a view keeps at least 3 rows and 20
   columns of text. The commands have no keys.
-- **TEXT-29** `[planned]` A new view starts where the split one is: the same top line, the
+- **TEXT-29** `[built]` A new view starts where the split one is: the same top line, the
   same sideways scroll, the same cursor and selection. After that each view has its own
   scroll position, cursor and text selection, and with word wrap its own rows, at its own
   width. Word wrap stays one choice per tab (TEXT-13, TEXT-23), for all its views.
-- **TEXT-30** `[planned]` The view last typed or clicked in is the *active* view; a new view
+- **TEXT-30** `[built]` The view last typed or clicked in is the *active* view; a new view
   is active. With more than one view, a 2-pixel line across the active view's top marks it,
   in a colour each theme gives it. The tree, the grid, the problems list, Find, Replace, Go to
   line, the XPath results and the agents' changes (D28) act on the active view and scroll only
   it; so do the Edit menu's commands.
-- **TEXT-31** `[planned]` Shared by all views of a tab: the selected element and what is marked
+- **TEXT-31** `[built]` Shared by all views of a tab: the selected element and what is marked
   inside it (TEXT-6, TEXT-11), highlighted in every view that shows them; a click on a line in
   any view selects its element (TEXT-7). Text typed in one view shows at once in the others;
   each keeps the same text at its top line, as lines are added or removed above it, and its
   cursor stays on the same text. Undo and redo are one history per tab, and put the cursor in
   the active view.
-- **TEXT-32** `[planned]` With more than one view, each has a ✕ in its top right corner, and
+- **TEXT-32** `[built]` With more than one view, each has a ✕ in its top right corner, and
   the right-click menu offers *Close view*. Closing a view gives its room to the other half
   of the split that made it; if it was active, the view that takes the room becomes active.
   The last view has no ✕.
-- **TEXT-33** `[planned]` The text's right-click menu holds Cut, Copy, Paste and Select All
+- **TEXT-33** `[built]` The text's right-click menu holds Cut, Copy, Paste and Select All
   (TEXT-17, TEXT-18), the *Split* submenu, and with more than one view *Close view*. A
   right-click outside the text selection first moves the cursor there, as a left click does.
-- **TEXT-34** `[planned]` Only a document's own tab splits. In compare and merge tabs (DIFF-11,
+- **TEXT-34** `[built]` Only a document's own tab splits. In compare and merge tabs (DIFF-11,
   DIFF-36) *Split* is greyed out. The Find and Go to line bars, the minified notice and the
   problems list stay one per tab, above and below all of its views.
-- **TEXT-35** `[planned]` The split is not remembered after quitting; each tab keeps its own
+- **TEXT-35** `[built]` The split is not remembered after quitting; each tab keeps its own
   while the program runs.
-- **TEXT-36** `[planned]` Cost: with one view the text view does what it does today. Each further
+- **TEXT-36** `[built]` Cost: with one view the text view does what it does today. Each further
   view draws only its own rows on screen, so a frame costs more with each view, never with
   the size of the file. Opening a file does no more work, and a split allocates nothing per
   line: the long lines' columns (TEXT-5) are counted once per tab, for all its views.
+  Measured on the 100 MiB fixture (release build, 1280 × 820, the active view scrolling a
+  line a frame, median of 100 frames): one view 79 to 84 µs, as on `main` (80 to 84 µs);
+  two views 142 to 150 µs, three 206 to 217 µs, four 207 to 217 µs.
 
 ## Acceptance tests
 

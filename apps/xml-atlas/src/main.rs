@@ -46,6 +46,7 @@ mod scroll;
 mod settings;
 mod settings_window;
 mod sizes;
+mod split_view;
 mod system_theme;
 mod table;
 mod tabs;

@@ -12,6 +12,7 @@ use crate::lang::Lang;
 use crate::menu_keys::{MenuPick, choose, flip};
 use crate::settings::{Layout, ThemeChoice};
 use crate::settings_window::Section;
+use crate::split_view::{self, Action as TextAction, Side as SplitSide};
 use crate::tree::{self, TreeCommand};
 
 /// Why an entry does not apply; `None` when it does.
@@ -186,7 +187,7 @@ impl App {
     /// the keyboard back, and egui hands it the same events the keys make, on the next frame.
     fn clipboard_entries(&mut self, ui: &mut Ui) {
         let lang = self.lang();
-        let sel = self.docs.active().and_then(|o| o.text_sel);
+        let sel = self.docs.active().and_then(|o| o.text.sel);
         let document = self.needs_document();
         let selection =
             document.or((!sel.is_some_and(|s| !s.is_empty())).then_some(lang.why_no_selection()));
@@ -406,6 +407,22 @@ impl App {
         }
         ui.separator();
         self.wrap_switch(ui);
+        let why = document.or_else(|| {
+            let merging = self.docs.active().is_some_and(|o| o.merge.is_some());
+            (self.comparing() || merging).then_some(lang.why_no_split_here())
+        });
+        let open = self.docs.active();
+        let mut asked = None;
+        submenu(ui, lang.menu_view_split(), why, sub, |ui| {
+            asked = split_entries(ui, lang, open, true);
+        });
+        if let Some(open) = self.docs.active_mut() {
+            match asked {
+                Some(TextAction::Split(side)) => open.split_text(side),
+                Some(TextAction::Close) => open.close_text_view(),
+                _ => {}
+            }
+        }
         ui.separator();
         let toolbar = ui.checkbox(&mut self.settings.toolbar, lang.switch_toolbar());
         flip(&toolbar, &mut self.settings.toolbar);
@@ -749,6 +766,76 @@ fn entry(
     hinted(ui, lang, label, shortcut, why_not, "")
 }
 
+/// The text's right-click menu (TEXT-33): Cut, Copy, Paste and Select All, then *Split*
+/// and, with several views, *Close view*.
+pub(super) fn text_menu(ui: &mut Ui, lang: Lang, open: &Open) -> Option<TextAction> {
+    let mut asked = None;
+    let selection =
+        (!open.text.sel.is_some_and(|s| !s.is_empty())).then_some(lang.why_no_selection());
+    for (label, shortcut, why, command) in [
+        (
+            lang.menu_edit_cut(),
+            keys::CUT,
+            selection,
+            Some(egui::ViewportCommand::RequestCut),
+        ),
+        (
+            lang.menu_edit_copy(),
+            keys::COPY,
+            selection,
+            Some(egui::ViewportCommand::RequestCopy),
+        ),
+        (
+            lang.menu_edit_paste(),
+            keys::PASTE,
+            None,
+            Some(egui::ViewportCommand::RequestPaste),
+        ),
+        (lang.menu_edit_select_all(), keys::SELECT_ALL, None, None),
+    ] {
+        if entry(ui, lang, label, Some(&shortcut), why) {
+            asked = Some(TextAction::Clipboard(command));
+        }
+    }
+    ui.separator();
+    let mut sub = false;
+    submenu(ui, lang.menu_view_split(), None, &mut sub, |ui| {
+        if let Some(a) = split_entries(ui, lang, Some(open), false) {
+            asked = Some(a);
+        }
+    });
+    if open.views.count() > 1 && entry(ui, lang, lang.menu_close_view(), None, None) {
+        asked = Some(TextAction::Close);
+    }
+    asked
+}
+
+/// Split Up, Down, Left and Right (TEXT-28), greyed out with four views; with `close`, also
+/// *Close view* while there are several.
+fn split_entries(ui: &mut Ui, lang: Lang, open: Option<&Open>, close: bool) -> Option<TextAction> {
+    let count = open.map_or(1, |o| o.views.count());
+    let full = (count >= split_view::MAX_VIEWS).then_some(lang.why_four_views());
+    let mut asked = None;
+    for side in SplitSide::ALL {
+        let label = match side {
+            SplitSide::Up => lang.menu_split_up(),
+            SplitSide::Down => lang.menu_split_down(),
+            SplitSide::Left => lang.menu_split_left(),
+            SplitSide::Right => lang.menu_split_right(),
+        };
+        if entry(ui, lang, label, None, full) {
+            asked = Some(TextAction::Split(side));
+        }
+    }
+    if close && count > 1 {
+        ui.separator();
+        if entry(ui, lang, lang.menu_close_view(), None, None) {
+            asked = Some(TextAction::Close);
+        }
+    }
+    asked
+}
+
 /// [`entry`] with a hint on hover while it applies.
 fn hinted(
     ui: &mut Ui,
@@ -814,6 +901,8 @@ mod tests {
         tree: bool,
         /// Or the grid.
         grid: bool,
+        /// Or the text views.
+        text: bool,
         /// The texts of the last frame, with where they are.
         texts: Vec<(String, Rect)>,
     }
@@ -829,6 +918,7 @@ mod tests {
                 app,
                 tree: false,
                 grid: false,
+                text: false,
                 texts: Vec::new(),
             }
         }
@@ -841,7 +931,7 @@ mod tests {
                 ..Default::default()
             };
             let app = &mut self.app;
-            let (tree, grid, lang) = (self.tree, self.grid, app.lang());
+            let (tree, grid, text, lang) = (self.tree, self.grid, self.text, app.lang());
             let mut out = self.ctx.run_ui(input, |ui| {
                 egui::Panel::top("menu").show(ui, |ui| app.menu(ui));
                 if let Some(open) = app.docs.active_mut().filter(|_| tree) {
@@ -850,6 +940,14 @@ mod tests {
                 if let Some(open) = app.docs.active_mut().filter(|_| grid) {
                     open.scan_grid(ui.ctx());
                     egui::CentralPanel::default().show(ui, |ui| crate::grid::show(ui, open, lang));
+                }
+                if let Some(open) = app.docs.active_mut().filter(|_| text) {
+                    egui::CentralPanel::default().show(ui, |ui| {
+                        let font = egui::FontId::monospace(13.0);
+                        let menu = |ui: &mut Ui, open: &Open| text_menu(ui, lang, open);
+                        let options = Default::default();
+                        let _ = split_view::show(ui, open, &options, false, &font, menu);
+                    });
                 }
             });
             out.textures_delta.clear();
@@ -1026,6 +1124,7 @@ mod tests {
                     "Expand the tree on a click in the text",
                     "Collapse the tree",
                     "Word wrap",
+                    "Split",
                     "Toolbar",
                     "Font…",
                     "Theme",
@@ -1331,6 +1430,50 @@ mod tests {
         ] {
             grid.at(entry);
         }
+    }
+
+    /// TEXT-28, TEXT-32, TEXT-33: the text's right-click menu splits the view and closes it
+    /// again, in English and in German; View > Split splits too.
+    #[test]
+    fn the_text_menu_splits_and_closes_views() {
+        let count = |bar: &Bar| bar.app.docs.active().unwrap().views.count();
+        let mut bar = with_document();
+        bar.text = true;
+        bar.ctx.set_os(egui::os::OperatingSystem::Nix);
+        bar.settle();
+        bar.right_click("  <a>Zoë</a>");
+        for entry in ["Cut", "Copy", "Paste", "Select All", "Ctrl+A"] {
+            bar.at(entry);
+        }
+        assert!(!bar.shows("Close view"), "one view has nothing to close");
+        bar.point_at("Split");
+        for entry in ["Split Up", "Split Left", "Split Right"] {
+            bar.at(entry);
+        }
+        bar.click("Split Down");
+        assert_eq!(count(&bar), 2);
+
+        bar.click("View");
+        bar.point_at("Split");
+        bar.at("Close view");
+        bar.click("Split Right");
+        assert_eq!(count(&bar), 3);
+
+        bar.app.settings.language = LanguageChoice::German;
+        bar.settle();
+        let line = bar
+            .texts
+            .iter()
+            .filter(|(t, _)| t == "  <a>Zoë</a>")
+            .count();
+        assert_eq!(line, 3, "each view shows the line");
+        bar.right_click("  <a>Zoë</a>");
+        bar.point_at("Teilen");
+        bar.at("Nach links teilen");
+        bar.press(egui::Key::Escape);
+        bar.right_click("  <a>Zoë</a>");
+        bar.click("Ansicht schließen");
+        assert_eq!(count(&bar), 2);
     }
 
     /// A menu opens when the button goes down (#167), and letting go on its name leaves it
