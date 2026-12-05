@@ -186,15 +186,18 @@ impl Panes {
         }
 
         let shown = panel.show(ui, |ui| {
-            if split.fills() {
-                // Or a pane with little in it shrinks to that, and stays so.
-                if axis == 0 {
-                    ui.set_min_width(ui.available_width());
-                } else {
-                    ui.set_min_height(ui.available_height());
-                }
+            if !split.fills() {
+                return add(ui, self);
             }
-            add(ui, self)
+            // Exactly as large as it was made: with little in it a pane would shrink to that
+            // and stay so, and with more than fits it would grow back after a drag. What does
+            // not fit is cut off.
+            let rect = ui.available_rect_before_wrap();
+            let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+            inside.shrink_clip_rect(rect);
+            let inner = add(&mut inside, self);
+            ui.advance_cursor_after_rect(rect);
+            inner
         });
         if (released || stepped) && room > 1.0 {
             self.set_share(split, shown.response.rect.size()[axis] / room);
@@ -386,7 +389,12 @@ mod tests {
 
     /// Drags the pane's inner border so that the pane grows by `by`.
     fn drag(ctx: &Context, panes: &mut Panes, split: Split, by: f32) {
-        let rect = settled(ctx, panes, split, ROOM);
+        drag_holding(ctx, panes, split, by, 1);
+    }
+
+    /// As [`drag`], with `rows` lines in the pane.
+    fn drag_holding(ctx: &Context, panes: &mut Panes, split: Split, by: f32, rows: usize) {
+        let rect = frame(ctx, panes, split, ROOM, rows, Vec::new());
         let (from, towards) = match split {
             Split::Tree => (pos2(rect.right() - 1.0, rect.center().y), vec2(1.0, 0.0)),
             Split::GridAbove | Split::DiagramAbove => {
@@ -410,7 +418,7 @@ mod tests {
             vec![button(to, false)],
             vec![],
         ] {
-            frame(ctx, panes, split, ROOM, 1, events);
+            frame(ctx, panes, split, ROOM, rows, events);
         }
     }
 
@@ -440,6 +448,30 @@ mod tests {
                 assert!(
                     (again.size()[split.axis()] - after).abs() < 1.0,
                     "{split:?} by {by}: {after}, after a start {again:?}"
+                );
+            }
+        }
+    }
+
+    /// A pane holding more than fits keeps the size it is dragged to, and does not grow back
+    /// to what it holds when the border is let go (the grid below the text).
+    #[test]
+    fn a_full_pane_keeps_the_size_it_is_dragged_to() {
+        for split in Split::ALL.into_iter().filter(|s| s.fills()) {
+            let ctx = Context::default();
+            let mut panes = Panes::default();
+            let rows = 200;
+            let before = frame(&ctx, &mut panes, split, ROOM, rows, Vec::new());
+            let before = frame(&ctx, &mut panes, split, ROOM, rows, Vec::new()).size()
+                [split.axis()]
+            .max(before.size()[split.axis()]);
+            drag_holding(&ctx, &mut panes, split, -60.0, rows);
+            for _ in 0..3 {
+                let after = frame(&ctx, &mut panes, split, ROOM, rows, Vec::new());
+                let after = after.size()[split.axis()];
+                assert!(
+                    (before - 60.0 - after).abs() < 8.0,
+                    "{split:?}: {before} to {after}"
                 );
             }
         }
