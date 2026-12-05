@@ -1,0 +1,11 @@
+# The workflows pin each action to a commit (.github/workflows/ci.yml). Dependabot proposes a
+# pull request when a new version comes out, once a week, all actions in one.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
