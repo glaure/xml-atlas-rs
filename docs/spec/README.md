@@ -47,6 +47,7 @@ Each area file ends with three lists:
 | `schema.md`    | Validation against an XML Schema (XSD)                      |
 | `language.md`  | The language of the window's texts                          |
 | `diff.md`      | Structure diff of two files or two git revisions (planned)  |
+| `developer_manual.md` | What the developer manual in `docs/development/` holds |
 | `reference.md` | What XML Marker and the Qt XML Atlas do, as observed        |
 
 Not written yet: find and replace, the edits themselves, settings, keyboard shortcuts.

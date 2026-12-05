@@ -217,6 +217,7 @@ cargo xtask package-macos      # writes target/dist/*-macos-universal.dmg
 | `apps/xml-atlas-cli`| Command-line front end and benchmark tool                      |
 | `xtask`             | Project tasks: fixtures, Linux, Windows and macOS packages     |
 | `docs/spec`         | Clean-room behaviour spec                                      |
+| `docs/development`  | Developer manual: architecture, workflow, recipes              |
 | `packaging/linux`   | Desktop entry, icon and metainfo the Linux packages install    |
 | `packaging/windows` | Installer source (WiX) and icon of the Windows packages        |
 | `packaging/macos`   | Icon of the macOS app                                          |
