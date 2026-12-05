@@ -975,3 +975,8 @@ why_choose_two_tabs = "Ctrl+click a second tab to choose it beside this one"
 why_not_comparable_tab = "A comparison or a merge cannot be compared"
 why_no_other_tab = "No other document is open"
 why_no_document_here = "A comparison has no document of its own"
+
+# Taking in both directions (DIFF-45)
+compare_take_all_from = "Take all from {source}"
+compare_take_into_tip = "Make this difference in {target} as it is in {source}"
+compare_take_all_into_tip = "Take every difference from {source} into {target}, as one step"

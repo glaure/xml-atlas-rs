@@ -1672,37 +1672,41 @@ impl App {
         };
         match request {
             cv::Request::None | cv::Request::Close => {}
-            cv::Request::Take => self.take_difference(false),
-            cv::Request::TakeAll => self.take_difference(true),
+            cv::Request::Take(into) => self.take_difference(false, into),
+            cv::Request::TakeAll(into) => self.take_difference(true, into),
         }
         true
     }
 
     /// Take from the other side, or Take all, of the compare view shown (DIFF-15 to
     /// DIFF-20): the engine's edit, applied to the target's tab as one undo step.
-    fn take_difference(&mut self, all: bool) {
+    fn take_difference(&mut self, all: bool, into: Side) {
         let i = self.docs.active_index();
         if let Some(mut state) = self.docs.get_mut(i).and_then(|o| o.pair.take()) {
-            self.take_into_tab(&mut state, all);
+            self.take_into_tab(&mut state, all, into);
             if let Some(open) = self.docs.get_mut(i) {
                 open.pair = Some(state);
             }
         } else if self.comparing()
             && let Some(mut state) = self.compare.take()
         {
-            self.take_into_tab(&mut state, all);
+            self.take_into_tab(&mut state, all, into);
             self.compare = Some(state);
         }
     }
 
-    /// [`App::take_difference`] with the comparison `state`, taken out of where it is kept.
-    fn take_into_tab(&mut self, state: &mut crate::compare_view::State, all: bool) {
+    /// [`App::take_difference`] with the comparison `state`, taken out of where it is kept:
+    /// into the tab on side `into`, when that side is one (DIFF-45).
+    fn take_into_tab(&mut self, state: &mut crate::compare_view::State, all: bool, into: Side) {
         use crate::compare_view::State;
         let lang = self.lang();
         let State::Shown(c) = state else {
             return;
         };
-        let tab = c.target.tab;
+        let Some(target) = c.target_on(into) else {
+            return;
+        };
+        let tab = target.tab;
         let Some(open) = self
             .docs
             .position(|o| o.id == tab)
@@ -1712,11 +1716,11 @@ impl App {
         };
         open.settle();
         // The tab changed since it was compared: the view compares again first.
-        if open.doc.revision() != c.target.revision {
+        if open.doc.revision() != target.revision {
             return;
         }
         let refused = |why: &str| Note::refused(lang.status_refused(lang.cannot_take(), why));
-        let edit = match c.take(all) {
+        let edit = match c.take(all, into) {
             Ok(edit) => edit,
             Err(e) => {
                 self.notice = Some(refused(&crate::engine_words::merge_error(lang, &e)));
@@ -1727,7 +1731,7 @@ impl App {
         match open.edit(|doc| doc.apply(edit).map(|()| true)) {
             Ok(_) => {
                 open.cursor_to_change();
-                c.taken(all);
+                c.taken(all, into);
                 self.notice = Some(Note::info(step));
             }
             Err(e) => self.notice = Some(refused(&crate::engine_words::edit_error(lang, &e))),
@@ -4953,7 +4957,7 @@ mod tests {
 
         app.add_document(Document::from_bytes(b"<r/>".to_vec()));
         assert!(!app.comparing());
-        app.take_difference(true);
+        app.take_difference(true, Side::Left);
         assert_eq!(app.docs.active().unwrap().doc.src.to_vec(), b"<r/>");
 
         app.docs.select(0);
@@ -6050,7 +6054,7 @@ mod tests {
 
     /// DIFF-43, DIFF-44: a comparison has no document of its own. It cannot be chosen or
     /// compared, the document's commands are off in it, saving does nothing, and agents do
-    /// not see it. A take goes into the left tab, the right one is only read.
+    /// not see it. A take into the left tab leaves the right one as it was.
     #[test]
     fn a_comparison_tab_is_no_document() {
         let (ctx, mut app, a, b) = two_tabs();
@@ -6089,13 +6093,13 @@ mod tests {
             _ => panic!("not shown"),
         };
         c.select(0);
-        app.take_difference(false);
+        app.take_difference(false, Side::Left);
         let left = &app.docs.get(0).unwrap().doc;
         assert!(left.is_modified(), "the take went into the left tab");
         assert_eq!(
             app.docs.get(1).unwrap().doc.src,
             right_before,
-            "the right tab is only read"
+            "the right tab is as it was"
         );
         assert!(String::from_utf8_lossy(&left.src).starts_with("\u{feff}<r a=\"2\">\r\n"));
     }
@@ -6149,6 +6153,98 @@ mod tests {
         assert!(all.contains("Größe.xml ↔ b.xml"), "{all}");
         for absent in ["MiB", "line", "element", "schema"] {
             assert!(!all.contains(absent), "{absent}: {all}");
+        }
+    }
+
+    /// DIFF-45: a comparison of two tabs takes both ways. *Take from Größe.xml* changes the
+    /// right tab only, as one undo step there, which its own Undo takes back; *Take all from
+    /// b.xml* changes the left one. Each side is named by its tab alone, and nothing is
+    /// written to disk.
+    #[test]
+    fn two_tabs_take_both_ways() {
+        let (ctx, mut app, a, b) = two_tabs();
+        let bytes = |app: &App, id| {
+            app.docs
+                .iter()
+                .find(|o| o.id == id)
+                .unwrap()
+                .doc
+                .src
+                .to_vec()
+        };
+        let (left_before, right_before) = (bytes(&app, a), bytes(&app, b));
+        app.compare_tabs(&ctx, a, b);
+        let texts = settled_pair(&ctx, &mut app);
+        let has = |t: &str| texts.iter().any(|(x, _)| x == t);
+        for label in [
+            "Take from b.xml",
+            "Take all from b.xml",
+            "Take from Größe.xml",
+            "Take all from Größe.xml",
+            "Größe.xml",
+            "b.xml",
+        ] {
+            assert!(has(label), "{label}: {texts:?}");
+        }
+        assert!(
+            !texts
+                .iter()
+                .any(|(t, _)| t.contains("(this document)") || t.contains("(only read)"))
+        );
+
+        pair_mut(&mut app).select(0);
+        click_in_tabs(
+            &ctx,
+            &mut app,
+            "Take from Größe.xml",
+            egui::PointerButton::Primary,
+            egui::Modifiers::NONE,
+        );
+        settled_pair(&ctx, &mut app);
+        assert_eq!(bytes(&app, a), left_before, "the left tab is as it was");
+        assert_eq!(
+            bytes(&app, b),
+            b"<r a='1'><t>Gr\xc3\xb6\xc3\x9fe</t></r>".to_vec()
+        );
+        assert_eq!(pair(&app).result.differences.len(), 0);
+        let right = app.docs.position(|o| o.id == b).unwrap();
+        assert!(app.docs.get(right).unwrap().doc.is_modified());
+
+        // Undo in the right tab takes it back, and the comparison follows.
+        let comparison = app.docs.active_index();
+        app.docs.select(right);
+        app.undo();
+        assert_eq!(bytes(&app, b), right_before);
+        app.docs.select(comparison);
+        settled_pair(&ctx, &mut app);
+        assert_eq!(pair(&app).result.differences.len(), 1);
+
+        click_in_tabs(
+            &ctx,
+            &mut app,
+            "Take all from b.xml",
+            egui::PointerButton::Primary,
+            egui::Modifiers::NONE,
+        );
+        settled_pair(&ctx, &mut app);
+        assert_eq!(bytes(&app, b), right_before, "the right tab is as it was");
+        assert_eq!(
+            String::from_utf8(bytes(&app, a)).unwrap(),
+            "\u{feff}<r a=\"2\">\r\n  <t>Größe</t>\r\n</r>\r\n",
+            "every other byte of the left tab as it was"
+        );
+        assert_eq!(pair(&app).result.differences.len(), 0);
+        let left = app.docs.position(|o| o.id == a).unwrap();
+        assert!(
+            app.docs.get(left).unwrap().doc.is_modified(),
+            "not saved: only the tab changed"
+        );
+    }
+
+    fn pair_mut(app: &mut App) -> &mut crate::compare_view::Compare {
+        match app.docs.active_mut().and_then(|o| o.pair.as_deref_mut()) {
+            Some(crate::compare_view::State::Shown(c)) => c,
+            _ => panic!("no comparison of two tabs shown"),
         }
     }
 }
