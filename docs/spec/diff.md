@@ -138,7 +138,7 @@ leave *Compare with…* (DIFF-8) as it is.
   that tab, one undo step there, every other byte kept (rule 7); nothing is written to disk
   until that tab is saved. Each side names its tab above it instead of *(this document)* and
   *(only read)*.
-- **DIFF-46** `[planned]` The two texts scroll together, and the two trees follow each
+- **DIFF-46** `[built]` The two texts scroll together, and the two trees follow each
   other. Scrolling one text by wheel, scroll bar or keys scrolls the other to the same place:
   the differences are the anchors, a part only on one side keeps the other still while it
   passes, and between two anchors the other side moves by the same share of its own lines,
@@ -147,7 +147,7 @@ leave *Compare with…* (DIFF-8) as it is.
   together*, on by default and remembered (WIN-3), turns this off; DIFF-9's linking at the
   chosen difference stays either way. This holds for every comparison, also of a file or a
   revision (DIFF-8, DIFF-12).
-- **DIFF-47** `[planned]` Speed: choosing tabs costs nothing; starting a comparison of two
+- **DIFF-47** `[built]` Speed: choosing tabs costs nothing; starting a comparison of two
   tabs costs what DIFF-7 says for two files without the reading. Scrolling together does per
   frame a search among the anchors (a binary search, not a walk over the differences) and
   nothing that grows with the file.
@@ -486,7 +486,18 @@ DIFF-23, which change an open document.
       CRLF: the other tab is unchanged, Undo in the tab that took takes it back and the
       comparison follows.
    4. Scrolling together (DIFF-46, DIFF-47), with a frame time measured on two 100 MiB
-      files before and after.
+      files before and after. Built: the anchors are made once per comparison, and an end
+      with only blanks after it on its line stands at the start of the next, where a part on
+      the other side starts. The side that follows is not taken for one the user scrolled on
+      the next frame, so its end, kept inside its text a frame later with word wrap, does
+      not pull the other side back. A tree follows the other through the elements both sides
+      have, in order (`diff::counterpart`), so nothing is kept per element. Tests in a window
+      drawn without a display scroll each side, with and without word wrap, past an order
+      only one side has, with non-ASCII text, a byte order mark and CRLF; the follow of a
+      tree is tested by selecting, not by a click. Measured with the ignored test
+      `scroll_together_cost` on the 100 MiB fixture against itself with one order more, the
+      left scrolling a line a frame: a median frame of 240.8 µs off and 239.8 µs on (max
+      708 µs and 479.1 µs), release build, Windows.
 
 ## Acceptance tests
 

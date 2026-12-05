@@ -210,6 +210,74 @@ pub fn compare(left: &Document, right: &Document, options: &DiffOptions) -> Comp
     compare_indexed(&left.src, &left.index, &right.src, &right.index, options)
 }
 
+/// The element on the other side that the comparison paired with the element `node` on side
+/// `from`, so that selecting one selects the other (DIFF-46). `None` when the element, or one
+/// of its ancestors, is only on its side, or when the comparison was cut short.
+///
+/// The pairs are not kept: an element pairs with one of the same name, in order, and every
+/// element left unpaired is a removal or an addition. So among the child elements of two
+/// paired elements, those that are not one are paired in order. Costs the siblings of each
+/// ancestor and a set of the parts on one side, once per call; nothing per frame.
+pub fn counterpart(
+    result: &Comparison,
+    left: &Index,
+    right: &Index,
+    from: Side,
+    node: NodeId,
+) -> Option<NodeId> {
+    if result.truncated {
+        return None;
+    }
+    let one_sided = |side: Side| -> std::collections::HashSet<usize> {
+        result
+            .differences
+            .iter()
+            .filter(|d| d.part == Part::Element)
+            .filter_map(|d| match (side, d.change) {
+                (Side::Left, Change::Removed) => d.left.as_ref().map(|r| r.start),
+                (Side::Right, Change::Added) => d.right.as_ref().map(|r| r.start),
+                _ => None,
+            })
+            .collect()
+    };
+    let (this, other) = match from {
+        Side::Left => (left, right),
+        Side::Right => (right, left),
+    };
+    let (this_only, other_only) = (one_sided(from), one_sided(from.other()));
+    // The element and its ancestors, from the top.
+    let mut chain = Vec::new();
+    let mut at = node;
+    while at != ROOT {
+        if at == xml_atlas_xml::NONE || this.node(at).kind != NodeKind::Element {
+            return None;
+        }
+        chain.push(at);
+        at = this.node(at).parent;
+    }
+    let paired_children =
+        |index: &'_ Index, parent: NodeId, only: &std::collections::HashSet<usize>| {
+            index
+                .children(parent)
+                .filter(|&c| index.node(c).kind == NodeKind::Element)
+                .filter(|&c| !only.contains(&(index.node(c).start as usize)))
+                .collect::<Vec<_>>()
+        };
+    let mut there = ROOT;
+    let mut here = ROOT;
+    for &c in chain.iter().rev() {
+        if this_only.contains(&(this.node(c).start as usize)) {
+            return None;
+        }
+        let k = paired_children(this, here, &this_only)
+            .iter()
+            .position(|&x| x == c)?;
+        there = *paired_children(other, there, &other_only).get(k)?;
+        here = c;
+    }
+    (there != ROOT).then_some(there)
+}
+
 /// [`compare`] for sources that are indexed already.
 pub fn compare_indexed(
     left_src: &[u8],
@@ -871,6 +939,55 @@ mod tests {
 
     fn lines(c: &Comparison) -> Vec<String> {
         c.differences.iter().map(ToString::to_string).collect()
+    }
+
+    /// DIFF-46: an element's counterpart is the one the comparison paired it with: past an
+    /// element added before it, among siblings of one name, in either direction; none for a
+    /// part on one side only, nor for what is inside one.
+    #[test]
+    fn an_element_finds_its_counterpart_past_one_sided_siblings() {
+        let left = "\u{feff}<Bücher>\r\n  <Buch n=\"1\"/>\r\n  <Größe/>\r\n  \
+                    <Buch n=\"2\"><Seite/><Seite>ä</Seite></Buch>\r\n  <alt><Seite/></alt>\r\n\
+                    </Bücher>\r\n";
+        let right = "<Bücher><neu><Seite/></neu><Buch n=\"1\"/><Größe/>\
+                     <Buch n=\"3\"><Seite/><Seite>ö</Seite></Buch></Bücher>";
+        let (l, r) = (
+            Document::from_bytes(left.as_bytes().to_vec()),
+            Document::from_bytes(right.as_bytes().to_vec()),
+        );
+        let result = compare(&l, &r, &DiffOptions::default());
+        let at = |d: &Document, path: &str| crate::command::resolve(d, path).unwrap();
+        let find = |from: Side, d: &Document, path: &str| {
+            counterpart(&result, &l.index, &r.index, from, at(d, path))
+        };
+        for (lp, rp) in [
+            ("/Bücher", "/Bücher"),
+            ("/Bücher/Buch[1]", "/Bücher/Buch[1]"),
+            ("/Bücher/Größe", "/Bücher/Größe"),
+            ("/Bücher/Buch[2]/Seite[2]", "/Bücher/Buch[2]/Seite[2]"),
+        ] {
+            assert_eq!(find(Side::Left, &l, lp), Some(at(&r, rp)), "{lp}");
+            assert_eq!(find(Side::Right, &r, rp), Some(at(&l, lp)), "{rp}");
+        }
+        // Only on one side, and inside such a part.
+        assert_eq!(find(Side::Right, &r, "/Bücher/neu"), None);
+        assert_eq!(find(Side::Right, &r, "/Bücher/neu/Seite"), None);
+        assert_eq!(find(Side::Left, &l, "/Bücher/alt/Seite"), None);
+
+        let cut = compare(
+            &l,
+            &r,
+            &DiffOptions {
+                max_differences: 1,
+                ..DiffOptions::default()
+            },
+        );
+        assert!(cut.truncated);
+        let root = at(&l, "/Bücher");
+        assert_eq!(
+            counterpart(&cut, &l.index, &r.index, Side::Left, root),
+            None
+        );
     }
 
     /// DIFF-2: layout is not a difference.

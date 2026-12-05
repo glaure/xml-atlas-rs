@@ -194,6 +194,10 @@ Mauszeiger auf einer Schaltfläche, erscheint ihr Name. Ansicht > Symbolleiste b
   Umschalt+F8 springen zum nächsten und zum vorherigen; die Bäume klappen bis dorthin auf.
 - Kommentare ignorieren und Verarbeitungsanweisungen ignorieren, über den Texten, lassen diese
   weg und vergleichen erneut.
+- Gemeinsam blättern, standardmäßig an, hält beide Seiten an derselben Stelle: Blättern in
+  einem Text blättert den anderen mit, und ein in einem Baum gewähltes Element wird auch im
+  anderen gewählt. Wo ein Teil nur auf einer Seite steht, wartet die andere, bis er vorbei
+  ist.
 - Aus der anderen Seite übernehmen macht den ausgewählten Unterschied in Ihrem Dokument so,
   wie er dort ist; Alle übernehmen übernimmt alle Unterschiede in einem Schritt. Nur Ihr
   Dokument ändert sich: Die andere Datei oder Revision wird nur gelesen. Jede Übernahme lässt

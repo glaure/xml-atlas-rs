@@ -14,7 +14,7 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use egui::{Key, KeyboardShortcut, Modifiers, RichText, ScrollArea, Ui};
 use xml_atlas_engine::diff::{
-    Change, Comparison, DiffOptions, Part, Side, compare, compare_indexed,
+    self, Change, Comparison, DiffOptions, Part, Side, compare, compare_indexed,
 };
 use xml_atlas_engine::git::GitFile;
 use xml_atlas_engine::merge::{self, MergeError};
@@ -27,6 +27,13 @@ use xml_atlas_engine::{Document, Edit, FormatOptions};
 
 /// The most of the source's name that the button to take from it shows (DIFF-22).
 const NAME_ON_BUTTON: usize = 32;
+
+/// A text has moved when its place changed by more than this many lines: a hundredth of a
+/// line, more than the rounding of a position written and read back.
+const MOVED: f64 = 0.01;
+/// How far past the end of a difference to look for the end of its line (DIFF-46): a few
+/// blanks, not a long line of a minified file.
+const BLANK_SCAN: usize = 256;
 
 /// The next difference (DIFF-9, DIFF-14).
 pub const NEXT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::F8);
@@ -101,6 +108,89 @@ pub struct Compare {
     options: DiffOptions,
     /// A new comparison, on a thread, until it is done.
     pending: Option<Receiver<Again>>,
+    /// Lines that stand at the same place on both sides, for scrolling together (DIFF-46).
+    anchors: Anchors,
+    /// Where the two texts were scrolled to at the end of the last frame.
+    last: Option<(f64, f64)>,
+    /// The side that was scrolled to follow the other last frame: its move this frame is
+    /// that, kept inside its text, not the user's.
+    following: Option<Side>,
+}
+
+/// Pairs of lines (left, right) that stand at the same place, in order on both sides: the
+/// start and end of each difference, the place a part on one side only would go on the
+/// other, and both starts and ends (DIFF-46). Between two, a side moves by the same share of
+/// its own lines.
+#[derive(Debug, Default, PartialEq)]
+struct Anchors(Vec<(f64, f64)>);
+
+impl Anchors {
+    fn new(result: &Comparison, left: &Document, right: &Document) -> Self {
+        let line = |d: &Document, at: usize| d.line_of(at as u64) as f64;
+        // Where an end stands: when only blanks follow it on its line, at the start of the
+        // next, where a part on the other side starts.
+        let end = |d: &Document, at: usize| {
+            let rest = d.src.get(at..).unwrap_or_default();
+            let blank = rest
+                .iter()
+                .take(BLANK_SCAN)
+                .position(|&b| b == b'\n')
+                .is_some_and(|n| rest[..n].iter().all(u8::is_ascii_whitespace));
+            line(d, at) + if blank { 1.0 } else { 0.0 }
+        };
+        let mut pairs = vec![(0.0, 0.0)];
+        for d in &result.differences {
+            let place = |d2: &Document| d.place.map(|p| end(d2, p.at));
+            let (l, r) = match (&d.left, &d.right) {
+                (Some(l), Some(r)) => (
+                    (line(left, l.start), end(left, l.end)),
+                    (line(right, r.start), end(right, r.end)),
+                ),
+                // The other side stands still while the part passes.
+                (Some(l), None) => {
+                    let Some(p) = place(right) else { continue };
+                    ((line(left, l.start), end(left, l.end)), (p, p))
+                }
+                (None, Some(r)) => {
+                    let Some(p) = place(left) else { continue };
+                    ((p, p), (line(right, r.start), end(right, r.end)))
+                }
+                (None, None) => continue,
+            };
+            pairs.push((l.0, r.0));
+            pairs.push((l.1, r.1));
+        }
+        pairs.push((left.line_count() as f64, right.line_count() as f64));
+        // In order on both sides: one out of order on the right is left out.
+        pairs.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        let mut kept: Vec<(f64, f64)> = Vec::with_capacity(pairs.len());
+        for p in pairs {
+            if kept.last().is_none_or(|k| p.1 >= k.1) {
+                kept.push(p);
+            }
+        }
+        Self(kept)
+    }
+
+    /// Where the other side is when the side `from` is at `at`: between the two anchors
+    /// around it, by the same share. A binary search, nothing that grows with the file
+    /// (DIFF-47).
+    fn across(&self, from: Side, at: f64) -> f64 {
+        let left = from == Side::Left;
+        let this = |p: &(f64, f64)| if left { p.0 } else { p.1 };
+        let that = |p: &(f64, f64)| if left { p.1 } else { p.0 };
+        let a = &self.0;
+        let i = a.partition_point(|p| this(p) <= at);
+        match (i.checked_sub(1).map(|j| &a[j]), a.get(i)) {
+            (Some(lo), Some(hi)) if this(hi) > this(lo) => {
+                let share = (at - this(lo)) / (this(hi) - this(lo));
+                that(lo) + share * (that(hi) - that(lo))
+            }
+            (Some(lo), _) => that(lo),
+            (None, Some(hi)) => that(hi),
+            (None, None) => at,
+        }
+    }
 }
 
 /// What comparing again gives.
@@ -283,7 +373,17 @@ impl Compare {
             reveal: false,
             options: DiffOptions::default(),
             pending: None,
+            anchors: Anchors::default(),
+            last: None,
+            following: None,
         }
+        .with_anchors()
+    }
+
+    /// The anchors of the comparison as it is now.
+    fn with_anchors(mut self) -> Self {
+        self.anchors = Anchors::new(&self.result, &self.left.doc, &self.right.doc);
+        self
     }
 
     /// The tabs' documents, as `doc` finds them by their id, are as they are now: a side
@@ -448,6 +548,7 @@ impl Compare {
                 self.left.diff_marks = marks(&result, true);
                 self.right.diff_marks = marks(&result, false);
                 self.result = result;
+                self.anchors = Anchors::new(&self.result, &self.left.doc, &self.right.doc);
                 self.selected = None;
                 self.left.mark = None;
                 self.right.mark = None;
@@ -555,7 +656,7 @@ fn reveal_in_tree(open: &mut Open, at: u64) {
 }
 
 /// Draws the view in the place of the document's own views. `font` and `wrap` are the text
-/// view's, as the settings have them.
+/// view's, as the settings have them; `together` is *Scroll together* (DIFF-46).
 pub fn show(
     ui: &mut Ui,
     state: &mut State,
@@ -563,6 +664,7 @@ pub fn show(
     format: &FormatOptions,
     wrap: bool,
     font: &egui::FontId,
+    together: &mut bool,
 ) -> Request {
     let mut request = Request::None;
     match state {
@@ -585,7 +687,7 @@ pub fn show(
                 }
             });
         }
-        State::Shown(c) => request = shown(ui, c, lang, format, wrap, font),
+        State::Shown(c) => request = shown(ui, c, lang, format, wrap, font, together),
     }
     request
 }
@@ -597,6 +699,7 @@ fn shown(
     format: &FormatOptions,
     wrap: bool,
     font: &egui::FontId,
+    together: &mut bool,
 ) -> Request {
     let mut request = Request::None;
     c.left.lang = lang;
@@ -704,6 +807,9 @@ fn shown(
                 c.options = options;
                 c.compare_again(ui.ctx(), Vec::new());
             }
+            ui.separator();
+            ui.checkbox(together, lang.compare_scroll_together())
+                .on_hover_text(lang.compare_scroll_together_tip());
             if c.pending.is_some() {
                 ui.spinner();
                 ui.label(RichText::new(lang.compare_again()).weak());
@@ -748,6 +854,8 @@ fn shown(
         .frame(theme.view_frame(ui.style(), true))
         .show(ui, |ui| {
             let selected = c.selected;
+            // The side whose tree was clicked, for the other tree to follow (DIFF-46).
+            let mut tree_clicked = None;
             ui.columns(2, |cols| {
                 let [left, right] = cols else { return };
                 for (ui, side, name, open) in [
@@ -791,6 +899,7 @@ fn shown(
                             }
                             if let Some(row) = clicks.clicked {
                                 crate::tree::select_row(open, row);
+                                tree_clicked = Some(side);
                             }
                         });
                     ui.push_id(open.id, |ui| {
@@ -798,8 +907,81 @@ fn shown(
                     });
                 }
             });
+            if *together {
+                if let Some(side) = tree_clicked {
+                    c.follow_tree(side);
+                }
+                c.scroll_together(ui.ctx());
+            } else {
+                c.last = None;
+            }
         });
     request
+}
+
+impl Compare {
+    /// Selects in the other tree the match of what was selected on `side`, where there is
+    /// one (DIFF-46); its text goes there too.
+    fn follow_tree(&mut self, side: Side) {
+        let this = match side {
+            Side::Left => &self.left,
+            Side::Right => &self.right,
+        };
+        let Some(selected) = this.selected else {
+            return;
+        };
+        let (l, r) = (&self.left.doc.index, &self.right.doc.index);
+        let Some(found) = diff::counterpart(&self.result, l, r, side, selected) else {
+            return;
+        };
+        match side {
+            Side::Left => self.right.select(found),
+            Side::Right => self.left.select(found),
+        }
+    }
+
+    /// After both texts are drawn: when one was scrolled, by the wheel, its bar or keys, the
+    /// other goes to the same place (DIFF-46). Jumps that move both, such as choosing a
+    /// difference (DIFF-9), are left as they are.
+    fn scroll_together(&mut self, ctx: &egui::Context) {
+        let now = (
+            crate::text_view::position(&mut self.left),
+            crate::text_view::position(&mut self.right),
+        );
+        let following = self.following.take();
+        let moved =
+            |side: Side, then: f64, now: f64| following != Some(side) && (then - now).abs() > MOVED;
+        let Some(last) = self.last else {
+            self.last = Some(now);
+            return;
+        };
+        let lead = match (
+            moved(Side::Left, last.0, now.0),
+            moved(Side::Right, last.1, now.1),
+        ) {
+            (true, false) => Some(Side::Left),
+            (false, true) => Some(Side::Right),
+            _ => None,
+        };
+        let mut now = now;
+        if let Some(lead) = lead {
+            let (at, follower) = match lead {
+                Side::Left => (now.0, &mut self.right),
+                Side::Right => (now.1, &mut self.left),
+            };
+            let there = self.anchors.across(lead, at);
+            crate::text_view::set_position(follower, there);
+            let there = crate::text_view::position(follower);
+            match lead {
+                Side::Left => now.1 = there,
+                Side::Right => now.0 = there,
+            }
+            self.following = Some(other(lead));
+            // The follower is drawn where it now is on the next frame.
+            ctx.request_repaint();
+        }
+        self.last = Some(now);
+    }
 }
 
 #[cfg(test)]
@@ -893,6 +1075,7 @@ mod tests {
                     &FormatOptions::default(),
                     false,
                     &egui::FontId::monospace(13.0),
+                    &mut true,
                 );
             });
             out.textures_delta.clear();
@@ -1059,6 +1242,7 @@ mod tests {
                     &FormatOptions::default(),
                     false,
                     &egui::FontId::monospace(13.0),
+                    &mut true,
                 );
             });
             out.textures_delta.clear();
@@ -1170,6 +1354,16 @@ mod tests {
 
     /// Three frames of the view; the texts of the last with where they are.
     fn draw(ctx: &egui::Context, state: &mut State) -> Vec<(egui::Rect, String)> {
+        draw_with(ctx, state, &mut true, false)
+    }
+
+    /// [`draw`] with *Scroll together* as `together` (DIFF-46).
+    fn draw_with(
+        ctx: &egui::Context,
+        state: &mut State,
+        together: &mut bool,
+        wrap: bool,
+    ) -> Vec<(egui::Rect, String)> {
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 820.0));
         let mut texts = Vec::new();
         for _ in 0..3 {
@@ -1179,7 +1373,15 @@ mod tests {
             };
             let mut out = ctx.run_ui(input, |ui| {
                 let font = egui::FontId::monospace(13.0);
-                show(ui, state, Lang::En, &FormatOptions::default(), false, &font);
+                show(
+                    ui,
+                    state,
+                    Lang::En,
+                    &FormatOptions::default(),
+                    wrap,
+                    &font,
+                    together,
+                );
             });
             out.textures_delta.clear();
             texts = out
@@ -1256,5 +1458,250 @@ mod tests {
             on_side(&texts, true, "This is not in this document"),
             "it still says so: {texts:?}"
         );
+    }
+
+    /// DIFF-46: the anchors of [`one_order_more`]. Order `i` starts on line `3i - 1` on both
+    /// sides up to order 17 and three lines later on the right after it; while the right
+    /// passes order 99999 the left stands still after order 17.
+    #[test]
+    fn anchors_hold_one_side_still_while_a_part_on_the_other_passes() {
+        let (left, right) = one_order_more();
+        let c = compared(&left, &right);
+        let a = &c.anchors;
+        for (l, r) in [
+            (0.0, 0.0),
+            (10.0, 10.0),
+            (40.5, 40.5),
+            (100.0, 103.0),
+            (25000.0, 25003.0),
+        ] {
+            assert!(
+                (a.across(Side::Left, l) - r).abs() < 0.01,
+                "{l}: {}",
+                a.across(Side::Left, l)
+            );
+            assert!(
+                (a.across(Side::Right, r) - l).abs() < 0.01,
+                "{r}: {}",
+                a.across(Side::Right, r)
+            );
+        }
+        // Order 99999 is on lines 53 to 55 on the right; the left waits where it would go,
+        // at the start of order 18.
+        for r in [53.0, 54.0, 55.5] {
+            assert_eq!(a.across(Side::Right, r), 53.0, "{r}");
+        }
+        // Past the end of either side, the other is at its end.
+        let lines = |d: &Document| d.line_count() as f64;
+        assert_eq!(a.across(Side::Left, 1e9), lines(&c.right.doc));
+        assert_eq!(a.across(Side::Right, 1e9), lines(&c.left.doc));
+        // Two equal documents scroll line by line.
+        let same = compared("<a>\r\n<b>é</b>\r\n</a>\r\n", "<a>\r\n<b>é</b>\r\n</a>\r\n");
+        assert_eq!(same.anchors.across(Side::Left, 1.5), 1.5);
+    }
+
+    /// DIFF-46: scrolling one text scrolls the other to the same place, from either side,
+    /// past the order only the right has; with *Scroll together* off neither follows.
+    #[test]
+    fn scrolling_one_side_scrolls_the_other() {
+        let ctx = egui::Context::default();
+        let (left, right) = one_order_more();
+        let mut state = State::Shown(Box::new(compared(&left, &right)));
+        let mut together = true;
+        draw_with(&ctx, &mut state, &mut together, false);
+        let scroll = |state: &mut State, side: Side, top: usize| {
+            let State::Shown(c) = state else { panic!() };
+            let open = if side == Side::Left {
+                &mut c.left
+            } else {
+                &mut c.right
+            };
+            open.text.scroll.top = top;
+            open.text.scroll.px = 0.0;
+        };
+        let tops = |state: &State| {
+            let State::Shown(c) = state else { panic!() };
+            (c.left.text.scroll.top, c.right.text.scroll.top)
+        };
+        scroll(&mut state, Side::Left, 500);
+        let texts = draw_with(&ctx, &mut state, &mut together, false);
+        assert_eq!(tops(&state), (500, 503));
+        assert!(
+            on_side(&texts, false, "<name>Größe 167</name>"),
+            "{texts:?}"
+        );
+        scroll(&mut state, Side::Right, 1003);
+        draw_with(&ctx, &mut state, &mut together, false);
+        assert_eq!(tops(&state), (1000, 1003));
+        // Inside the order only the right has, the left waits at order 18, where it would go.
+        scroll(&mut state, Side::Right, 54);
+        draw_with(&ctx, &mut state, &mut together, false);
+        assert_eq!(tops(&state), (53, 54));
+
+        together = false;
+        scroll(&mut state, Side::Left, 2000);
+        draw_with(&ctx, &mut state, &mut together, false);
+        assert_eq!(tops(&state), (2000, 54));
+        // Turned on again, the next scroll follows; the one made while it was off does not.
+        together = true;
+        draw_with(&ctx, &mut state, &mut together, false);
+        assert_eq!(tops(&state), (2000, 54));
+        scroll(&mut state, Side::Left, 3000);
+        draw_with(&ctx, &mut state, &mut together, false);
+        assert_eq!(tops(&state), (3000, 3003));
+    }
+
+    /// DIFF-46: choosing an element in one tree chooses its counterpart in the other, past
+    /// the order only the right has.
+    #[test]
+    fn the_other_tree_follows() {
+        let (left, right) = one_order_more();
+        let mut c = compared(&left, &right);
+        let order = |doc: &Document, n: usize| {
+            let orders = doc.index.root_element().unwrap();
+            doc.index.children(orders).nth(n).unwrap()
+        };
+        let start = |doc: &Document, id| doc.line_of(doc.index.node(id).start);
+        // The left's 18th order, `id="18"`, is the right's 19th.
+        c.left.select(order(&c.left.doc, 17));
+        c.follow_tree(Side::Left);
+        let found = c.right.selected.unwrap();
+        assert_eq!(found, order(&c.right.doc, 18));
+        assert_eq!(start(&c.right.doc, found), 56);
+        c.right.select(order(&c.right.doc, 30));
+        c.follow_tree(Side::Right);
+        assert_eq!(c.left.selected, Some(order(&c.left.doc, 29)));
+        // The order only the right has has none: the left keeps what it had.
+        c.right.select(order(&c.right.doc, 17));
+        c.follow_tree(Side::Right);
+        assert_eq!(c.left.selected, Some(order(&c.left.doc, 29)));
+    }
+
+    /// DIFF-46: with word wrap, a side that reaches its end is kept from going past it a frame
+    /// later; that does not pull back the side that was scrolled. The right has 60 orders
+    /// more at its end, which the left waits at its end for.
+    #[test]
+    fn the_end_of_one_side_does_not_pull_the_other_back() {
+        let ctx = egui::Context::default();
+        let order = |i: usize| {
+            format!("  <order id=\"{i}\">\r\n    <name>Größe {i}</name>\r\n  </order>\r\n")
+        };
+        let mut left = String::from("\u{feff}<orders>\r\n");
+        for i in 1..300 {
+            left.push_str(&order(i));
+        }
+        let mut right = left.clone();
+        for i in 300..360 {
+            right.push_str(&order(i));
+        }
+        left.push_str("</orders>\r\n");
+        right.push_str("</orders>\r\n");
+        let mut state = State::Shown(Box::new(compared(&left, &right)));
+        let mut together = true;
+        draw_with(&ctx, &mut state, &mut together, true);
+        let State::Shown(c) = &mut state else {
+            panic!()
+        };
+        // Order 320 on the right; the left waits after its last order.
+        c.right.text.scroll.top = 958;
+        draw_with(&ctx, &mut state, &mut together, true);
+        let State::Shown(c) = &state else { panic!() };
+        assert_eq!(c.right.text.scroll.top, 958);
+        let left_lines = c.left.doc.line_count();
+        assert!(
+            c.left.text.scroll.top + 10 < left_lines,
+            "kept inside its text: {} of {left_lines}",
+            c.left.text.scroll.top
+        );
+        assert!(
+            c.left.text.scroll.top > left_lines - 60,
+            "at its end: {} of {left_lines}",
+            c.left.text.scroll.top
+        );
+    }
+
+    /// DIFF-47: the frame of two 100 MiB files, the left scrolling a line a frame, with
+    /// *Scroll together* on and off. The right has one order more in the middle.
+    /// `cargo test --release -p xml-atlas scroll_together_cost -- --ignored --nocapture`
+    #[test]
+    #[ignore = "measures; needs fixtures/orders.xml"]
+    #[allow(clippy::print_stdout)]
+    fn scroll_together_cost() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/orders.xml");
+        let left = std::fs::read(path).expect("fixtures/orders.xml");
+        let mut right = left.clone();
+        let middle = right.len() / 2;
+        let at = middle
+            + right[middle..]
+                .windows(8)
+                .position(|w| w == b"</order>")
+                .unwrap()
+            + 8;
+        right.splice(at..at, "\n  <order id=\"Größe\"/>".bytes());
+        let (left, right) = (Document::from_bytes(left), Document::from_bytes(right));
+        let result = compare(&left, &right, &DiffOptions::default());
+        let built = Built {
+            left,
+            right,
+            result,
+        };
+        assert_eq!(built.result.differences.len(), 1);
+        let mut state = State::Shown(Box::new(Compare::new(
+            built,
+            "a.xml".into(),
+            "b.xml".into(),
+            target(),
+        )));
+        let ctx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 820.0));
+        let font = egui::FontId::monospace(13.0);
+        let frame = |state: &mut State, together: &mut bool| {
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            };
+            let t = std::time::Instant::now();
+            let mut out = ctx.run_ui(input, |ui| {
+                show(
+                    ui,
+                    state,
+                    Lang::En,
+                    &FormatOptions::default(),
+                    false,
+                    &font,
+                    together,
+                );
+            });
+            let took = t.elapsed();
+            out.textures_delta.clear();
+            took
+        };
+        for mut together in [false, true] {
+            let State::Shown(c) = &mut state else {
+                panic!()
+            };
+            c.left.text.scroll.top = c.left.doc.line_count() / 2 - 50;
+            for _ in 0..5 {
+                frame(&mut state, &mut together);
+            }
+            let mut times: Vec<std::time::Duration> = (0..100)
+                .map(|_| {
+                    let State::Shown(c) = &mut state else {
+                        panic!()
+                    };
+                    c.left.text.scroll.top += 1;
+                    frame(&mut state, &mut together)
+                })
+                .collect();
+            times.sort();
+            let State::Shown(c) = &state else { panic!() };
+            println!(
+                "together {together}: median {:?}, max {:?}; tops {} and {}",
+                times[times.len() / 2],
+                times[times.len() - 1],
+                c.left.text.scroll.top,
+                c.right.text.scroll.top,
+            );
+        }
     }
 }

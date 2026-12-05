@@ -82,6 +82,9 @@ pub struct Settings {
     pub agents: bool,
     /// Validate documents against their XML Schema (XSD-2), on by default.
     pub schemas: bool,
+    /// The two sides of a comparison scroll together and their trees follow each other
+    /// (DIFF-46), on by default.
+    pub compare_scroll_together: bool,
     /// Ask GitHub once a day for a newer version (PKG-7, D30).
     pub update_check: bool,
     /// When the update check last asked, in seconds since 1970; `None` before the first.
@@ -120,6 +123,7 @@ impl Default for Settings {
             agents: false,
             update_check: true,
             schemas: true,
+            compare_scroll_together: true,
             update_last: None,
             update_shown: None,
             find: FindOptions::default(),
@@ -258,6 +262,7 @@ impl Settings {
              preview_tree = {}\n\
              agents = {}\n\
              schemas = {}\n\
+             compare_scroll_together = {}\n\
              \n\
              [updates]\n\
              check = {}\n\
@@ -300,6 +305,7 @@ impl Settings {
             self.preview_tree,
             self.agents,
             self.schemas,
+            self.compare_scroll_together,
             self.update_check,
             // 0 for never: no check was made in 1970.
             self.update_last.unwrap_or(0),
@@ -424,6 +430,9 @@ impl Settings {
                 ("view", "preview_tree") => set(&mut s.preview_tree, boolean(value)),
                 ("view", "agents") => set(&mut s.agents, boolean(value)),
                 ("view", "schemas") => set(&mut s.schemas, boolean(value)),
+                ("view", "compare_scroll_together") => {
+                    set(&mut s.compare_scroll_together, boolean(value))
+                }
                 ("updates", "check") => set(&mut s.update_check, boolean(value)),
                 ("updates", "last_check") => set(
                     &mut s.update_last,
@@ -574,6 +583,7 @@ mod tests {
             preview_tree: true,
             agents: true,
             schemas: false,
+            compare_scroll_together: false,
             update_check: false,
             update_last: Some(1_800_000_000),
             update_shown: Some(crate::update::Version(1, 10, 2)),
