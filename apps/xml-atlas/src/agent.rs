@@ -11,7 +11,7 @@ use std::sync::Arc;
 use xml_atlas_engine::Document;
 use xml_atlas_engine::problems::Problem;
 use xml_atlas_engine::rules_folder::Library;
-use xml_atlas_mcp::{Documents, ToolError};
+use xml_atlas_mcp::{Documents, Folders, ToolError};
 
 use crate::app::Open;
 use crate::tabs::Tabs;
@@ -53,13 +53,25 @@ impl Documents for WindowDocs<'_> {
             return Ok(self.docs.get(i).map_or(0, |o| o.number));
         }
         let doc = Document::open(path)?;
-        Ok(add_tab(
+        let number = add_tab(
             self.docs,
             self.next_id,
             self.tree_attributes,
             self.references.as_ref(),
             doc,
-        ))
+        );
+        if let Some(i) = self.docs.position(|o| o.number == number)
+            && let Some(open) = self.docs.get_mut(i)
+        {
+            open.opened_by_agent = true;
+        }
+        Ok(number)
+    }
+
+    fn opened_by_user(&self, id: u64) -> bool {
+        self.index(id)
+            .and_then(|i| self.docs.get(i))
+            .is_some_and(|o| !o.opened_by_agent)
     }
 
     /// Refused for a tab with unsaved changes: only the user may discard them (D28).
@@ -92,11 +104,19 @@ impl Documents for WindowDocs<'_> {
         self.docs.get_mut(i).map(|o| &mut o.doc)
     }
 
-    /// The tab's own, of its last run (XSD-11); none while it validates, with a note.
-    fn schema_problems(&self, id: u64) -> (Vec<Problem>, Option<&'static str>) {
+    /// The tab's own, of its last run (XSD-11); none while it validates, with a note. For a
+    /// tab the agent opened that names a schema outside its folders, that it is (D54), and
+    /// not what the window validated against it.
+    fn schema_problems(&self, id: u64, folders: &Folders) -> (Vec<Problem>, Option<&'static str>) {
         let Some(open) = self.index(id).and_then(|i| self.docs.get(i)) else {
             return (Vec::new(), None);
         };
+        if open.opened_by_agent {
+            let outside = xml_atlas_mcp::schemas_outside(&open.doc, folders);
+            if !outside.is_empty() {
+                return (outside, None);
+            }
+        }
         let v = &open.validation;
         if v.busy(&open.doc) {
             return (Vec::new(), Some(xml_atlas_mcp::VALIDATING));
@@ -153,8 +173,12 @@ mod tests {
 
     use super::*;
 
+    /// A tool call that may read and write in the system's temporary folder, where the
+    /// tests' files are.
     fn call(w: &mut WindowDocs, tool: &str, a: Value) -> Result<Value, ToolError> {
-        xml_atlas_mcp::call(w, tool, a.as_object().unwrap())
+        let tmp = std::env::temp_dir();
+        let folders = Folders::new(std::slice::from_ref(&tmp), &[], &tmp).unwrap();
+        xml_atlas_mcp::call(w, tool, a.as_object().unwrap(), &folders)
     }
 
     /// An agent's edit shows in the window as the user's would: one undo step, the element
@@ -211,5 +235,65 @@ mod tests {
         );
         call(&mut w, "close", json!({"document": doc})).unwrap();
         assert_eq!(w.ids(), [1]);
+    }
+
+    /// A tab the user opened may be saved in place wherever it is; the agent's own `open`,
+    /// and the saving of a tab it opened, stay inside its folders (D54).
+    #[test]
+    fn the_users_tabs_are_saved_in_place_and_the_agents_stay_inside() {
+        let dir = std::env::temp_dir().join(format!("xml-atlas-folders-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for sub in ["Bücher", "Archiv", "Außen"] {
+            std::fs::create_dir_all(dir.join(sub)).unwrap();
+            std::fs::write(
+                dir.join(sub).join("ä.xml"),
+                "\u{feff}<r>\r\n  <a/>\r\n</r>\r\n",
+            )
+            .unwrap();
+        }
+        let folders = Folders::new(&[dir.join("Bücher")], &[dir.join("Archiv")], &dir).unwrap();
+        let mut docs = Tabs::default();
+        let mut next_id = 0;
+        // The user opens a file outside the agent's folders.
+        let users = add_tab(
+            &mut docs,
+            &mut next_id,
+            true,
+            None,
+            Document::open(dir.join("Außen/ä.xml")).unwrap(),
+        );
+        let mut w = WindowDocs {
+            docs: &mut docs,
+            next_id: &mut next_id,
+            tree_attributes: true,
+            references: None,
+        };
+        let call = |w: &mut WindowDocs, tool: &str, a: Value| {
+            xml_atlas_mcp::call(w, tool, a.as_object().unwrap(), &folders)
+        };
+
+        call(
+            &mut w,
+            "set_attribute",
+            json!({"document": users, "path": "/r/a", "name": "n", "value": "ü"}),
+        )
+        .unwrap();
+        call(&mut w, "save", json!({"document": users})).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(dir.join("Außen/ä.xml")).unwrap(),
+            "\u{feff}<r>\r\n  <a n=\"ü\"/>\r\n</r>\r\n"
+        );
+        // Its own `open` of that file, and `save_as` out of the folders, are refused.
+        let why = call(&mut w, "open", json!({"path": dir.join("Außen/ä.xml")})).unwrap_err();
+        assert!(why.to_string().contains("outside the folders"), "{why}");
+        let path = dir.join("Außen/neu.xml");
+        let why = call(&mut w, "save_as", json!({"document": users, "path": path})).unwrap_err();
+        assert!(why.to_string().contains("may write"), "{why}");
+
+        // A tab the agent opened in a folder it may only read cannot be saved there.
+        let path = dir.join("Archiv/ä.xml");
+        let archived = call(&mut w, "open", json!({"path": path})).unwrap()["document"].clone();
+        let why = call(&mut w, "save", json!({"document": archived})).unwrap_err();
+        assert!(why.to_string().contains("may write"), "{why}");
     }
 }

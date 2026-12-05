@@ -163,8 +163,10 @@ Sur macOS, Cmd remplace Ctrl.
 
 Un agent comme Claude Code peut travailler sur des fichiers XML via XML Atlas grâce au protocole Model Context Protocol (MCP) :
 
-- Sur des fichiers, sans fenêtre : `claude mcp add xml-atlas -- xml-atlas-cli mcp`.
-- Dans cette fenêtre, sur les onglets ouverts : cochez « Autoriser les agents IA (MCP) » dans Fichier > Paramètres, puis exécutez `claude mcp add xml-atlas-window -- xml-atlas-cli mcp --window`. Chaque modification de l’agent est sélectionnée et décrite dans la barre d’état ; Ctrl+Z l’annule. Un agent ne peut pas fermer un onglet dont les modifications ne sont pas enregistrées.
+- Sur des fichiers, sans fenêtre : `claude mcp add xml-atlas -- xml-atlas-cli mcp --root "$PWD"`.
+- Dans cette fenêtre, sur les onglets ouverts : cochez « Autoriser les agents IA (MCP) » dans Fichier > Paramètres, puis exécutez `claude mcp add xml-atlas-window -- xml-atlas-cli mcp --window --root "$PWD"`. Chaque modification de l’agent est sélectionnée et décrite dans la barre d’état ; Ctrl+Z l’annule. Un agent ne peut pas fermer un onglet dont les modifications ne sont pas enregistrées.
+
+Exécutez la commande dans le dossier où l’agent doit travailler. Un agent n’ouvre, n’enregistre et ne lit de schémas que dans les dossiers qui lui sont donnés : `--root` en lecture et en écriture, `--read-root` en lecture seule, autant de fois que nécessaire. Un onglet que vous avez ouvert, il peut l’enregistrer à son emplacement, où que se trouve le fichier.
 
 Les agents peuvent lire les éléments, les tableaux d’éléments enfants, les lignes de texte, les occurrences trouvées, les problèmes et les résultats XPath. Ils peuvent modifier le texte, les attributs et les noms, supprimer, dupliquer, déplacer, remplacer, mettre en forme, annuler et enregistrer.
 

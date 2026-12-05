@@ -244,11 +244,16 @@ On macOS, Cmd takes the place of Ctrl.
 An agent such as Claude Code can work with XML files through XML Atlas, over the Model
 Context Protocol (MCP):
 
-- On files, without a window: `claude mcp add xml-atlas -- xml-atlas-cli mcp`.
+- On files, without a window: `claude mcp add xml-atlas -- xml-atlas-cli mcp --root "$PWD"`.
 - In this window, on the open tabs: turn on Allow AI agents (MCP) in File > Settings, then
-  `claude mcp add xml-atlas-window -- xml-atlas-cli mcp --window`. Each change an agent
+  `claude mcp add xml-atlas-window -- xml-atlas-cli mcp --window --root "$PWD"`. Each change an agent
   makes is selected and named in the status bar, and Ctrl+Z undoes it. An agent cannot close
   a tab with unsaved changes.
+
+Run the command in the folder the agent is to work in. An agent opens, saves and reads
+schemas only inside the folders it is given: `--root` to read and write, `--read-root` to
+read only, each as often as needed. A tab you opened it may save in place, wherever its file
+is.
 
 Agents read elements, tables of children, lines of text, Find matches, problems and XPath
 results; they change text, attributes and names, delete, duplicate, move, replace, format,

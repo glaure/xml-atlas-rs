@@ -4,8 +4,9 @@
 //! The window listens on `127.0.0.1` and writes the port and a secret into `agent.json` next
 //! to its settings file; only the user can read it. `xml-atlas-cli mcp --window` reads the
 //! file, connects, and sends one line of JSON per tool call: `{"secret", "tool",
-//! "arguments"}`. The window answers with one line: `{"result"}` or `{"error"}`. A call
-//! without the right secret closes the connection.
+//! "arguments", "folders"}`, the last the folders the agent may use (D54). The window
+//! answers with one line: `{"result"}` or `{"error"}`. A call without the right secret
+//! closes the connection; one without folders is refused.
 
 use std::io::{self, BufRead, BufReader, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
@@ -16,6 +17,8 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
 use serde_json::{Map, Value, json};
+
+use crate::Folders;
 
 /// Names another settings file than the usual one; `agent.json` goes next to it (WIN-3).
 pub const SETTINGS_VARIABLE: &str = "XML_ATLAS_SETTINGS";
@@ -31,6 +34,8 @@ const ANSWER_TIMEOUT: Duration = Duration::from_secs(300);
 pub struct Request {
     pub tool: String,
     pub arguments: Map<String, Value>,
+    /// The folders the agent may use, as the CLI was given them (D54).
+    pub folders: Folders,
     reply: Sender<Result<Value, String>>,
 }
 
@@ -156,14 +161,20 @@ impl WindowClient {
         })
     }
 
-    /// Runs `tool` in the window: the window's result or refusal, or, as the outer `Err`, a
-    /// connection that broke.
+    /// Runs `tool` in the window, inside `folders`: the window's result or refusal, or, as
+    /// the outer `Err`, a connection that broke.
     pub fn call(
         &mut self,
         tool: &str,
         arguments: &Map<String, Value>,
+        folders: &Folders,
     ) -> Result<Result<Value, String>, String> {
-        let line = json!({"secret": self.secret, "tool": tool, "arguments": arguments});
+        let line = json!({
+            "secret": self.secret,
+            "tool": tool,
+            "arguments": arguments,
+            "folders": folders.to_json(),
+        });
         writeln!(self.stream, "{line}").map_err(|e| format!("the window went away: {e}"))?;
         let mut answer = String::new();
         let read = self
@@ -236,11 +247,18 @@ fn serve(
         }
         let tool = call["tool"].as_str().unwrap_or("").to_string();
         let arguments = call["arguments"].as_object().cloned().unwrap_or_default();
+        // An older CLI sends none: without them nothing may reach a file (D54).
+        let Some(folders) = Folders::from_json(&call["folders"]) else {
+            let error = "the call names no folders the agent may use: update xml-atlas-cli                          to the window's version";
+            writeln!(out, "{}", json!({ "error": error }))?;
+            continue;
+        };
         let (reply, answer) = channel();
         if tx
             .send(Request {
                 tool,
                 arguments,
+                folders,
                 reply,
             })
             .is_err()
