@@ -2518,3 +2518,68 @@ Asked later:
   tab with a file not open in a dialog listing tabs too (egui uses the system's file dialog,
   which cannot list tabs).
 - **Rules:** DIFF-42 to DIFF-47 in `docs/spec/diff.md`.
+
+## D54: Folders an agent may read and write (MCP)
+
+- **Problem:** the MCP tools (D27, D28) open, save and save as any path the agent names, and
+  `problems` reads any local schema a document names in `xsi:schemaLocation` (XSD-2). An
+  agent acts on text it reads: a document, a web page or an issue can carry instructions
+  (prompt injection), and many users let their client run tool calls without asking each
+  time. So a file the agent was only meant to read can lead it to overwrite
+  `~/.bashrc` or read `~/.ssh/id_ed25519` into its context. Other projects' agent servers
+  refuse to start without the folders they may use.
+- **Decision:**
+  - `xml-atlas-cli mcp` takes the folders the agent may use: `--root DIR` to read and write,
+    `--read-root DIR` to read only. Each may be given more than once.
+  - **Without a folder,** with or without `--window`, it refuses to start: it writes to
+    standard error what to do ("xml-atlas-cli mcp needs the folders an agent may use: add
+    `--root DIR` to read and write there, or `--read-root DIR` to read only") and exits with
+    status 2, as for any wrong argument. Some clients show only that the server failed;
+    README's setup lines carry `--root`, so a user who follows them never sees it.
+  - **What is checked:**
+    - `open` reads a file only inside a folder it may read; `save_as` writes, and `save`
+      writes back to a document's own file, only inside a folder it may write.
+    - `problems` uses a schema a document names only inside a folder it may read; one
+      outside is a problem: "Schema `…` is outside the folders the agent may read".
+      Schemas in File > Settings > Schemas (XSD-2) are the user's choice and stay allowed.
+    - The server's instructions name the folders, so the agent knows them before it tries.
+  - **In the window** (`--window`), a tab the user opened is the user's choice: the agent
+    may read it and `save` it in place wherever it is. `open` and `save_as` follow the
+    folders as above.
+  - **How a path is checked:** the folders are resolved when the server starts
+    (`std::fs::canonicalize`: links, `..`, and on Windows the `\\?\` form and the drive
+    letter's case); a folder that does not exist refuses the start. A path is resolved the
+    same way before it is opened; for a file that does not exist yet, its folder is. It is
+    allowed when the resolved path starts with a resolved folder, component by component, so
+    `C:\data2` is not inside `C:\data`. A link inside a folder that leads outside it is
+    refused. The check is in `crates/mcp`, once, for the files server and the window.
+  - **Not a sandbox:** a program running as the user can read `agent.json` (D28) and call
+    the window itself. The folders stop an agent being talked into a file, not a hostile
+    program on the machine; a file swapped for a link between the check and the open is not
+    caught either.
+- **Changes elsewhere:** README's `claude mcp add xml-atlas -- xml-atlas-cli mcp` gains
+  `--root .`, or the folder to work in; the same for the `--window` line, D27's text, the
+  developer manual (`architecture.md`) and the protocol test.
+- **Decided (owner, 2026-12-05):**
+  - Without a folder the server refuses to start, as the Craft repositories' agent servers
+    do, rather than start and refuse each call that reaches a file (proposed), or allow the
+    folder the client starts it in (Claude Code starts it in the project; other clients may
+    start it in `/` or the home folder, which would allow everything).
+  - The agent may save a tab the user opened, in place, wherever it is: the user chose that
+    file.
+  - The folders confine reading too, not only writing: a key read into the agent's context
+    can leave the machine with the conversation.
+- **Not chosen:**
+  - Starting without a folder and refusing each call that reaches a file, so the agent can
+    tell its user why: the owner preferred not to start at all.
+  - Asking the user in the window before each write: the client asks already when the user
+    wants it to (D27), and the files server has no window to ask in.
+  - A sandbox of the operating system (seccomp, App Sandbox, AppContainer): three kinds of
+    code, and the window would need it too.
+  - Confining only `--window`: the files server writes too.
+- **Tests:** in `crates/mcp`, on folders with non-ASCII names: a path inside, outside, with
+  `..` that leads out, a sibling with the same prefix (`data2` beside `data`); a new file for
+  `save_as`; a link that leads out (Unix; on Windows a junction, which needs no rights); a
+  `--read-root` folder refusing `save`; a schema outside. Through the protocol: started
+  without a folder, the CLI exits with status 2 and names `--root`, with and without
+  `--window`; with `--root`, the existing protocol test passes.
