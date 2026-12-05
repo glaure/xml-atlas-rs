@@ -74,6 +74,22 @@ const DERIVED: [&str; 6] = [
 ];
 /// The two parts of a theme file.
 const PARTS: [&str; 2] = ["light", "dark"];
+/// The part of a theme file with the shape (WIN-10, WIN-16).
+const SHAPE_PART: &str = "shape";
+/// The names in `[shape]`, in the order they are written.
+pub const SHAPE_NAMES: [&str; 6] = [
+    "corner_radius",
+    "window_corner_radius",
+    "item_spacing_x",
+    "item_spacing_y",
+    "button_padding_x",
+    "button_padding_y",
+];
+/// The largest number in `[shape]`, in pixels.
+const SHAPE_MAX: u8 = 24;
+/// WCAG's minimum contrast for text (WIN-7), which the tests hold the themes to.
+#[cfg(test)]
+pub const TEXT_CONTRAST: f64 = 4.5;
 
 /// The colours of the XML syntax in the text view (TEXT-2) and of the tree's icons (TREE-11).
 #[derive(Clone, Debug, PartialEq)]
@@ -84,6 +100,70 @@ pub struct Syntax {
     pub attribute_value: Color32,
     pub comment: Color32,
     pub punctuation: Color32,
+}
+
+/// Corner rounding and spacing, in whole pixels (WIN-10's `[shape]`, WIN-16); one for a
+/// style's light and dark theme.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Shape {
+    /// Buttons, fields and list rows.
+    pub corner_radius: u8,
+    /// Menus, dialogs and tooltips.
+    pub window_corner_radius: u8,
+    /// Between widgets.
+    pub item_spacing: [u8; 2],
+    /// Inside a button.
+    pub button_padding: [u8; 2],
+}
+
+impl Shape {
+    /// egui's own, which XML Atlas and Classic keep.
+    pub fn egui() -> Self {
+        let v = Visuals::light();
+        let s = egui::Spacing::default();
+        Self {
+            corner_radius: v.widgets.inactive.corner_radius.nw,
+            window_corner_radius: v.window_corner_radius.nw,
+            item_spacing: [s.item_spacing.x as u8, s.item_spacing.y as u8],
+            button_padding: [s.button_padding.x as u8, s.button_padding.y as u8],
+        }
+    }
+
+    /// The number called `name` in `[shape]`.
+    pub fn get(&self, name: &str) -> Option<u8> {
+        Some(match name {
+            "corner_radius" => self.corner_radius,
+            "window_corner_radius" => self.window_corner_radius,
+            "item_spacing_x" => self.item_spacing[0],
+            "item_spacing_y" => self.item_spacing[1],
+            "button_padding_x" => self.button_padding[0],
+            "button_padding_y" => self.button_padding[1],
+            _ => return None,
+        })
+    }
+
+    /// Sets the number called `name`; `false` for a name that is not one.
+    fn set(&mut self, name: &str, v: u8) -> bool {
+        let slot = match name {
+            "corner_radius" => &mut self.corner_radius,
+            "window_corner_radius" => &mut self.window_corner_radius,
+            "item_spacing_x" => &mut self.item_spacing[0],
+            "item_spacing_y" => &mut self.item_spacing[1],
+            "button_padding_x" => &mut self.button_padding[0],
+            "button_padding_y" => &mut self.button_padding[1],
+            _ => return false,
+        };
+        *slot = v;
+        true
+    }
+
+    /// The spacing in egui's style; the corners are in the visuals ([`Theme::with_shape`]).
+    fn apply(&self, style: &mut Style) {
+        let [x, y] = self.item_spacing;
+        style.spacing.item_spacing = egui::vec2(f32::from(x), f32::from(y));
+        let [x, y] = self.button_padding;
+        style.spacing.button_padding = egui::vec2(f32::from(x), f32::from(y));
+    }
 }
 
 /// One light or dark set of every colour the window uses.
@@ -111,6 +191,8 @@ pub struct Theme {
     pub added: Color32,
     pub removed: Color32,
     pub changed: Color32,
+    /// Corner rounding and spacing, the same in a style's light and dark theme.
+    pub shape: Shape,
 }
 
 /// A line of a theme file that is left out (WIN-10): its number from 1, the part it is in,
@@ -192,13 +274,33 @@ impl Theme {
         })
     }
 
-    /// The light and the dark theme of a built-in `style` (WIN-9); `None` for a theme file.
-    pub fn built_in_style(style: &StyleChoice) -> Option<(Self, Self)> {
+    /// The light and the dark theme of a built-in `style` (WIN-9), Native with the system's
+    /// `accent` (WIN-16); `None` for a theme file.
+    pub fn built_in_style(style: &StyleChoice, accent: Option<Color32>) -> Option<(Self, Self)> {
         match style {
             StyleChoice::XmlAtlas => Some((Self::light(), Self::dark())),
             StyleChoice::Classic => Some((Self::light_classic(), Self::dark())),
+            StyleChoice::Native => {
+                let look = crate::native::Look::of_system();
+                let theme = |dark| crate::native::theme(look, dark, accent);
+                Some((theme(false), theme(true)))
+            }
             StyleChoice::File(_) => None,
         }
+    }
+
+    /// This theme with `shape`'s corners in its visuals and its spacing kept for [`install`].
+    pub fn with_shape(mut self, shape: Shape) -> Self {
+        let w = &mut self.visuals.widgets;
+        let corner = egui::CornerRadius::same(shape.corner_radius);
+        for state in [&mut w.inactive, &mut w.hovered, &mut w.active, &mut w.open] {
+            state.corner_radius = corner;
+        }
+        let window = egui::CornerRadius::same(shape.window_corner_radius);
+        self.visuals.window_corner_radius = window;
+        self.visuals.menu_corner_radius = window;
+        self.shape = shape;
+        self
     }
 
     /// The default built-in theme for dark or light.
@@ -246,7 +348,7 @@ impl Theme {
     }
 
     /// The view colours that follow from `visuals`' selection and weak text.
-    fn from_visuals(visuals: Visuals, syntax: Syntax) -> Self {
+    pub(crate) fn from_visuals(visuals: Visuals, syntax: Syntax) -> Self {
         let selection = visuals.selection;
         Self {
             selected_element: selection.bg_fill.gamma_multiply(SELECTED_ELEMENT_ALPHA),
@@ -262,6 +364,7 @@ impl Theme {
             added: sign(visuals.dark_mode, (30, 140, 60), (90, 200, 120)),
             removed: sign(visuals.dark_mode, (200, 50, 50), (240, 110, 110)),
             changed: sign(visuals.dark_mode, (190, 130, 0), (230, 180, 60)),
+            shape: Shape::egui(),
             visuals,
             syntax,
         }
@@ -398,6 +501,14 @@ impl Theme {
                 }
             }
         }
+        out.push_str(&format!(
+            "\n# Pixels from 0 to {SHAPE_MAX}, for light and dark.\n[{SHAPE_PART}]\n"
+        ));
+        for name in SHAPE_NAMES {
+            if let Some(v) = light.shape.get(name) {
+                out.push_str(&format!("{name} = {v}\n"));
+            }
+        }
         out
     }
 
@@ -412,6 +523,7 @@ impl Theme {
         let mut problems = Vec::new();
         let mut part: Option<usize> = None;
         let mut part_name = String::new();
+        let mut shape = Self::light().shape;
         // An editor may have written a byte order mark.
         let text = text.strip_prefix('\u{feff}').unwrap_or(text);
         for (i, raw) in text.lines().enumerate() {
@@ -423,7 +535,11 @@ impl Theme {
             {
                 part_name = name.trim().to_owned();
                 part = PARTS.iter().position(|p| *p == part_name);
-                part.map(|_| ()).ok_or("not a part: [light] or [dark]")
+                (part.is_some() || part_name == SHAPE_PART)
+                    .then_some(())
+                    .ok_or("not a part: [light], [dark] or [shape]")
+            } else if part_name == SHAPE_PART {
+                read_number(line, &mut shape)
             } else {
                 read_colour(line, part, &mut parts)
             };
@@ -447,7 +563,7 @@ impl Theme {
                 }
             }
         }
-        (light, dark, problems)
+        (light.with_shape(shape), dark.with_shape(shape), problems)
     }
 }
 
@@ -476,6 +592,40 @@ fn read_colour(
     theme.set_colour(known, c);
     given.push(known);
     Ok(())
+}
+
+/// Sets the number of `line`, `name = 4`, in `shape`; why not when it is not one.
+fn read_number(line: &str, shape: &mut Shape) -> Result<(), &'static str> {
+    let (name, value) = line.split_once('=').ok_or("not name = number")?;
+    let value = value.split_once('#').map_or(value, |(v, _)| v).trim();
+    let v = value
+        .parse::<u8>()
+        .ok()
+        .filter(|v| *v <= SHAPE_MAX)
+        .ok_or("not a whole number from 0 to 24")?;
+    shape
+        .set(name.trim(), v)
+        .then_some(())
+        .ok_or("not a name of the shape")
+}
+
+/// WCAG's relative luminance of an opaque sRGB colour.
+pub fn luminance(c: Color32) -> f64 {
+    let channel = |v: u8| {
+        let v = f64::from(v) / 255.0;
+        if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * channel(c.r()) + 0.7152 * channel(c.g()) + 0.0722 * channel(c.b())
+}
+
+/// WCAG's contrast ratio of `fg` drawn on the opaque `bg`.
+pub fn contrast(fg: Color32, bg: Color32) -> f64 {
+    let (a, b) = (luminance(over(fg, bg)), luminance(bg));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 
 /// `fg` drawn over the opaque `bg`, blended as egui blends its premultiplied colours.
@@ -526,6 +676,8 @@ fn parse_hex(s: &str) -> Option<Color32> {
 pub fn install(ctx: &Context, light: Theme, dark: Theme) {
     ctx.set_visuals_of(egui::Theme::Light, light.visuals.clone());
     ctx.set_visuals_of(egui::Theme::Dark, dark.visuals.clone());
+    ctx.style_mut_of(egui::Theme::Light, |s| light.shape.apply(s));
+    ctx.style_mut_of(egui::Theme::Dark, |s| dark.shape.apply(s));
     ctx.data_mut(|d| {
         d.insert_temp(key(false), Arc::new(light));
         d.insert_temp(key(true), Arc::new(dark));
@@ -545,10 +697,10 @@ pub fn install_styles(ctx: &Context, styles: Styles) {
 pub fn styles(ctx: &Context) -> Styles {
     ctx.data(|d| d.get_temp(styles_key())).unwrap_or_else(|| {
         Arc::new(
-            [StyleChoice::XmlAtlas, StyleChoice::Classic]
+            StyleChoice::BUILT_IN
                 .into_iter()
                 .filter_map(|s| {
-                    let (light, dark) = Theme::built_in_style(&s)?;
+                    let (light, dark) = Theme::built_in_style(&s, None)?;
                     Some((s, Arc::new(light), Arc::new(dark)))
                 })
                 .collect(),
@@ -577,28 +729,8 @@ fn key(dark: bool) -> Id {
 mod tests {
     use super::*;
 
-    /// WCAG's minimum contrast for text, and for weak text (as for large text).
-    const TEXT_CONTRAST: f64 = 4.5;
+    /// WCAG's minimum contrast for weak text (as for large text).
     const WEAK_CONTRAST: f64 = 3.0;
-
-    /// WCAG's relative luminance of an opaque sRGB colour.
-    fn luminance(c: Color32) -> f64 {
-        let channel = |v: u8| {
-            let v = f64::from(v) / 255.0;
-            if v <= 0.04045 {
-                v / 12.92
-            } else {
-                ((v + 0.055) / 1.055).powf(2.4)
-            }
-        };
-        0.2126 * channel(c.r()) + 0.7152 * channel(c.g()) + 0.0722 * channel(c.b())
-    }
-
-    /// WCAG's contrast ratio of `fg` drawn on `bg`.
-    fn contrast(fg: Color32, bg: Color32) -> f64 {
-        let (a, b) = (luminance(over(fg, bg)), luminance(bg));
-        (a.max(b) + 0.05) / (a.min(b) + 0.05)
-    }
 
     /// Every colour of text in `theme` that is too faint on what it is drawn on, with its
     /// contrast.
@@ -701,11 +833,11 @@ mod tests {
         );
         assert!(luminance(soft.visuals.text_color()) < luminance(classic.visuals.text_color()));
         assert_eq!(
-            Theme::built_in_style(&StyleChoice::XmlAtlas),
+            Theme::built_in_style(&StyleChoice::XmlAtlas, None),
             Some((soft.clone(), Theme::dark()))
         );
         assert_eq!(
-            Theme::built_in_style(&StyleChoice::Classic),
+            Theme::built_in_style(&StyleChoice::Classic, None),
             Some((classic, Theme::dark()))
         );
         assert_eq!(StyleChoice::default(), StyleChoice::XmlAtlas);
@@ -835,6 +967,8 @@ mod tests {
             let colours = table[part].as_table().unwrap();
             assert_eq!(colours.len(), COLOUR_NAMES.len(), "{part}");
         }
+        let shape = table[SHAPE_PART].as_table().unwrap();
+        assert_eq!(shape.len(), SHAPE_NAMES.len());
         let (light, dark, problems) = Theme::from_file(&text);
         assert!(problems.is_empty(), "{problems:?}");
         for (read, written) in [(&light, Theme::light()), (&dark, Theme::dark())] {
@@ -845,6 +979,72 @@ mod tests {
         assert_eq!(
             dark.colour("stripes"),
             Theme::dark().written_colour("stripes")
+        );
+    }
+
+    /// WIN-10, WIN-16: a file's `[shape]` is Native's when saved from Native and reads back;
+    /// a number out of range or a name that is not one is left out and listed, and what is
+    /// left out is XML Atlas's, egui's own.
+    #[test]
+    fn a_file_has_a_shape() {
+        let (light, dark) = Theme::built_in_style(&StyleChoice::Native, None).unwrap();
+        let text = Theme::to_file(&light, &dark);
+        let (read_light, read_dark, problems) = Theme::from_file(&text);
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(read_light.shape, light.shape);
+        assert_eq!(read_dark.shape, light.shape);
+        assert_eq!(
+            read_light.visuals.window_corner_radius,
+            light.visuals.window_corner_radius
+        );
+
+        let text = "\u{feff}[shape]\r\n\
+                    corner_radius = 0\r\n\
+                    window_corner_radius = 99\r\n\
+                    item_spacing_x = -1\r\n\
+                    button_padding_y = 2 # wide\r\n\
+                    rounding = 3\r\n";
+        let (light, dark, problems) = Theme::from_file(text);
+        let lines: Vec<usize> = problems.iter().map(|p| p.line).collect();
+        assert_eq!(lines, [3, 4, 6]);
+        assert!(problems.iter().all(|p| p.part == "shape"));
+        let egui = Shape::egui();
+        let want = Shape {
+            corner_radius: 0,
+            button_padding: [egui.button_padding[0], 2],
+            ..egui
+        };
+        assert_eq!(light.shape, want);
+        assert_eq!(dark.shape, want);
+        assert_eq!(light.visuals.widgets.inactive.corner_radius.nw, 0);
+        assert_eq!(Theme::from_file("").0.shape, Shape::egui());
+        assert_eq!(Theme::light().shape, Shape::egui());
+    }
+
+    /// WIN-16: installing a theme hands its spacing to egui for light and dark.
+    #[test]
+    fn install_hands_the_spacing_to_egui() {
+        let ctx = Context::default();
+        let (light, dark) = Theme::built_in_style(&StyleChoice::Native, None).unwrap();
+        let shape = light.shape;
+        install(&ctx, light, dark);
+        for theme in [egui::Theme::Light, egui::Theme::Dark] {
+            let style = ctx.style_of(theme);
+            let [x, y] = shape.item_spacing;
+            assert_eq!(
+                style.spacing.item_spacing,
+                egui::vec2(f32::from(x), f32::from(y))
+            );
+            let [x, y] = shape.button_padding;
+            assert_eq!(
+                style.spacing.button_padding,
+                egui::vec2(f32::from(x), f32::from(y))
+            );
+        }
+        install(&ctx, Theme::light(), Theme::dark());
+        assert_eq!(
+            ctx.style_of(egui::Theme::Light).spacing,
+            egui::Spacing::default()
         );
     }
 }

@@ -193,6 +193,7 @@ mod tests {
                 );
             }
         }
+        assert_eq!(file.light.shape, light.shape);
         assert!(file.problems.is_empty(), "{:?}", file.problems);
         let second = files.save_copy("Größe", &light, &dark).unwrap();
         assert_eq!(second, "Größe copy 2.toml");

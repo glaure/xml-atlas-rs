@@ -145,13 +145,13 @@ How the views are laid out, and how the window looks.
   the focus back: a new file is a new style, a changed one is read again and shown at once,
   and when the chosen file is gone the style is XML Atlas, with a warning in the log. Files
   are read then, never per frame. The help (WIN-4) describes the file.
-  `[planned]` With WIN-16 a file also has a `[shape]` part, the same for light and dark,
+  Since WIN-16 a file also has a `[shape]` part, the same for light and dark,
   with whole pixels from 0 to 24: `corner_radius` (buttons, fields, list rows),
   `window_corner_radius` (menus, dialogs, tooltips), `item_spacing_x`, `item_spacing_y`
   (between widgets) and `button_padding_x`, `button_padding_y` (inside a button). A number
   out of range or missing comes from the XML Atlas style, which keeps egui's own shape, as
   Classic does. *Save a copy of this theme* writes `[shape]` too.
-- **WIN-16** `[planned]` *Native*, a style (WIN-9) that looks like the system it runs on,
+- **WIN-16** `[built]` *Native*, a style (WIN-9) that looks like the system it runs on,
   as far as egui allows (`docs/decisions.md`, D29). Which system is decided at start:
   Windows gives *Windows 11*, macOS *macOS*, and Linux *Breeze* when `XDG_CURRENT_DESKTOP`
   names KDE, else *Adwaita* (GNOME and every other desktop). Each has a light and a dark
@@ -173,9 +173,11 @@ How the views are laid out, and how the window looks.
   - macOS: the system blue; reading the accent colour needs its own decision first, as it
     may need `unsafe` (owner, 2026-12-05).
 
-  Without an accent colour, the variant's own blue. An accent is made lighter in a light
-  variant and darker in a dark one until the text on it has 4.5:1 (WIN-7); the selection's
-  text is black or white, whichever reads better. Native's example in Settings (WIN-12)
+  Without an accent colour, the variant's own blue. The selection's text is black or white,
+  whichever reads better; one of the two always has 4.5:1 (WIN-7) on any colour, so the
+  accent is used as it is. The text selection behind the syntax colours is the accent
+  tinted into the view, by 30% at most and less where a syntax colour would fall below 3:1
+  on it. Native's example in Settings (WIN-12)
   shows this system's variant with the current accent. The system's UI font is not part of
   this; it comes in a step of its own (owner, 2026-12-05).
 - **WIN-11** `[built]` *File > Settings…* (Ctrl+,; Cmd+, on macOS) opens a window with

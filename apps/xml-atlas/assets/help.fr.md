@@ -181,7 +181,7 @@ Dans « Langue et région », *Language / Sprache* permet de choisir l’anglais
 
 ## Thèmes
 
-Un thème se compose d’un mode et d’un style. Le mode (Suivre le système, Clair ou Sombre) choisit le clair ou le sombre ; le style choisit l’apparence de chacun : XML Atlas (par défaut), Classique comme en version 1.0, ou l’un de vos fichiers de thème. Les deux se trouvent dans Affichage > Thème et dans Paramètres > Apparence.
+Un thème se compose d’un mode et d’un style. Le mode (Suivre le système, Clair ou Sombre) choisit le clair ou le sombre ; le style choisit l’apparence de chacun : XML Atlas (par défaut), Classique comme en version 1.0, Natif, ou l’un de vos fichiers de thème. Natif ressemble à votre système : Windows 11, macOS, Breeze de KDE ou Adwaita de GNOME, et reprend la couleur d’accentuation du système pour la sélection sous Windows et Linux. Les deux se trouvent dans Affichage > Thème et dans Paramètres > Apparence.
 
 Affichage > Thème > Enregistrer une copie de ce thème écrit le thème affiché dans un fichier du dossier des thèmes, `themes/` à côté de `settings.toml`, le choisit et ouvre le dossier. Modifiez le fichier dans un éditeur de texte : quand vous revenez à XML Atlas, il relit le fichier. Le nom du fichier est celui du style. Affichage > Thème > Ouvrir le dossier des thèmes ouvre le dossier.
 
@@ -190,6 +190,8 @@ Le fichier comporte une partie `[light]` (clair) et une partie `[dark]` (sombre)
 - La fenêtre : `panel` (menus, barres d’outils, barre d’état, boîtes de dialogue), `view` (arbre, grille, volet de cellule, texte), `stripes`, `field` (champs de saisie), `separator`, `text`, `weak_text`, `button`, `button_hover`, `button_active`, `selection`, `selection_text`, `link`, `warning`, `error`.
 - Le XML dans le texte, et les icônes de l’arbre : `code`, `tag`, `attribute_name`, `attribute_value`, `comment`, `punctuation`.
 - Les vues : `selected_element`, `marked_item`, `marked_item_outline`, `text_selection`, `hatch` (cellules de grille absentes d’une ligne), `active_view` (le texte divisé), ainsi que `added`, `removed`, `changed` (une comparaison).
+
+Une partie `[shape]`, commune au clair et au sombre, donne les coins et les espacements en pixels, de 0 à 24 : `corner_radius`, `window_corner_radius`, `item_spacing_x`, `item_spacing_y`, `button_padding_x` et `button_padding_y`.
 
 Une couleur absente est celle de XML Atlas, et les nuances de la sélection suivent votre `selection`. Une ligne illisible est ignorée, et la barre d’état indique laquelle.
 

@@ -444,14 +444,12 @@ impl App {
                 .files()
                 .iter()
                 .map(|f| Style::File(f.name.clone()));
-            let styles: Vec<Style> = [Style::XmlAtlas, Style::Classic]
-                .into_iter()
-                .chain(files)
-                .collect();
+            let styles: Vec<Style> = Style::BUILT_IN.into_iter().chain(files).collect();
             for value in styles {
                 let label = match &value {
                     Style::XmlAtlas => lang.theme_xml_atlas(),
                     Style::Classic => lang.theme_classic(),
+                    Style::Native => lang.theme_native(),
                     file => file.file_label().unwrap_or_default(),
                 }
                 .to_owned();
