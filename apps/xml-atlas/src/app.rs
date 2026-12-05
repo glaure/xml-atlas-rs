@@ -226,6 +226,9 @@ pub struct Open {
     pub doc: Document,
     /// The tab's number for agents (D28); 0 until the tab is added.
     pub number: u64,
+    /// An agent opened it, and the user has not saved it since: the agent may save it only
+    /// inside its folders (D54). A tab the user opened, the agent may save in place.
+    pub opened_by_agent: bool,
     /// Tells this document's views apart from another tab's, so that each keeps its own
     /// scroll positions.
     pub id: egui::Id,
@@ -754,7 +757,12 @@ impl App {
                     .references
                     .then(|| self.rules_files.library().cloned().unwrap_or_default()),
             };
-            let result = xml_atlas_mcp::call(&mut docs, &request.tool, &request.arguments);
+            let result = xml_atlas_mcp::call(
+                &mut docs,
+                &request.tool,
+                &request.arguments,
+                &request.folders,
+            );
             let changes = xml_atlas_mcp::tools()
                 .iter()
                 .any(|t| t.name == request.tool && !t.read_only);
@@ -2022,6 +2030,8 @@ impl App {
         match open.doc.save(&path) {
             Ok(()) => {
                 open.disk = None;
+                // The user chose this file by saving it (D54).
+                open.opened_by_agent = false;
                 if let Some(tool) = &self.merge_tool
                     && open.merge.is_some()
                     && same_file(&path, &tool.output)
@@ -2963,6 +2973,7 @@ impl Open {
             lang: Lang::En,
             tree: tree::TreeState::new(&doc),
             number: 0,
+            opened_by_agent: false,
             doc,
             id,
             discard: false,

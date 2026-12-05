@@ -13,8 +13,8 @@ use rmcp::model::{
 use rmcp::service::RequestContext;
 use rmcp::{ErrorData, RoleServer, ServerHandler, ServiceExt};
 use serde_json::{Map, Value};
-use xml_atlas_mcp::Files;
 use xml_atlas_mcp::bridge::{self, WindowClient};
+use xml_atlas_mcp::{Files, Folders};
 
 /// What the server tells the agent about itself when it starts.
 const INSTRUCTIONS: &str = "XML Atlas opens large XML files quickly and edits them without \
@@ -39,13 +39,18 @@ enum Backend {
 struct Server {
     backend: Backend,
     tools: Vec<Tool>,
+    /// Where the agent may read and write (D54).
+    folders: Folders,
 }
 
 impl ServerHandler for Server {
     fn get_info(&self) -> ServerConfig {
+        let folders = self.folders.describe();
         let instructions = match self.backend {
-            Backend::Files(_) => INSTRUCTIONS.to_string(),
-            Backend::Window(_) => format!("{INSTRUCTIONS}{WINDOW_INSTRUCTIONS}"),
+            Backend::Files(_) => format!("{INSTRUCTIONS} {folders}"),
+            Backend::Window(_) => format!(
+                "{INSTRUCTIONS}{WINDOW_INSTRUCTIONS} {folders} A tab the user opened can be                  saved in place wherever it is."
+            ),
         };
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("xml-atlas", env!("CARGO_PKG_VERSION")))
@@ -90,11 +95,12 @@ impl Server {
         match &self.backend {
             Backend::Files(docs) => {
                 let mut docs = docs.lock().map_err(poisoned)?;
-                Ok(xml_atlas_mcp::call(&mut *docs, tool, args).map_err(|e| e.to_string()))
+                Ok(xml_atlas_mcp::call(&mut *docs, tool, args, &self.folders)
+                    .map_err(|e| e.to_string()))
             }
             Backend::Window(client) => {
                 let mut client = client.lock().map_err(poisoned)?;
-                Ok(window_call(&mut client, tool, args))
+                Ok(window_call(&mut client, tool, args, &self.folders))
             }
         }
     }
@@ -111,6 +117,7 @@ fn window_call(
     client: &mut Option<WindowClient>,
     tool: &str,
     args: &Map<String, Value>,
+    folders: &Folders,
 ) -> Result<Value, String> {
     let file = bridge::endpoint_file().ok_or("there is no folder for XML Atlas's settings")?;
     for attempt in 0..2 {
@@ -120,7 +127,7 @@ fn window_call(
         let Some(c) = client.as_mut() else {
             continue;
         };
-        match c.call(tool, args) {
+        match c.call(tool, args, folders) {
             Ok(answer) => return answer,
             Err(broken) => {
                 *client = None;
@@ -133,8 +140,9 @@ fn window_call(
     Err("the window could not be reached".into())
 }
 
-/// Serves until the client closes standard input; with `window`, in the open window.
-pub fn run(window: bool) -> anyhow::Result<()> {
+/// Serves until the client closes standard input; with `window`, in the open window. Files
+/// are reached only inside `folders` (D54).
+pub fn run(window: bool, folders: Folders) -> anyhow::Result<()> {
     let tools = xml_atlas_mcp::tools()
         .into_iter()
         .map(|t| {
@@ -151,7 +159,11 @@ pub fn run(window: bool) -> anyhow::Result<()> {
     } else {
         Backend::Files(Mutex::new(Files::default()))
     };
-    let server = Server { backend, tools };
+    let server = Server {
+        backend,
+        tools,
+        folders,
+    };
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?

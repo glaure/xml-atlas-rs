@@ -176,6 +176,11 @@ Answers are kept small: lists in pages, long text cut at `MAX_TEXT` (64 KiB).
   `127.0.0.1` and writes `agent.json` (port, a 32-byte secret, process id) next to the
   settings file. `xml-atlas-cli mcp --window` reads it and forwards each call as one JSON
   line (`WindowClient`); `apps/xml-atlas/src/agent.rs` implements `Documents` over the tabs.
+- **Folders** (D54): `Folders` (`crates/mcp/src/folders.rs`) holds the folders of `--root`
+  and `--read-root`, resolved at the start; `call()` checks `open`, `save`, `save_as` and
+  the schemas `problems` reads against them. In window mode each call carries them over the
+  connection, and the window refuses a call without them. A tab the agent opened is marked
+  (`Open::opened_by_agent`); one the user opened may be saved in place.
 
 ## Platform code
 

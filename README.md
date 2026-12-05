@@ -46,8 +46,8 @@ Things to try:
 5. Rename an element and save, then compare with `cmp` or `git diff`: only what you changed
    differs. Byte order mark, line endings and encoding stay as they were, and saving is
    atomic.
-6. `claude mcp add xml-atlas -- xml-atlas-cli mcp`, then ask Claude Code to change
-   something in a file (see [For AI agents](#for-ai-agents-mcp)).
+6. `claude mcp add xml-atlas -- xml-atlas-cli mcp --root "$PWD"` in a project folder, then ask
+   Claude Code to change something in a file there (see [For AI agents](#for-ai-agents-mcp)).
 
 ## Status
 
@@ -158,15 +158,23 @@ cargo run --release -p xml-atlas-cli -- preview file.xml /Doc/Unit   # one eleme
 `xml-atlas-cli mcp` serves XML Atlas's tools over the Model Context Protocol: open a file,
 read elements, child rows, text and problems, find and replace, edit elements, format, undo
 and save. Changes stay in memory until `save`, which changes nothing else in the file. For
-Claude Code:
+Claude Code, in the folder the agent is to work in:
 
 ```sh
-claude mcp add xml-atlas -- xml-atlas-cli mcp
+claude mcp add xml-atlas -- xml-atlas-cli mcp --root "$PWD"
 ```
 
+`"$PWD"` (bash, zsh, PowerShell) stores the folder's full path, so it does not depend on
+where the client starts the server; a relative folder would.
+
+The agent opens, saves and reads schemas only inside the folders it is given, so a file it
+reads cannot talk it into another one: `--root DIR` to read and write, `--read-root DIR` to
+read only, each as often as needed. Without one the server does not start.
+
 To let an agent work in the open window instead, on its tabs, turn on *Allow AI agents
-(MCP)* in File > Settings and add `xml-atlas-cli mcp --window`. Each change is selected in the window and can be
-undone there.
+(MCP)* in File > Settings and add `xml-atlas-cli mcp --window --root "$PWD"`. Each change is
+selected in the window and can be undone there. A tab you opened the agent may save in
+place, wherever its file is.
 
 ## Benchmarks
 

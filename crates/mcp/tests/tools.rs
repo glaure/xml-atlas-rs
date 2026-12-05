@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use serde_json::{Map, Value, json};
-use xml_atlas_mcp::{Files, MAX_TEXT, ToolError, call, tools};
+use xml_atlas_mcp::{Files, Folders, MAX_TEXT, ToolError, tools};
 
 /// A copy of a corpus file in a folder of its own, to change and save.
 fn copy(name: &str, test: &str) -> PathBuf {
@@ -22,6 +22,17 @@ fn write(name: &str, test: &str, bytes: &[u8]) -> PathBuf {
     let to = dir.join(name);
     std::fs::write(&to, bytes).unwrap();
     to
+}
+
+/// The tests' own folder, where every file they open is: the folder the agent may use.
+fn tmp() -> PathBuf {
+    PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+}
+
+/// A tool call with the tests' folder to read and write in.
+fn call(docs: &mut Files, tool: &str, a: &Map<String, Value>) -> Result<Value, ToolError> {
+    let folders = Folders::new(&[tmp()], &[], &tmp()).unwrap();
+    xml_atlas_mcp::call(docs, tool, a, &folders)
 }
 
 fn args(v: Value) -> Map<String, Value> {
@@ -308,4 +319,202 @@ fn xpath_gives_nodes_in_pages_and_values() {
         call(&mut docs, "xpath", &args(json!({"document": doc}))),
         Err(ToolError::Argument("expr"))
     ));
+}
+
+// ---------------------------------------------------------------------------------------------
+// The folders an agent may use (D54)
+
+/// A fresh folder for one test, with `Bücher` to read and write, `Bücher2` beside it with the
+/// same start, `Archiv` to read only, and `Außen` that is none of them.
+fn folders_test(test: &str) -> (PathBuf, Folders) {
+    let dir = tmp().join(format!("mcp-folders-{test}"));
+    let _ = std::fs::remove_dir_all(&dir);
+    for sub in ["Bücher", "Bücher2", "Archiv", "Außen"] {
+        std::fs::create_dir_all(dir.join(sub)).unwrap();
+        std::fs::write(
+            dir.join(sub).join("ä.xml"),
+            "\u{feff}<r>\r\n  <a/>\r\n</r>\r\n",
+        )
+        .unwrap();
+    }
+    let folders =
+        Folders::new(&[PathBuf::from("Bücher")], &[PathBuf::from("Archiv")], &dir).unwrap();
+    (dir, folders)
+}
+
+fn refused_by(folders: &Folders, docs: &mut Files, tool: &str, a: Value) -> String {
+    match xml_atlas_mcp::call(docs, tool, &args(a), folders) {
+        Ok(v) => panic!("{tool} was not refused: {v}"),
+        Err(e) => e.to_string(),
+    }
+}
+
+#[test]
+fn files_open_and_save_only_inside_the_folders() {
+    let (dir, folders) = folders_test("paths");
+    let mut docs = Files::default();
+    let ok = |docs: &mut Files, tool: &str, a: Value| {
+        xml_atlas_mcp::call(docs, tool, &args(a), &folders).unwrap_or_else(|e| panic!("{e}"))
+    };
+
+    // Inside, by an absolute path and by one relative to where the server started.
+    let doc = ok(&mut docs, "open", json!({"path": dir.join("Bücher/ä.xml")}))["document"].clone();
+    ok(&mut docs, "open", json!({"path": "Bücher/ä.xml"}));
+    ok(&mut docs, "save", json!({"document": doc}));
+    ok(
+        &mut docs,
+        "save_as",
+        json!({"document": doc, "path": "Bücher/neu.xml"}),
+    );
+    assert!(dir.join("Bücher/neu.xml").exists());
+
+    // Outside: another folder, a sibling whose name starts the same, `..` that leads out.
+    for path in [
+        dir.join("Außen/ä.xml"),
+        dir.join("Bücher2/ä.xml"),
+        dir.join("Bücher/../Außen/ä.xml"),
+    ] {
+        let why = refused_by(&folders, &mut docs, "open", json!({"path": path}));
+        assert!(
+            why.contains("outside the folders the agent may read"),
+            "{why}"
+        );
+        assert!(
+            why.contains("Bücher"),
+            "the refusal names the folders: {why}"
+        );
+    }
+    let why = refused_by(
+        &folders,
+        &mut docs,
+        "save_as",
+        json!({"document": doc, "path": dir.join("Außen/neu.xml")}),
+    );
+    assert!(why.contains("may write"), "{why}");
+    assert!(!dir.join("Außen/neu.xml").exists());
+
+    // A folder to read only: open, but neither save nor save as there.
+    let archived = ok(&mut docs, "open", json!({"path": "Archiv/ä.xml"}))["document"].clone();
+    for (tool, a) in [
+        ("save", json!({"document": archived})),
+        (
+            "save_as",
+            json!({"document": doc, "path": "Archiv/neu.xml"}),
+        ),
+    ] {
+        let why = refused_by(&folders, &mut docs, tool, a);
+        assert!(why.contains("may write"), "{tool}: {why}");
+    }
+    assert!(!dir.join("Archiv/neu.xml").exists());
+}
+
+/// A link inside a folder that leads out of it is followed before the check, and refused.
+#[test]
+fn a_link_out_of_a_folder_is_refused() {
+    let (dir, folders) = folders_test("link");
+    let link = dir.join("Bücher/hinaus");
+    let target = dir.join("Außen");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    // A junction, which Windows lets anyone make, unlike a symbolic link.
+    #[cfg(windows)]
+    {
+        // mklink takes only backslashes.
+        let windows = |p: &PathBuf| p.to_string_lossy().replace('/', "\\");
+        let made = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J", &windows(&link), &windows(&target)])
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "{made:?}");
+    }
+    assert!(link.join("ä.xml").exists());
+    let mut docs = Files::default();
+    let why = refused_by(
+        &folders,
+        &mut docs,
+        "open",
+        json!({"path": link.join("ä.xml")}),
+    );
+    assert!(why.contains("outside the folders"), "{why}");
+    let doc = xml_atlas_mcp::call(
+        &mut docs,
+        "open",
+        &args(json!({"path": "Bücher/ä.xml"})),
+        &folders,
+    )
+    .unwrap()["document"]
+        .clone();
+    let why = refused_by(
+        &folders,
+        &mut docs,
+        "save_as",
+        json!({"document": doc, "path": link.join("neu.xml")}),
+    );
+    assert!(why.contains("outside the folders"), "{why}");
+    assert!(!target.join("neu.xml").exists());
+}
+
+/// A schema the document names outside the folders is not read: it is a problem at the
+/// attribute that names it. One inside is read and checked.
+#[test]
+fn a_schema_outside_the_folders_is_not_read() {
+    let (dir, folders) = folders_test("schema");
+    let schema = "<xs:schema xmlns:xs=\"http://www.w3.org/2001/XMLSchema\">\
+                  <xs:element name=\"Größe\" type=\"xs:positiveInteger\"/></xs:schema>";
+    std::fs::write(dir.join("Außen/menge.xsd"), schema).unwrap();
+    std::fs::write(dir.join("Bücher/menge.xsd"), schema).unwrap();
+    let doc_naming = |location: &str| {
+        format!(
+            "<?xml version=\"1.0\"?>\r\n<Größe xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" \
+             xsi:noNamespaceSchemaLocation=\"{location}\">-3</Größe>\r\n"
+        )
+    };
+    std::fs::write(
+        dir.join("Bücher/außen.xml"),
+        doc_naming("../Außen/menge.xsd"),
+    )
+    .unwrap();
+    std::fs::write(dir.join("Bücher/innen.xml"), doc_naming("menge.xsd")).unwrap();
+    let mut docs = Files::default();
+    let mut problems = |file: &str| {
+        let doc = xml_atlas_mcp::call(&mut docs, "open", &args(json!({"path": file})), &folders)
+            .unwrap()["document"]
+            .clone();
+        xml_atlas_mcp::call(
+            &mut docs,
+            "problems",
+            &args(json!({"document": doc})),
+            &folders,
+        )
+        .unwrap()
+    };
+
+    let outside = problems("Bücher/außen.xml");
+    assert_eq!(outside["total"], 1, "{outside}");
+    let message = outside["problems"][0]["message"].as_str().unwrap();
+    assert!(
+        message.contains("outside the folders the agent may read"),
+        "{message}"
+    );
+    assert_eq!(outside["problems"][0]["line"], 2);
+
+    let inside = problems("Bücher/innen.xml");
+    assert_eq!(inside["total"], 1, "{inside}");
+    let message = inside["problems"][0]["message"].as_str().unwrap();
+    assert!(
+        message.starts_with("Schema: "),
+        "validated against it: {message}"
+    );
+}
+
+#[test]
+fn the_folders_must_be_given_and_exist() {
+    let base = tmp();
+    let none = Folders::new(&[], &[], &base).unwrap_err();
+    assert!(
+        none.contains("--root DIR") && none.contains("--read-root DIR"),
+        "{none}"
+    );
+    let missing = Folders::new(&[PathBuf::from("gibt-es-nicht-ß")], &[], &base).unwrap_err();
+    assert!(missing.contains("gibt-es-nicht-ß"), "{missing}");
 }

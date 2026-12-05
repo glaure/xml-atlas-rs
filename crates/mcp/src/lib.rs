@@ -6,24 +6,30 @@
 //! crate speaks no protocol: the server hands it a tool's name and its JSON arguments and
 //! sends back the JSON it returns.
 //!
+//! Files are opened, saved and read as schemas only inside the folders the agent was given
+//! ([`Folders`], D54).
+//!
 //! Answers stay small, for an agent's short context: lists come in pages with a total, and
 //! long texts are cut at [`MAX_TEXT`] bytes with their length given.
 
 use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::ops::Range;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde_json::{Map, Value, json};
 use xml_atlas_engine::command::{self, CommandError, Direction as MoveDirection};
 use xml_atlas_engine::find::{self as find_text, Direction, FindOptions, Finder};
 use xml_atlas_engine::grid::{Cell, Column, Grid};
 use xml_atlas_engine::problems::{Message, Problem, Severity};
-use xml_atlas_engine::schema::{self, SchemaList};
+use xml_atlas_engine::schema::{self, Fault, SchemaList, Sources};
 use xml_atlas_engine::xml::{NodeId, NodeKind};
 use xml_atlas_engine::{Document, Edit, EditError, FormatOptions, StepName};
 
 pub mod bridge;
+pub mod folders;
+
+pub use folders::Folders;
 
 /// Longest text a tool returns, in bytes; longer ones are cut and their length given.
 pub const MAX_TEXT: usize = 64 * 1024;
@@ -87,22 +93,28 @@ pub trait Documents {
     fn get(&self, id: u64) -> Option<&Document>;
     fn get_mut(&mut self, id: u64) -> Option<&mut Document>;
 
+    /// Whether the user opened the document, in the window: the agent may then save it in
+    /// place wherever it is (D54).
+    fn opened_by_user(&self, _id: u64) -> bool {
+        false
+    }
+
     /// The schema errors of a document (XSD-11), and a note when they are not final. Here
     /// the document is validated now, against the schemas File > Settings > Schemas and the
-    /// document name; the window gives those of its last run instead.
-    fn schema_problems(&self, id: u64) -> (Vec<Problem>, Option<&'static str>) {
+    /// document name; the window gives those of its last run instead. A schema the document
+    /// names outside `folders` is not read, and is a problem (D54).
+    fn schema_problems(&self, id: u64, folders: &Folders) -> (Vec<Problem>, Option<&'static str>) {
         let Some(d) = self.get(id) else {
             return (Vec::new(), None);
         };
-        let list = bridge::settings_file()
-            .and_then(|f| SchemaList::load(f.parent()?).ok())
-            .unwrap_or_default();
-        let sources = schema::sources(d, &list);
-        if sources == schema::Sources::None {
-            return (Vec::new(), None);
+        let list = schema_list();
+        let (sources, outside) = readable_schemas(d, schema::sources(d, &list), folders);
+        if sources == Sources::None {
+            return (outside, None);
         }
         let (read, outcome) = schema::check(d, &sources, &list.web);
-        let mut all = read.problems;
+        let mut all = outside;
+        all.extend(read.problems);
         match outcome {
             schema::Outcome::Checked { problems, more } => {
                 all.extend(problems);
@@ -154,6 +166,13 @@ impl Documents for Files {
     fn get_mut(&mut self, id: u64) -> Option<&mut Document> {
         self.docs.get_mut(&id)
     }
+}
+
+/// The schemas a document names outside `folders`, each as a problem at the attribute that
+/// names it: the window answers with these instead of its validation, for a tab the agent
+/// opened (D54).
+pub fn schemas_outside(d: &Document, folders: &Folders) -> Vec<Problem> {
+    readable_schemas(d, schema::sources(d, &schema_list()), folders).1
 }
 
 /// Every tool.
@@ -425,15 +444,16 @@ pub fn tools() -> Vec<Tool> {
     ]
 }
 
-/// Runs the tool `name` with `args` on `docs`.
+/// Runs the tool `name` with `args` on `docs`, reaching files only inside `folders`.
 pub fn call(
     docs: &mut impl Documents,
     name: &str,
     args: &Map<String, Value>,
+    folders: &Folders,
 ) -> Result<Value, ToolError> {
     match name {
         "open" => {
-            let path = PathBuf::from(string(args, "path")?);
+            let path = folders.may_read(Path::new(string(args, "path")?))?;
             let id = docs
                 .open(&path)
                 .map_err(|e| ToolError::Refused(format!("cannot open {}: {e}", path.display())))?;
@@ -489,7 +509,7 @@ pub fn call(
             let d = doc(docs, number(args, "document")?)?;
             let (offset, limit) = page(args);
             let mut all = d.problems();
-            let (schema, note) = docs.schema_problems(number(args, "document")?);
+            let (schema, note) = docs.schema_problems(number(args, "document")?, folders);
             all.extend(schema);
             all.sort_by_key(|p| p.offset);
             let shown: Vec<Value> = all
@@ -558,15 +578,19 @@ pub fn call(
         }
         "save" => {
             let id = number(args, "document")?;
+            let by_user = docs.opened_by_user(id);
             let d = doc_mut(docs, id)?;
             let path = d.path.clone().ok_or_else(|| {
                 ToolError::Refused("the document has no file yet: use save_as".into())
             })?;
+            if !by_user {
+                folders.may_write(&path)?;
+            }
             save(d, &path)
         }
         "save_as" => {
             let id = number(args, "document")?;
-            let path = PathBuf::from(string(args, "path")?);
+            let path = folders.may_write(Path::new(string(args, "path")?))?;
             save(doc_mut(docs, id)?, &path)
         }
         _ => Err(ToolError::UnknownTool(name.into())),
@@ -917,6 +941,43 @@ fn apply_whole(d: &mut Document, edit: Edit, label: &str) -> Result<Value, ToolE
         )));
     }
     Ok(json!({"done": label, "changed": true, "modified": d.is_modified()}))
+}
+
+/// File > Settings > Schemas, as the window keeps it.
+fn schema_list() -> SchemaList {
+    bridge::settings_file()
+        .and_then(|f| SchemaList::load(f.parent()?).ok())
+        .unwrap_or_default()
+}
+
+/// `sources` without the schemas the document names outside `folders`, and a problem for each
+/// of those. Schemas of Settings > Schemas, and the local copies it maps web addresses to,
+/// are the user's choice and stay.
+fn readable_schemas(d: &Document, sources: Sources, folders: &Folders) -> (Sources, Vec<Problem>) {
+    let Sources::Named(named) = sources else {
+        return (sources, Vec::new());
+    };
+    let mut outside = Vec::new();
+    let mut kept = Vec::new();
+    for n in named {
+        match schema::named_file(&n.location, d.path.as_deref()) {
+            Some(file) if !folders.readable(&file) => outside.push(Problem {
+                severity: Severity::Error,
+                offset: n.offset,
+                message: Message::SchemaUnusable {
+                    location: n.location,
+                    why: Fault::Unreadable("it is outside the folders the agent may read".into()),
+                },
+            }),
+            _ => kept.push(n),
+        }
+    }
+    let kept = if kept.is_empty() {
+        Sources::None
+    } else {
+        Sources::Named(kept)
+    };
+    (kept, outside)
 }
 
 fn save(d: &mut Document, path: &Path) -> Result<Value, ToolError> {

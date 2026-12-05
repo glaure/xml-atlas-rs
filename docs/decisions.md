@@ -875,7 +875,7 @@ TEXT-10, TEXT-16 to TEXT-22 in `docs/spec/text.md`.
   an agent does and can undo it.
 - **Step 1, files:** `xml-atlas-cli mcp` speaks MCP over standard input and output, the
   transport local clients start a server with (`claude mcp add xml-atlas -- xml-atlas-cli
-  mcp`). It keeps the documents it opened in memory, like tabs, until the session ends.
+  mcp`; since D54 with `--root DIR`). It keeps the documents it opened in memory, like tabs, until the session ends.
   Nothing is written to disk except by `save`.
 - **Tools,** each a call into the engine (D4), the same as the CLI's commands. Elements are
   named by the paths the grid and CLI use (`/orders/order[2]/customer`):
@@ -2560,6 +2560,30 @@ Asked later:
 - **Changes elsewhere:** README's `claude mcp add xml-atlas -- xml-atlas-cli mcp` gains
   `--root .`, or the folder to work in; the same for the `--window` line, D27's text, the
   developer manual (`architecture.md`) and the protocol test.
+- **Built (2026-12-05):** `crates/mcp/src/folders.rs` (`Folders`) resolves the folders at
+  the start and checks a path against them; `call()` checks `open`, `save` (unless the user
+  opened the tab), `save_as` and the schemas `problems` reads (`schema::named_file`, the
+  same rule `compile` reads them by). Found in building it:
+  - Relative paths start from the folder the CLI started in, also in the window, which has
+    its own: the folders and that folder travel with each call over the connection (D28),
+    and the window refuses a call without them, as an older CLI sends.
+  - The setup lines say `--root "$PWD"`, the folder's full path when the server is added,
+    not `--root .`: a client may start the server elsewhere, and `.` would then be a
+    different folder, silently.
+  - Only the schemas a document names are checked. The `xs:include` and `xs:import` inside
+    them are read by the validator, which XML Atlas does not see; they are not checked.
+  - A path is given to the engine as the agent wrote it (made absolute), not resolved, so a
+    tab and a saved file keep their name; on Windows resolving adds `\\?\`.
+  - A tab the user saves becomes the user's (`Open::opened_by_agent` is cleared): the user
+    chose that file.
+  - Tested in `crates/mcp/tests/tools.rs` (inside, outside, a sibling with the same start,
+    `..` that leads out, a relative path, a read-only folder refusing `save` and `save_as`,
+    a link out of a folder: a symbolic link on Unix and a junction on Windows, a schema
+    outside), in the window (`agent.rs`: a user's tab outside saved in place, the agent's
+    own `open` of it refused), over the connection (a call without folders refused) and
+    through the protocol (no start without a folder, with and without `--window`, nor with
+    one that does not exist). Each check fails its test when broken. On Windows only; CI
+    runs Linux and macOS.
 - **Decided (owner, 2026-12-05):**
   - Without a folder the server refuses to start, as the Craft repositories' agent servers
     do, rather than start and refuse each call that reaches a file (proposed), or allow the

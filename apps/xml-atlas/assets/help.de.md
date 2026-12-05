@@ -283,12 +283,17 @@ Unter macOS tritt Cmd an die Stelle von Strg.
 Ein Agent wie Claude Code kann über XML Atlas mit XML-Dateien arbeiten, mit dem Model
 Context Protocol (MCP):
 
-- Mit Dateien, ohne Fenster: `claude mcp add xml-atlas -- xml-atlas-cli mcp`.
+- Mit Dateien, ohne Fenster: `claude mcp add xml-atlas -- xml-atlas-cli mcp --root "$PWD"`.
 - In diesem Fenster, mit den offenen Tabs: Schalten Sie in Datei > Einstellungen
   KI-Agenten zulassen (MCP) ein, dann
-  `claude mcp add xml-atlas-window -- xml-atlas-cli mcp --window`. Jede Änderung eines
+  `claude mcp add xml-atlas-window -- xml-atlas-cli mcp --window --root "$PWD"`. Jede Änderung eines
   Agenten wird ausgewählt und in der Statusleiste genannt, und Strg+Z macht sie rückgängig.
   Einen Tab mit nicht gespeicherten Änderungen kann ein Agent nicht schließen.
+
+Führen Sie den Befehl in dem Ordner aus, in dem der Agent arbeiten soll. Ein Agent öffnet,
+speichert und liest Schemas nur in den Ordnern, die er bekommt: `--root` zum Lesen und
+Schreiben, `--read-root` nur zum Lesen, jeweils beliebig oft. Einen Tab, den Sie geöffnet
+haben, darf er an seinem Ort speichern, wo auch immer die Datei liegt.
 
 Agenten lesen Elemente, Tabellen von Kindelementen, Textzeilen, Suchtreffer, Probleme und
 XPath-Ergebnisse; sie ändern Texte, Attribute und Namen, löschen, duplizieren, verschieben,

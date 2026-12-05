@@ -245,12 +245,21 @@ enum Command {
         output: Option<PathBuf>,
     },
     /// Serve the tools to an AI agent over the Model Context Protocol, on standard input and
-    /// output (D27). Add it to Claude Code with `claude mcp add xml-atlas -- xml-atlas-cli mcp`.
+    /// output (D27). Add it to Claude Code with
+    /// `claude mcp add xml-atlas -- xml-atlas-cli mcp --root "$PWD"`.
     Mcp {
         /// Work in the open XML Atlas window, on its tabs, instead of on files (D28). The
         /// window must allow it: Settings > Allow AI agents (MCP).
         #[arg(long)]
         window: bool,
+        /// A folder the agent may read and write files in, with its subfolders; may be
+        /// given more than once (D54). At least one `--root` or `--read-root` is needed.
+        #[arg(long = "root", value_name = "DIR")]
+        roots: Vec<PathBuf>,
+        /// A folder the agent may only read files in, with its subfolders; may be given more
+        /// than once.
+        #[arg(long = "read-root", value_name = "DIR")]
+        read_roots: Vec<PathBuf>,
     },
 }
 
@@ -276,7 +285,22 @@ fn main() -> anyhow::Result<()> {
     env_logger::init();
     match Cli::parse().command {
         Command::Stats { file, repeat } => stats(&file, repeat.max(1)),
-        Command::Mcp { window } => mcp::run(window),
+        Command::Mcp {
+            window,
+            roots,
+            read_roots,
+        } => {
+            let base = std::env::current_dir()?;
+            let folders = xml_atlas_mcp::Folders::new(&roots, &read_roots, &base)
+                // As for any wrong argument: the message on standard error, status 2.
+                .unwrap_or_else(|why| {
+                    use clap::CommandFactory;
+                    Cli::command()
+                        .error(clap::error::ErrorKind::MissingRequiredArgument, why)
+                        .exit()
+                });
+            mcp::run(window, folders)
+        }
         Command::Merge {
             target,
             source,

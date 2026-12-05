@@ -282,15 +282,13 @@ pub fn compile(
                         }
                     }
                 } else {
-                    let path = file_path(&n.location);
-                    if path.is_absolute() {
-                        path
-                    } else if let Some(folder) = &folder {
-                        folder.join(path)
-                    } else {
-                        out.problems
-                            .push(unusable(n.offset, &n.location, Fault::NoFolder));
-                        continue;
+                    match local_path(&n.location, folder.as_deref()) {
+                        Some(path) => path,
+                        None => {
+                            out.problems
+                                .push(unusable(n.offset, &n.location, Fault::NoFolder));
+                            continue;
+                        }
                     }
                 };
                 tops.push((n.location.clone(), local, n.offset));
@@ -380,6 +378,18 @@ pub fn compile(
         }
     }
     out
+}
+
+/// The file a location the document names is read from: as it is when absolute, else in
+/// the document's folder. `None` for an address on the web, and for a relative location in a
+/// document that has no folder. The MCP tools check it against the folders an agent may read
+/// (D54).
+pub fn named_file(location: &str, document: Option<&Path>) -> Option<PathBuf> {
+    if is_web(location) {
+        return None;
+    }
+    let folder = document.and_then(Path::parent).map(resolved);
+    local_path(location, folder.as_deref())
 }
 
 /// Reads the schemas `sources` gives for `doc` and validates it once: for the CLI and the MCP
@@ -730,6 +740,16 @@ fn map_web(location: &str, web: &[WebAddress]) -> Option<PathBuf> {
 }
 
 /// A location as a path: a `file:` URI's path, else the location itself.
+/// A location that is not on the web, as a file: absolute, or in `folder`.
+fn local_path(location: &str, folder: Option<&Path>) -> Option<PathBuf> {
+    let path = file_path(location);
+    if path.is_absolute() {
+        Some(path)
+    } else {
+        folder.map(|f| f.join(path))
+    }
+}
+
 fn file_path(location: &str) -> PathBuf {
     match location.strip_prefix("file://") {
         Some(rest) if cfg!(windows) => PathBuf::from(rest.trim_start_matches('/')),

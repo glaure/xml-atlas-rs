@@ -217,7 +217,7 @@ How the views are laid out, and how the window looks.
 - Press F1: the help window opens, its text wraps with the window's width and scrolls. Help >
   About XML Atlas shows the version the package was built as; its links open in the browser.
 - Turn on *Allow AI agents (MCP)* in Settings and connect Claude Code with `xml-atlas-cli mcp
-  --window`; ask it to rename an element in the open file: the tab shows it renamed and
+  --window --root DIR` (D54); ask it to rename an element in the open file: the tab shows it renamed and
   selected, Ctrl+Z undoes it. Ask it to close the tab: refused while there are unsaved
   changes. Turn the setting off: `agent.json` is gone and the agent is told to turn it on.
 - Turn off View > Toolbar, quit and start again: no toolbar. Turn it on: click a grid row,

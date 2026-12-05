@@ -163,8 +163,10 @@ En macOS se usa Cmd en lugar de Ctrl.
 
 Un agente como Claude Code puede trabajar con archivos XML a través de XML Atlas mediante el protocolo MCP (Model Context Protocol):
 
-- Para trabajar con archivos sin abrir una ventana: `claude mcp add xml-atlas -- xml-atlas-cli mcp`.
-- Para trabajar con las pestañas abiertas en esta ventana, active Permitir agentes de IA (MCP) en Archivo > Configuración y ejecute `claude mcp add xml-atlas-window -- xml-atlas-cli mcp --window`. Cada cambio del agente queda seleccionado y se indica en la barra de estado; Ctrl+Z lo deshace. Un agente no puede cerrar una pestaña con cambios sin guardar.
+- Para trabajar con archivos sin abrir una ventana: `claude mcp add xml-atlas -- xml-atlas-cli mcp --root "$PWD"`.
+- Para trabajar con las pestañas abiertas en esta ventana, active Permitir agentes de IA (MCP) en Archivo > Configuración y ejecute `claude mcp add xml-atlas-window -- xml-atlas-cli mcp --window --root "$PWD"`. Cada cambio del agente queda seleccionado y se indica en la barra de estado; Ctrl+Z lo deshace. Un agente no puede cerrar una pestaña con cambios sin guardar.
+
+Ejecute el comando en la carpeta en la que debe trabajar el agente. Un agente solo abre, guarda y lee esquemas dentro de las carpetas que se le indican: `--root` para leer y escribir, `--read-root` solo para leer, tantas veces como haga falta. Una pestaña que usted abrió puede guardarla en su lugar, esté donde esté el archivo.
 
 Los agentes pueden leer elementos, tablas de elementos hijos, líneas de texto, coincidencias de búsqueda, problemas y resultados de XPath. Pueden modificar texto, atributos y nombres, eliminar, duplicar, mover, reemplazar, dar formato, deshacer y guardar.
 

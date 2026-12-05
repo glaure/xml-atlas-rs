@@ -19,8 +19,8 @@ impl Client {
         Self::start_with(&["mcp"], None)
     }
 
-    /// Starts the server with `args`; `settings` names the settings file, next to which the
-    /// window writes `agent.json`.
+    /// Starts the server with `args`, allowed to read and write in the tests' folder (D54);
+    /// `settings` names the settings file, next to which the window writes `agent.json`.
     fn start_with(args: &[&str], settings: Option<&std::path::Path>) -> Self {
         let mut command = Command::new(env!("CARGO_BIN_EXE_xml-atlas-cli"));
         if let Some(s) = settings {
@@ -28,6 +28,8 @@ impl Client {
         }
         let mut child = command
             .args(args)
+            .arg("--root")
+            .arg(env!("CARGO_TARGET_TMPDIR"))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -167,8 +169,8 @@ fn an_agent_works_in_the_window() {
     std::thread::spawn(move || {
         let mut docs = xml_atlas_mcp::Files::default();
         for r in requests.iter() {
-            let result =
-                xml_atlas_mcp::call(&mut docs, &r.tool, &r.arguments).map_err(|e| e.to_string());
+            let result = xml_atlas_mcp::call(&mut docs, &r.tool, &r.arguments, &r.folders)
+                .map_err(|e| e.to_string());
             r.answer(result);
         }
     });
@@ -226,4 +228,32 @@ fn an_agent_gets_the_schema_errors() {
         p["message"].as_str().unwrap().starts_with("Schema: "),
         "{p}"
     );
+}
+
+/// Without a folder the agent may use, the server does not start: it says what to add and
+/// exits with status 2, as for any wrong argument; also with `--window`. A folder that does
+/// not exist is refused the same way (D54).
+#[test]
+fn without_a_folder_the_server_does_not_start() {
+    for args in [
+        &["mcp"][..],
+        &["mcp", "--window"],
+        &["mcp", "--root", "gibt-es-nicht-ß"],
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_xml-atlas-cli"))
+            .args(args)
+            .current_dir(env!("CARGO_TARGET_TMPDIR"))
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        let err = String::from_utf8_lossy(&out.stderr);
+        let names = if args.len() == 3 {
+            "gibt-es-nicht-ß"
+        } else {
+            "--root DIR"
+        };
+        assert!(err.contains(names), "{args:?}: {err}");
+        assert!(out.stdout.is_empty(), "{args:?}: nothing for the client");
+    }
 }
