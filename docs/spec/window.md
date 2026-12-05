@@ -84,35 +84,72 @@ How the views are laid out, and how the window looks.
 - **WIN-7** `[planned]` Every colour of the window is part of the theme: panels, menus, the
   text and grid backgrounds, text and weak text, separators, buttons, the selection, links,
   warnings and errors, the syntax colours (TEXT-2), the marked element and find matches
-  (TEXT-6, TEXT-12), the grid's hatching (GRID-13), tree icons (TREE-11) and problem markers
-  (OPEN-13); also corner rounding and spacing. Changing the theme changes all of them at
+  (TEXT-6, TEXT-12), the grid's hatching (GRID-13), tree icons (TREE-11), problem markers
+  (OPEN-13) and the signs of a comparison (DIFF-10); also corner rounding and spacing. Changing the theme changes all of them at
   once and costs nothing per frame. Every built-in theme passes a contrast check: 4.5:1 for
   text and syntax colours, 3:1 for weak text, on their backgrounds (`docs/decisions.md`, D29).
   So far (D29 steps 1 and 2): the colours are in one `Theme` in
   `apps/xml-atlas/src/theme.rs`, and a test checks the contrast of every built-in theme.
   Dark's weak text (2.66:1) and punctuation (4.36:1) and Classic Light's weak text (2.89:1)
-  miss it and are kept as in 1.0 (owner, 2026-11-18). Spacing is still to come.
+  miss it and are kept as in 1.0 (owner, 2026-11-18). The signs of a comparison join the
+  theme with WIN-10; corner rounding and spacing with *Native* (D29 step 4).
 - **WIN-8** `[built]` A softer Light: menus, toolbars and the status bar in a light grey
   (232), the tree, grid, cell pane and text a little lighter (247), darker separators (182)
-  and text (45), so the views stand apart and the window glares less. *Light style* in Settings (WIN-11)
-  chooses *Soft grey* (the default) or *Classic, as in 1.0*; remembered (WIN-3). The owner
+  and text (45), so the views stand apart and the window glares less. It is the light variant
+  of the *XML Atlas* style; 1.0's Light is the light variant of the *Classic* style (WIN-9).
+  Until WIN-9, *Light style* in Settings (WIN-11) chose *Soft grey* (the default) or
+  *Classic, as in 1.0*. The owner
   chose these from three candidates in the running program (2026-11-18): a light grey, a
   mid grey (220 and 244) and a warm paper tint. Dark stays as it is.
-- **WIN-9** `[planned]` View > Theme has two choices, both remembered (WIN-3): the *mode*
-  of WIN-2 (Follow system, Light, Dark) and the *style*: XML Atlas (the default), Native, or
-  a theme file. Every style has a light and a dark variant; the mode picks which one shows.
-  *Native* looks like the system it runs on (Windows 11, macOS, GNOME, KDE) as far as egui
-  allows: colours, rounding, spacing, the system's UI font, and the system's accent colour
-  for the selection and focus, followed while running. Its colours are our own choice;
-  nothing of the systems' is copied.
-- **WIN-10** `[planned]` Theme files: TOML in `themes/` next to the settings file, with a
-  `[light]` and a `[dark]` part and named colours, edited in a text editor (no editor in
-  the window). Each file there is a style in View > Theme. *Save a copy of this theme*
-  writes the current style as a file to start from; *Open the themes folder* shows the
-  folder. A changed file is read again when the window gets the focus back. A missing or
-  unreadable colour or part comes from the XML Atlas style, with a warning in the log.
+- **WIN-9** `[planned]` A theme is two choices, both remembered (WIN-3): the *mode* of
+  WIN-2 (Follow system, Light, Dark) and the *style*. Every style has a light and a dark
+  variant; the mode picks which one shows. The styles, in this order:
+  - *XML Atlas*, the default: Soft grey (WIN-8) and today's Dark.
+  - *Classic, as in 1.0*: 1.0's Light and today's Dark.
+  - *Native* (D29 step 4, later): it looks like the system it runs on (Windows 11, macOS,
+    GNOME, KDE) as far as egui allows: colours, rounding, spacing, the system's UI font, and
+    the system's accent colour for the selection and focus, followed while running. Its
+    colours are our own choice; nothing of the systems' is copied.
+  - Each theme file (WIN-10), by its file name without `.toml`, in alphabetical order.
+
+  The style replaces *Light style* (owner, 2026-12-05): a saved `light_style = "classic"`
+  is read as the style Classic, and `light_style` is no longer written. Both choices are in
+  Settings > Appearance, with examples (WIN-12), and in View > Theme (WIN-14), which also
+  has *Save a copy of this theme* and *Open the themes folder* (WIN-10). A changed style
+  takes effect at once and costs nothing per frame (WIN-7).
+- **WIN-10** `[planned]` Theme files: TOML in `themes/` next to the settings file (WIN-3),
+  edited in a text editor; there is no editor in the window. Each `.toml` file there is a
+  style (WIN-9). A file holds colours only (owner, 2026-12-05), in a `[light]` and a
+  `[dark]` part, each colour as `"#rrggbb"` or `"#rrggbbaa"`, by these names:
+  - the window: `panel` (menus, toolbars, status bar, dialogs), `view` (tree, grid, cell
+    pane, text), `stripes` (every other row), `field` (text fields, scroll bar tracks),
+    `separator`, `text`, `weak_text`, `button`, `button_hover`, `button_active`,
+    `selection`, `selection_text`, `link`, `warning`, `error`;
+  - the syntax (TEXT-2), also the tree's icons: `code`, `tag`, `attribute_name`,
+    `attribute_value`, `comment`, `punctuation`;
+  - the views: `selected_element` (TEXT-6), `marked_item` and `marked_item_outline`
+    (TEXT-11), `text_selection`, `hatch` (GRID-13), `active_view` (TEXT-30), and the signs
+    of a comparison, `added`, `removed`, `changed` (DIFF-10).
+
+  A colour that is not in the file comes from the XML Atlas style's variant, except those
+  that follow from others there: `selected_element`, `marked_item`, `marked_item_outline`,
+  `text_selection` and `active_view` follow the file's `selection` and `selection_text`,
+  and `hatch` its `weak_text`, as in the built-in styles. A missing part is the XML Atlas
+  style's variant. A value that is not a colour, an unknown name or a file that is not
+  TOML is left out the same way, with a warning in the log and on the status bar naming the
+  file, the part and the name; the rest of the file still counts. The built-in styles'
+  contrast check (WIN-7) does not apply to a file: its colours are the user's.
+
+  *Save a copy of this theme* writes the shown style, both variants and every colour by
+  name, to `themes/<style> copy.toml` (`copy 2`, `copy 3` when that exists), with a
+  comment at the top that says what the file is and where the names are explained; it
+  chooses that file as the style and shows the folder. *Open the themes folder* shows it,
+  made first if there is none. The folder is read at start and again when the window gets
+  the focus back: a new file is a new style, a changed one is read again and shown at once,
+  and when the chosen file is gone the style is XML Atlas, with a warning in the log. Files
+  are read then, never per frame. The help (WIN-4) describes the file.
 - **WIN-11** `[built]` *File > Settings…* (Ctrl+,; Cmd+, on macOS) opens a window with
-  every remembered setting (WIN-3), in sections: *Appearance* (theme mode, light style, the
+  every remembered setting (WIN-3), in sections: *Appearance* (theme mode, style, the
   font of text, tree and grid, the toolbar), *Localization* (the language, LANG-6),
   *Views* (layout, attribute rows in the tree,
   whether a click in the text expands it (TREE-12), the grid, the cell pane, word wrap for the tabs not switched with Alt+Z), *References* (REF-12, with the preview and its tree, and the rules files, REF-13), *Schemas* (XSD-2), *Format* (as Tools > Format
@@ -123,7 +160,7 @@ How the views are laid out, and how the window looks.
   The View menu keeps word wrap, the layout, the grid, the cell pane, attribute rows,
   expanding on a click in the text, the toolbar and the theme mode, and Tools > References
   keeps references, their preview and its tree, as shortcuts to the same settings; *Allow AI
-  agents* and *Light style* are only in Settings. Not in Settings: the recent files, window and pane sizes, the find
+  agents* is only in Settings. Not in Settings: the recent files, window and pane sizes, the find
   options (`docs/decisions.md`, D31).
   How the window looks is WIN-15.
 - **WIN-12** `[built]` Settings > Appearance shows how each theme looks: above each of
@@ -132,6 +169,10 @@ How the views are laid out, and how the window looks.
   theme's colours. *Follow system* is half light, half dark; it and *Light* show the chosen
   light style. A click on an example chooses it. The examples are drawn from the themes,
   not stored as images. On a screen too low for the section, it scrolls.
+  With WIN-9 `[planned]`: the examples of *Soft grey* and *Classic* become those of the
+  styles, one for each: XML Atlas, Classic and each theme file, in the variant the mode
+  shows (Follow system: half light, half dark), so a file's example shows its colours.
+  The examples of the modes show the chosen style.
 
 - **WIN-15** `[built]` Settings looks like VS Code's settings (`docs/decisions.md`, D50):
   - *Window:* it stays a window over the main one, which can be moved and resized. It opens
@@ -152,13 +193,13 @@ How the views are laid out, and how the window looks.
     the setting does, and under that is its control, left-aligned and no wider than it needs.
     A block under the pointer gets a faint background. On/off settings are a checkbox with
     the description as its label; choices without pictures (the layout, the language)
-    are a drop-down; the theme and the light style keep their examples (WIN-12). The notes
+    are a drop-down; the theme and the style keep their examples (WIN-12). The notes
     under today's sections become the descriptions of the settings they explain.
   - *Changed:* a setting that is not at its default has a 2-pixel accent bar along the
     left of its block. Its right-click menu has *Reset setting*, greyed out with the reason
     when it is at its default. *Reset to defaults* stays under each section. Changes apply and
     are saved at once, as now (WIN-11).
-  - The settings, by section: *Appearance:* Theme, Light style, Font (the font and size,
+  - The settings, by section: *Appearance:* Theme, Style (WIN-9), Font (the font and size,
     *Choose…*), Toolbar. *Localization:* Language (LANG-6). *Views:* Layout, Attributes in
     the tree, Expand the tree on a click in the text, Grid, Cell pane, Diagram, Word wrap in
     every tab. *References:* Resolve references, Preview, Preview tree, Rules files (the
@@ -179,7 +220,8 @@ How the views are laid out, and how the window looks.
     tree and give the tree the arrow keys.
   - *View*: Layout> (Grid above text, Text above grid, Reset layout) | Grid, Diagram, Cell
     pane | Attributes in the tree, Expand the tree on a click in the text, Collapse the tree
-    | Word wrap, Formatted view (TEXT-24) | Toolbar, Font, Theme>.
+    | Word wrap, Formatted view (TEXT-24) | Toolbar, Font, Theme> (Follow system, Light,
+    Dark | the styles of WIN-9 | Save a copy of this theme, Open the themes folder).
   - *Navigate*: Drill Up, Drill Down | Go to reference target, Go to line | Next tab,
     Previous tab | the bookmarks (TREE-15).
   - *Tools*: XPath, Compare with…, Compare tabs (DIFF-43), Compare with revision…, Merge
@@ -226,9 +268,15 @@ How the views are laid out, and how the window looks.
 - Choose Style Native with Follow system, switch the desktop between light and dark: the
   window follows, in Native's variants. Change the system's accent colour: the selection
   takes it.
-- Save a copy of the theme, change `tag` in its `[light]` part in a text editor, switch
-  back to XML Atlas: the tags have the new colour. Write `tag = "nonsense"`: the tags have
-  the XML Atlas colour and the log says why.
+- With a settings file from before WIN-9 that has `light_style = "classic"`, start: the
+  style is Classic, and the light window looks as in 1.0.
+- In Light mode, View > Theme > Save a copy of this theme: a file `XML Atlas copy.toml`
+  appears in the themes folder, which opens, and the style is that file; the window looks
+  the same. Change `tag` in its `[light]` part in a text editor and go back to the window:
+  the tags have the new colour, without choosing anything. Write `tag = "nonsense"`: the
+  tags have the XML Atlas colour, and the status bar names the file, `[light]` and `tag`.
+  Rename the file to `Größe.toml`: the style list has *Größe*, and Settings > Appearance
+  shows its example. Delete it: the style is XML Atlas.
 
 ## Seen in the reference programs
 

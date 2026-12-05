@@ -1091,6 +1091,30 @@ TEXT-10, TEXT-16 to TEXT-22 in `docs/spec/text.md`.
   Classic's weak text (2.89:1), miss it and are exempt: Dark stays as it is (owner,
   2026-11-18), and Classic is 1.0's Light.
 
+- **Step 3 revised (owner, 2026-12-05):** step 2 added *Light style*, and Settings
+  (WIN-11, WIN-12, WIN-15) and the menus (WIN-14) came after this plan, so step 3 is
+  settled anew:
+  - *Style* replaces *Light style*. The styles are XML Atlas (Soft grey and Dark), Classic
+    (1.0's Light and Dark), later Native, and each theme file; one choice, not a light
+    style beside a style that would only apply to one of them. A saved `light_style =
+    "classic"` is read as the style Classic.
+  - A theme file holds colours only. Corner rounding and spacing come with Native (step 4),
+    which needs them anyway, so a file's format grows once, not in two steps.
+  - Style is chosen in Settings > Appearance, with an example for each style (WIN-12), and
+    in View > Theme with the two file entries.
+  - The colours of a comparison's signs (DIFF-10), still constants in the text view, join
+    the theme, so that a file names every colour the window paints.
+  - A colour that follows from another in the built-in themes (the selected element, the
+    marked item, the text selection, the active view, the hatching) follows the file's
+    own selection and weak text when the file leaves it out; otherwise changing only
+    `selection` would leave the selected element in the XML Atlas blue.
+  - A problem in a file is also shown on the status bar, not only in the log: whoever edits
+    a theme in a text editor is looking at the window, not the log.
+
+  The rules are WIN-9, WIN-10 and WIN-12 in `docs/spec/window.md`. Not chosen: a dialog
+  that asks for the copy's name (the file can be renamed in the folder that opens), and
+  checking a file's contrast (its colours are the user's).
+
 ## D30: Telling the user about a newer version (PKG-7)
 
 - **Problem:** PKG-7 is planned but not built. Users do not learn that a newer version
