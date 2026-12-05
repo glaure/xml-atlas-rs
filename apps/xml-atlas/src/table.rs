@@ -23,8 +23,6 @@ use egui::{
 /// Drawn past either edge of what is in sight: a stripe reaches half the spacing beyond its
 /// cell, and the pointer takes a widget a few points away.
 const MARGIN: f32 = 12.0;
-/// The body is never made lower than this while it scrolls.
-const MIN_SCROLLED_HEIGHT: f32 = 200.0;
 
 /// One column.
 #[derive(Clone, Copy, Debug)]
@@ -225,7 +223,9 @@ impl Body<'_> {
                 drag: DragScroll::OnTouch,
                 ..Default::default()
             })
-            .min_scrolled_height(MIN_SCROLLED_HEIGHT)
+            // As low as the pane leaves room for: a body that asks for more is cut off at
+            // the pane's edge, its last rows and scroll bar out of reach.
+            .min_scrolled_height(0.0)
             .max_height(f32::INFINITY)
             .auto_shrink(false)
             .show(ui, |ui| {
