@@ -317,6 +317,36 @@ markiert; ein Rechtsklick darauf und Einstellung zurücksetzen stellen den Stand
 Language / Sprache unter Lokalisierung wählt Englisch (Voreinstellung), Deutsch, Französisch, Spanisch, Japanisch oder
 die Sprache des Systems.
 
+## Farbschemas
+
+Ein Farbschema besteht aus Modus und Stil. Der Modus, Wie das System, Hell oder Dunkel, wählt
+hell oder dunkel; der Stil, wie beides aussieht: XML Atlas (die Vorgabe), Klassisch wie in
+1.0 oder eine eigene Farbschema-Datei. Beides steht unter Ansicht > Farbschema und unter
+Einstellungen > Darstellung.
+
+Ansicht > Farbschema > Eine Kopie dieses Farbschemas speichern schreibt das gezeigte
+Farbschema in eine Datei im Ordner der Farbschemas, `themes/` neben `settings.toml`, wählt
+sie und öffnet den Ordner. Bearbeiten Sie die Datei in einem Texteditor: Wenn Sie zu
+XML Atlas zurückkehren, liest es die Datei neu. Der Name der Datei ist der Name des Stils.
+Ansicht > Farbschema > Ordner der Farbschemas öffnen öffnet den Ordner.
+
+Die Datei hat einen Teil `[light]` (hell) und einen Teil `[dark]` (dunkel). Jede Zeile nennt
+eine Farbe beim Namen, als `"#rrggbb"` oder mit Transparenz als `"#rrggbbaa"`:
+
+- Das Fenster: `panel` (Menüs, Symbolleisten, Statusleiste, Dialoge), `view` (Baum, Raster,
+  Zellbereich, Text), `stripes`, `field` (Eingabefelder), `separator`, `text`, `weak_text`,
+  `button`, `button_hover`, `button_active`, `selection`, `selection_text`, `link`,
+  `warning`, `error`.
+- Das XML im Text und die Symbole im Baum: `code`, `tag`, `attribute_name`,
+  `attribute_value`, `comment`, `punctuation`.
+- Die Ansichten: `selected_element`, `marked_item`, `marked_item_outline`,
+  `text_selection`, `hatch` (Rasterzellen, die einer Zeile fehlen), `active_view` (der
+  geteilte Text) sowie `added`, `removed`, `changed` (ein Vergleich).
+
+Eine fehlende Farbe kommt von XML Atlas, und die Abstufungen der Auswahl folgen Ihrer
+`selection`. Eine Zeile, die sich nicht lesen lässt, wird ausgelassen; die Statusleiste
+sagt, welche.
+
 ## Updates
 
 Einmal am Tag fragt XML Atlas GitHub nach seiner neuesten Version. Ist sie neuer, sagt es die

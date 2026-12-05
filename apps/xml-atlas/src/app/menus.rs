@@ -10,7 +10,7 @@ use super::{Action, App, Open, Pane};
 use crate::keys;
 use crate::lang::Lang;
 use crate::menu_keys::{MenuPick, choose, flip};
-use crate::settings::{Layout, ThemeChoice};
+use crate::settings::{Layout, Style, ThemeChoice};
 use crate::settings_window::Section;
 use crate::split_view::{self, Action as TextAction, Side as SplitSide};
 use crate::tree::{self, TreeCommand};
@@ -427,6 +427,7 @@ impl App {
         if entry(ui, lang, lang.menu_view_font(), None, None) {
             self.font_dialog = Some(crate::fonts::FontDialog::new(&self.settings.text_font));
         }
+        let (mut save_copy, mut open_folder) = (false, false);
         submenu(ui, lang.menu_view_theme(), None, sub, |ui| {
             for (value, label) in [
                 (ThemeChoice::System, lang.switch_theme_system()),
@@ -436,7 +437,41 @@ impl App {
                 let radio = ui.radio_value(&mut self.settings.theme, value, label);
                 choose(&radio, &mut self.settings.theme, value);
             }
+            // The styles (WIN-9): the built-in ones, then each theme file (WIN-10).
+            ui.separator();
+            let files = self
+                .theme_files
+                .files()
+                .iter()
+                .map(|f| Style::File(f.name.clone()));
+            let styles: Vec<Style> = [Style::XmlAtlas, Style::Classic]
+                .into_iter()
+                .chain(files)
+                .collect();
+            for value in styles {
+                let label = match &value {
+                    Style::XmlAtlas => lang.theme_xml_atlas(),
+                    Style::Classic => lang.theme_classic(),
+                    file => file.file_label().unwrap_or_default(),
+                }
+                .to_owned();
+                let radio = ui.radio_value(&mut self.settings.style, value.clone(), label);
+                choose(&radio, &mut self.settings.style, value);
+            }
+            ui.separator();
+            if entry(ui, lang, lang.theme_save_copy(), None, None) {
+                save_copy = true;
+            }
+            if entry(ui, lang, lang.theme_open_folder(), None, None) {
+                open_folder = true;
+            }
         });
+        if save_copy {
+            self.save_theme_copy();
+        }
+        if open_folder {
+            self.open_themes_folder();
+        }
     }
 
     /// View: the grid or the diagram in its place, and the cell pane.

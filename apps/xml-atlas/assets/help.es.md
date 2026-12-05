@@ -179,6 +179,20 @@ El campo de arriba busca un ajuste en todas las secciones por su nombre o descri
 
 En Localización, *Language / Sprache* permite elegir inglés (el idioma predeterminado), alemán, japonés, francés, español o el idioma del sistema.
 
+## Temas
+
+Un tema se compone de un modo y un estilo. El modo (Usar el tema del sistema, Claro u Oscuro) elige claro u oscuro; el estilo elige el aspecto de cada uno: XML Atlas (el predeterminado), Clásico como en la versión 1.0 o uno de sus archivos de tema. Ambos están en Ver > Tema y en Configuración > Apariencia.
+
+Ver > Tema > Guardar una copia de este tema escribe el tema mostrado en un archivo de la carpeta de temas, `themes/` junto a `settings.toml`, lo elige y abre la carpeta. Edite el archivo en un editor de texto: al volver a XML Atlas, este vuelve a leer el archivo. El nombre del archivo es el nombre del estilo. Ver > Tema > Abrir la carpeta de temas abre la carpeta.
+
+El archivo tiene una parte `[light]` (claro) y una parte `[dark]` (oscuro). Cada línea da un color por su nombre, como `"#rrggbb"`, o `"#rrggbbaa"` con transparencia:
+
+- La ventana: `panel` (menús, barras de herramientas, barra de estado, diálogos), `view` (árbol, cuadrícula, panel de celda, texto), `stripes`, `field` (campos de texto), `separator`, `text`, `weak_text`, `button`, `button_hover`, `button_active`, `selection`, `selection_text`, `link`, `warning`, `error`.
+- El XML del texto y los iconos del árbol: `code`, `tag`, `attribute_name`, `attribute_value`, `comment`, `punctuation`.
+- Las vistas: `selected_element`, `marked_item`, `marked_item_outline`, `text_selection`, `hatch` (celdas de la cuadrícula que faltan en una fila), `active_view` (el texto dividido), y `added`, `removed`, `changed` (una comparación).
+
+Un color que falta es el de XML Atlas, y los matices de la selección siguen su `selection`. Una línea que no se puede leer se omite, y la barra de estado indica cuál.
+
 ## Actualizaciones
 
 Una vez al día, XML Atlas consulta en GitHub la última versión publicada. Si hay una más reciente, la barra de estado muestra un único aviso con un enlace a la página de descarga. Si se instaló como Flatpak, se actualiza desde el centro de software o con `flatpak update`. La consulta solo envía la versión del programa; no se descarga ni instala nada a menos que haga clic. Sin conexión no se muestra ningún aviso. Ayuda > Buscar actualizaciones ahora hace la consulta de inmediato e indica también si ya tiene la última versión. Puede desactivar la comprobación diaria en Archivo > Configuración > Actualizaciones.

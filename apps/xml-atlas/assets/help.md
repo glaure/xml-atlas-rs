@@ -275,6 +275,32 @@ it and choose Reset setting to put it back.
 *Language / Sprache*, under Localization, chooses English (the default), German, French, Spanish, Japanese or
 the system's language.
 
+## Themes
+
+A theme is a mode and a style. The mode, Follow system, Light or Dark, picks light or dark;
+the style picks how each looks: XML Atlas (the default), Classic as in 1.0, or a theme file
+of your own. Both are in View > Theme and in Settings > Appearance.
+
+View > Theme > Save a copy of this theme writes the theme shown to a file in the themes
+folder, `themes/` next to `settings.toml`, chooses it and opens the folder. Edit the file in
+a text editor: when you come back to XML Atlas, it reads the file again. The file's name is
+the style's name. View > Theme > Open the themes folder opens the folder.
+
+The file has a `[light]` and a `[dark]` part. Each line gives a colour by name, as
+`"#rrggbb"`, or `"#rrggbbaa"` with transparency:
+
+- The window: `panel` (menus, toolbars, status bar, dialogs), `view` (tree, grid, cell pane,
+  text), `stripes`, `field` (text fields), `separator`, `text`, `weak_text`, `button`,
+  `button_hover`, `button_active`, `selection`, `selection_text`, `link`, `warning`, `error`.
+- The XML in the text, and the tree's icons: `code`, `tag`, `attribute_name`,
+  `attribute_value`, `comment`, `punctuation`.
+- The views: `selected_element`, `marked_item`, `marked_item_outline`, `text_selection`,
+  `hatch` (grid cells a row lacks), `active_view` (the split text), and `added`, `removed`,
+  `changed` (a comparison).
+
+A colour left out is XML Atlas's, and the selection's shades follow your `selection`. A line
+that cannot be read is left out, and the status bar says which.
+
 ## Updates
 
 Once a day XML Atlas asks GitHub for its latest release. When it is newer, the status bar

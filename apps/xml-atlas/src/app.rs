@@ -21,7 +21,7 @@ use crate::installer::{self, Installer};
 use crate::keys;
 use crate::lang::Lang;
 use crate::merge_view;
-use crate::settings::{Layout, LightStyle, Settings, ThemeChoice};
+use crate::settings::{Layout, Settings, Style, ThemeChoice};
 use crate::sizes::Split;
 use crate::tabs::Tabs;
 use crate::tool_icons::{self, Tool};
@@ -73,8 +73,15 @@ pub struct App {
     desktop_theme_rx: Option<Receiver<egui::Theme>>,
     /// The theme last handed to egui, so it is set only when it changes.
     applied_theme: Option<ThemePreference>,
-    /// The light style handed to egui last (WIN-8).
-    applied_light: Option<LightStyle>,
+    /// The style handed to egui last, with the version of its file when it is one (WIN-9).
+    applied_style: Option<(Style, u64)>,
+    /// The theme files (WIN-10).
+    theme_files: crate::theme_files::ThemeFiles,
+    /// Their generation handed to egui last for the examples in Settings (WIN-12).
+    applied_styles: Option<u64>,
+    /// Whether the window had the focus last frame: getting it back reads the theme files
+    /// again (WIN-10).
+    was_focused: bool,
     /// An action waiting for the answer to "save changes?" about the tab shown (OPEN-11).
     confirm: Option<Action>,
     /// Set once the user agreed to close, so the close request is not asked about again.
@@ -478,7 +485,10 @@ impl App {
             desktop_theme: None,
             desktop_theme_rx: crate::system_theme::watch(cc.egui_ctx.clone()),
             applied_theme: None,
-            applied_light: None,
+            applied_style: None,
+            theme_files: crate::theme_files::ThemeFiles::new(crate::theme_files::folder()),
+            applied_styles: None,
+            was_focused: true,
             confirm: None,
             quitting: false,
             find,
@@ -794,14 +804,128 @@ impl App {
             (ThemeChoice::System, Some(theme)) => theme.into(),
             (ThemeChoice::System, None) => ThemePreference::System,
         };
-        if self.applied_light != Some(self.settings.light_style) {
-            let light = crate::theme::Theme::light_in(self.settings.light_style);
-            crate::theme::install(ctx, light, crate::theme::Theme::dark());
-            self.applied_light = Some(self.settings.light_style);
+        // Getting the focus back reads the theme files again (WIN-10).
+        let focused = ctx.input(|i| i.viewport().focused).unwrap_or(true);
+        if focused && !self.was_focused {
+            self.theme_files.refresh();
         }
+        self.was_focused = focused;
+        self.install_style(ctx);
         if self.applied_theme != Some(wanted) {
             ctx.set_theme(wanted);
             self.applied_theme = Some(wanted);
+        }
+    }
+
+    /// Hands the chosen style's themes to egui when the style or its file changed, and every
+    /// style to the examples in Settings when the files changed (WIN-9, WIN-10, WIN-12). A
+    /// chosen file that is gone gives XML Atlas.
+    fn install_style(&mut self, ctx: &egui::Context) {
+        use crate::theme::Theme;
+        let generation = self.theme_files.generation();
+        if self.applied_styles != Some(generation) {
+            let mut styles = vec![];
+            for style in [Style::XmlAtlas, Style::Classic] {
+                if let Some((light, dark)) = Theme::built_in_style(&style) {
+                    styles.push((style, Arc::new(light), Arc::new(dark)));
+                }
+            }
+            for f in self.theme_files.files() {
+                let style = Style::File(f.name.clone());
+                styles.push((style, f.light.clone(), f.dark.clone()));
+            }
+            crate::theme::install_styles(ctx, Arc::new(styles));
+            self.applied_styles = Some(generation);
+        }
+        let version = match &self.settings.style {
+            Style::File(name) => match self.theme_files.get(name) {
+                Some(f) => f.version,
+                None => {
+                    log::warn!("the theme {name} is gone: XML Atlas instead");
+                    self.settings.style = Style::XmlAtlas;
+                    0
+                }
+            },
+            _ => 0,
+        };
+        // Compared in place: nothing is allocated in a frame where nothing changed.
+        if self
+            .applied_style
+            .as_ref()
+            .is_some_and(|(style, v)| *style == self.settings.style && *v == version)
+        {
+            return;
+        }
+        let wanted = (self.settings.style.clone(), version);
+        let (light, dark) = match &self.settings.style {
+            Style::File(name) => {
+                let Some(f) = self.theme_files.get(name) else {
+                    return;
+                };
+                // Read anew or chosen: the first line left out, on the status bar too.
+                if let Some(p) = f.problems.first() {
+                    let lang = self.lang();
+                    let text =
+                        lang.status_theme_problem(&f.name, &p.line.to_string(), &p.part, &p.text);
+                    self.notice = Some(Note::refused(text));
+                }
+                ((*f.light).clone(), (*f.dark).clone())
+            }
+            built_in => {
+                Theme::built_in_style(built_in).unwrap_or_else(|| (Theme::light(), Theme::dark()))
+            }
+        };
+        crate::theme::install(ctx, light, dark);
+        self.applied_style = Some(wanted);
+    }
+
+    /// View > Theme > Save a copy of this theme (WIN-10): the shown style as a file, chosen,
+    /// and the folder shown.
+    pub(crate) fn save_theme_copy(&mut self) {
+        let lang = self.lang();
+        let label = match &self.settings.style {
+            Style::XmlAtlas => lang.theme_xml_atlas().to_owned(),
+            Style::Classic => lang.theme_classic().to_owned(),
+            Style::File(_) => self
+                .settings
+                .style
+                .file_label()
+                .unwrap_or_default()
+                .to_owned(),
+        };
+        let (light, dark) = match &self.settings.style {
+            Style::File(name) => match self.theme_files.get(name) {
+                Some(f) => ((*f.light).clone(), (*f.dark).clone()),
+                None => (crate::theme::Theme::light(), crate::theme::Theme::dark()),
+            },
+            built_in => crate::theme::Theme::built_in_style(built_in)
+                .unwrap_or_else(|| (crate::theme::Theme::light(), crate::theme::Theme::dark())),
+        };
+        // A file name may not hold these on every system.
+        let label: String = label
+            .chars()
+            .map(|c| if "\\/:*?\"<>|".contains(c) { '-' } else { c })
+            .collect();
+        match self.theme_files.save_copy(&label, &light, &dark) {
+            Ok(name) => {
+                self.notice = Some(Note::info(lang.status_theme_saved(&name)));
+                self.settings.style = Style::File(name);
+                self.open_themes_folder();
+            }
+            Err(e) => self.message = Some(lang.status_cannot_save_theme(&e.to_string())),
+        }
+    }
+
+    /// View > Theme > Open the themes folder (WIN-10), made first if there is none.
+    pub(crate) fn open_themes_folder(&mut self) {
+        let lang = self.lang();
+        let Some(dir) = self.theme_files.dir().map(Path::to_path_buf) else {
+            return;
+        };
+        if let Err(e) =
+            std::fs::create_dir_all(&dir).and_then(|()| crate::rules_files::show_folder(&dir))
+        {
+            self.message = Some(lang.status_cannot_open_themes(&e.to_string()));
         }
     }
 
@@ -6260,5 +6384,80 @@ mod tests {
             Some(crate::compare_view::State::Shown(c)) => c,
             _ => panic!("no comparison of two tabs shown"),
         }
+    }
+
+    /// WIN-9, WIN-10: a chosen theme file is shown, its first line left out is on the status
+    /// bar, a changed file is shown again once read, and a gone one gives XML Atlas.
+    #[test]
+    fn a_theme_file_is_shown_and_followed() {
+        use crate::theme::Theme;
+        let dir = std::env::temp_dir().join(format!("xml-atlas-app-themes-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("Größe.toml");
+        std::fs::write(
+            &file,
+            "[light]\r\ntag = \"#123456\"\r\ncomment = \"nonsense\"\r\n",
+        )
+        .unwrap();
+        let ctx = egui::Context::default();
+        let cc = eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut app = App::new(&cc, Vec::new(), None);
+        app.theme_files = crate::theme_files::ThemeFiles::new(Some(dir.clone()));
+        app.settings.style = Style::File("Größe.toml".into());
+        let tag = |ctx: &egui::Context| {
+            ctx.set_theme(egui::ThemePreference::Light);
+            let mut tag = None;
+            let mut out = ctx.run_ui(Default::default(), |ui| {
+                tag = Some(crate::theme::current(ui).syntax.tag)
+            });
+            out.textures_delta.clear();
+            tag.unwrap()
+        };
+        app.install_style(&ctx);
+        assert_eq!(tag(&ctx), egui::Color32::from_rgb(0x12, 0x34, 0x56));
+        let notice = app
+            .notice
+            .as_ref()
+            .map(|n| n.text.clone())
+            .unwrap_or_default();
+        assert!(
+            notice.contains("Größe.toml") && notice.contains("comment"),
+            "{notice}"
+        );
+        // Every style is there for the examples in Settings.
+        let styles = crate::theme::styles(&ctx);
+        assert_eq!(styles.len(), 3);
+        assert_eq!(styles[2].0, Style::File("Größe.toml".into()));
+
+        // Changed while the window was in the background: read when it gets the focus back.
+        let focus = |ctx: &egui::Context, app: &mut App, focused: bool| {
+            let mut input = egui::RawInput::default();
+            input
+                .viewports
+                .entry(egui::ViewportId::ROOT)
+                .or_default()
+                .focused = Some(focused);
+            let mut out = ctx.run_ui(input, |ui| app.apply_theme(ui.ctx()));
+            out.textures_delta.clear();
+        };
+        focus(&ctx, &mut app, false);
+        std::fs::write(&file, "[light]\ntag = \"#654321\"\n").unwrap();
+        focus(&ctx, &mut app, false);
+        assert_eq!(
+            tag(&ctx),
+            egui::Color32::from_rgb(0x12, 0x34, 0x56),
+            "not yet"
+        );
+        focus(&ctx, &mut app, true);
+        assert_eq!(tag(&ctx), egui::Color32::from_rgb(0x65, 0x43, 0x21));
+
+        std::fs::remove_file(&file).unwrap();
+        app.theme_files.refresh();
+        app.install_style(&ctx);
+        assert_eq!(app.settings.style, Style::XmlAtlas);
+        assert_eq!(tag(&ctx), Theme::light().syntax.tag);
+        assert_eq!(crate::theme::styles(&ctx).len(), 2);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

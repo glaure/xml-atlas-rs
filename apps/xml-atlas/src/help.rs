@@ -224,13 +224,15 @@ mod tests {
                 .collect()
         };
         let (mut english, german) = (shape(GUIDE), shape(translated));
-        // One is a word the diagram shows, which the window translates.
-        for code in english.iter_mut().flat_map(|(_, code)| code) {
-            if code == Lang::En.diagram_text() {
-                *code = lang.diagram_text().to_owned();
+        // One is a word the diagram shows, which the window translates; where the translated
+        // block has it untranslated, it is a name, such as the theme colour `text` (WIN-10).
+        for ((_, code), (_, theirs)) in english.iter_mut().zip(&german) {
+            let word = Lang::En.diagram_text();
+            if !theirs.iter().any(|c| c == word) {
+                for c in code.iter_mut().filter(|c| *c == word) {
+                    *c = lang.diagram_text().to_owned();
+                }
             }
-        }
-        for (_, code) in &mut english {
             code.sort();
         }
         for (i, (en, de)) in english.iter().zip(&german).enumerate() {

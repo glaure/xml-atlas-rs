@@ -6,8 +6,10 @@
 //! selection, the grid's hatching (GRID-13) and the views' background. The tree's icons
 //! (TREE-11) use the syntax colours.
 //!
-//! Light comes in two styles (WIN-8): Soft, the default, with greys that set the views apart
-//! from the menus, and Classic, egui's own as in 1.0. Dark is egui's own.
+//! A style (WIN-9) has a light and a dark theme: *XML Atlas*, the default, with greys that set
+//! the views apart from the menus (WIN-8) and egui's dark; *Classic*, egui's own light and
+//! dark as in 1.0; and each theme file (WIN-10), read and written by [`Theme::from_file`] and
+//! [`Theme::to_file`].
 //!
 //! [`install`] hands a light and a dark theme to egui once; egui shows the one the mode picks
 //! (WIN-2), and each view takes the shown one with [`current`] once a frame.
@@ -16,7 +18,7 @@ use std::sync::Arc;
 
 use egui::{Color32, Context, Frame, Id, Stroke, Style, Ui, Visuals};
 
-use crate::settings::LightStyle;
+use crate::settings::Style as StyleChoice;
 
 /// How much of the selection colour fills the selected element (TEXT-6).
 const SELECTED_ELEMENT_ALPHA: f32 = 0.35;
@@ -26,6 +28,52 @@ const MARKED_ITEM_ALPHA: f32 = 0.7;
 const MARKED_ITEM_OUTLINE_ALPHA: f32 = 0.8;
 /// How much of the weak text colour draws the hatching of absent cells (GRID-13).
 const HATCH_ALPHA: f32 = 0.35;
+
+/// The names of the colours in a theme file (WIN-10), in the order it is written.
+pub const COLOUR_NAMES: [&str; 30] = [
+    "panel",
+    "view",
+    "stripes",
+    "field",
+    "separator",
+    "text",
+    "weak_text",
+    "button",
+    "button_hover",
+    "button_active",
+    "selection",
+    "selection_text",
+    "link",
+    "warning",
+    "error",
+    "code",
+    "tag",
+    "attribute_name",
+    "attribute_value",
+    "comment",
+    "punctuation",
+    "selected_element",
+    "marked_item",
+    "marked_item_outline",
+    "text_selection",
+    "hatch",
+    "active_view",
+    "added",
+    "removed",
+    "changed",
+];
+/// The colours that follow from others when a file leaves them out (WIN-10): the selection,
+/// its text and the weak text.
+const DERIVED: [&str; 6] = [
+    "selected_element",
+    "marked_item",
+    "marked_item_outline",
+    "text_selection",
+    "active_view",
+    "hatch",
+];
+/// The two parts of a theme file.
+const PARTS: [&str; 2] = ["light", "dark"];
 
 /// The colours of the XML syntax in the text view (TEXT-2) and of the tree's icons (TREE-11).
 #[derive(Clone, Debug, PartialEq)]
@@ -58,6 +106,21 @@ pub struct Theme {
     pub view_background: Color32,
     /// The line across the top of the active text view, when the text is split (TEXT-30).
     pub active_view: Color32,
+    /// The signs of a comparison (DIFF-10): what only the right document has, what only the
+    /// left has, and what changed.
+    pub added: Color32,
+    pub removed: Color32,
+    pub changed: Color32,
+}
+
+/// A line of a theme file that is left out (WIN-10): its number from 1, the part it is in,
+/// the line itself and why.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileProblem {
+    pub line: usize,
+    pub part: String,
+    pub text: String,
+    pub why: &'static str,
 }
 
 /// The greys of a softer light theme (WIN-8): chrome around the views, the views themselves,
@@ -129,11 +192,12 @@ impl Theme {
         })
     }
 
-    /// The built-in light theme in `style`.
-    pub fn light_in(style: LightStyle) -> Self {
+    /// The light and the dark theme of a built-in `style` (WIN-9); `None` for a theme file.
+    pub fn built_in_style(style: &StyleChoice) -> Option<(Self, Self)> {
         match style {
-            LightStyle::Soft => Self::light(),
-            LightStyle::Classic => Self::light_classic(),
+            StyleChoice::XmlAtlas => Some((Self::light(), Self::dark())),
+            StyleChoice::Classic => Some((Self::light_classic(), Self::dark())),
+            StyleChoice::File(_) => None,
         }
     }
 
@@ -195,10 +259,266 @@ impl Theme {
             hatch: visuals.weak_text_color().gamma_multiply(HATCH_ALPHA),
             view_background: visuals.panel_fill,
             active_view: selection.stroke.color,
+            added: sign(visuals.dark_mode, (30, 140, 60), (90, 200, 120)),
+            removed: sign(visuals.dark_mode, (200, 50, 50), (240, 110, 110)),
+            changed: sign(visuals.dark_mode, (190, 130, 0), (230, 180, 60)),
             visuals,
             syntax,
         }
     }
+
+    /// The colour called `name` in a theme file (WIN-10).
+    pub fn colour(&self, name: &str) -> Option<Color32> {
+        let v = &self.visuals;
+        let w = &v.widgets;
+        let s = &self.syntax;
+        Some(match name {
+            "panel" => v.panel_fill,
+            "view" => self.view_background,
+            "stripes" => v.faint_bg_color,
+            "field" => v.extreme_bg_color,
+            "separator" => w.noninteractive.bg_stroke.color,
+            "text" => v.text_color(),
+            "weak_text" => v.weak_text_color(),
+            "button" => w.inactive.bg_fill,
+            "button_hover" => w.hovered.bg_fill,
+            "button_active" => w.active.bg_fill,
+            "selection" => v.selection.bg_fill,
+            "selection_text" => v.selection.stroke.color,
+            "link" => v.hyperlink_color,
+            "warning" => v.warn_fg_color,
+            "error" => v.error_fg_color,
+            "code" => s.text,
+            "tag" => s.tag,
+            "attribute_name" => s.attribute_name,
+            "attribute_value" => s.attribute_value,
+            "comment" => s.comment,
+            "punctuation" => s.punctuation,
+            "selected_element" => self.selected_element,
+            "marked_item" => self.marked_item,
+            "marked_item_outline" => self.marked_item_outline,
+            "text_selection" => self.text_selection,
+            "hatch" => self.hatch,
+            "active_view" => self.active_view,
+            "added" => self.added,
+            "removed" => self.removed,
+            "changed" => self.changed,
+            _ => return None,
+        })
+    }
+
+    /// The colour called `name` as a file holds it: one that adds light (egui's stripes, with
+    /// no alpha but some colour) as it looks on the view background, which `#rrggbbaa`
+    /// cannot say otherwise.
+    pub fn written_colour(&self, name: &str) -> Option<Color32> {
+        let c = self.colour(name)?;
+        Some(if c.a() == 0 && c != Color32::TRANSPARENT {
+            over(c, self.view_background)
+        } else {
+            c
+        })
+    }
+
+    /// Sets the colour called `name`, everywhere the window uses it; `false` for a name that
+    /// is not one (WIN-10).
+    pub fn set_colour(&mut self, name: &str, c: Color32) -> bool {
+        let v = &mut self.visuals;
+        let w = &mut v.widgets;
+        let s = &mut self.syntax;
+        match name {
+            "panel" => {
+                v.panel_fill = c;
+                v.window_fill = c;
+                w.noninteractive.bg_fill = c;
+                w.noninteractive.weak_bg_fill = c;
+            }
+            "view" => self.view_background = c,
+            "stripes" => v.faint_bg_color = c,
+            "field" => v.extreme_bg_color = c,
+            "separator" => {
+                v.window_stroke.color = c;
+                w.noninteractive.bg_stroke.color = c;
+            }
+            "text" => {
+                v.override_text_color = None;
+                w.noninteractive.fg_stroke.color = c;
+            }
+            "weak_text" => v.weak_text_color = Some(c),
+            "button" => {
+                w.inactive.bg_fill = c;
+                w.inactive.weak_bg_fill = c;
+            }
+            "button_hover" => {
+                for state in [&mut w.hovered, &mut w.open] {
+                    state.bg_fill = c;
+                    state.weak_bg_fill = c;
+                }
+            }
+            "button_active" => {
+                w.active.bg_fill = c;
+                w.active.weak_bg_fill = c;
+            }
+            "selection" => v.selection.bg_fill = c,
+            "selection_text" => v.selection.stroke.color = c,
+            "link" => v.hyperlink_color = c,
+            "warning" => v.warn_fg_color = c,
+            "error" => v.error_fg_color = c,
+            "code" => s.text = c,
+            "tag" => s.tag = c,
+            "attribute_name" => s.attribute_name = c,
+            "attribute_value" => s.attribute_value = c,
+            "comment" => s.comment = c,
+            "punctuation" => s.punctuation = c,
+            "selected_element" => self.selected_element = c,
+            "marked_item" => self.marked_item = c,
+            "marked_item_outline" => self.marked_item_outline = c,
+            "text_selection" => self.text_selection = c,
+            "hatch" => self.hatch = c,
+            "active_view" => self.active_view = c,
+            "added" => self.added = c,
+            "removed" => self.removed = c,
+            "changed" => self.changed = c,
+            _ => return false,
+        }
+        true
+    }
+
+    /// `light` and `dark` as a theme file (WIN-10): every colour by name in each part.
+    pub fn to_file(light: &Self, dark: &Self) -> String {
+        let mut out = String::from(
+            "# A theme for XML Atlas (WIN-10). Edit it in a text editor: the window reads it\n\
+             # again when it gets the focus back. Colours are \"#rrggbb\" or \"#rrggbbaa\".\n\
+             # A colour left out comes from the XML Atlas style. The help (F1) explains the names.\n",
+        );
+        for (part, theme) in PARTS.iter().zip([light, dark]) {
+            out.push_str(&format!("\n[{part}]\n"));
+            for name in COLOUR_NAMES {
+                if let Some(c) = theme.written_colour(name) {
+                    out.push_str(&format!("{name} = \"{}\"\n", hex(c)));
+                }
+            }
+        }
+        out
+    }
+
+    /// The light and the dark theme of a theme file, and the lines left out (WIN-10). What
+    /// the file does not set comes from the XML Atlas style; the colours that follow from the
+    /// selection and the weak text follow the file's own.
+    pub fn from_file(text: &str) -> (Self, Self, Vec<FileProblem>) {
+        let mut parts = [
+            (Self::light(), Vec::<&'static str>::new()),
+            (Self::dark(), Vec::<&'static str>::new()),
+        ];
+        let mut problems = Vec::new();
+        let mut part: Option<usize> = None;
+        let mut part_name = String::new();
+        // An editor may have written a byte order mark.
+        let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+        for (i, raw) in text.lines().enumerate() {
+            let line = raw.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let read = if let Some(name) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']'))
+            {
+                part_name = name.trim().to_owned();
+                part = PARTS.iter().position(|p| *p == part_name);
+                part.map(|_| ()).ok_or("not a part: [light] or [dark]")
+            } else {
+                read_colour(line, part, &mut parts)
+            };
+            if let Err(why) = read {
+                problems.push(FileProblem {
+                    line: i + 1,
+                    part: part_name.clone(),
+                    text: line.to_owned(),
+                    why,
+                });
+            }
+        }
+        let [(mut light, lg), (mut dark, dg)] = parts;
+        for (theme, given) in [(&mut light, lg), (&mut dark, dg)] {
+            let follows = Self::from_visuals(theme.visuals.clone(), theme.syntax.clone());
+            for name in DERIVED {
+                if !given.contains(&name)
+                    && let Some(c) = follows.colour(name)
+                {
+                    theme.set_colour(name, c);
+                }
+            }
+        }
+        (light, dark, problems)
+    }
+}
+
+/// Sets the colour of `line`, `name = "#rrggbb"`, in the theme of `part`, noting its name as
+/// given; why not when it is not one.
+fn read_colour(
+    line: &str,
+    part: Option<usize>,
+    parts: &mut [(Theme, Vec<&'static str>); 2],
+) -> Result<(), &'static str> {
+    let (name, value) = line.split_once('=').ok_or("not name = \"#rrggbb\"")?;
+    let p = part.ok_or("not in [light] or [dark]")?;
+    let name = name.trim();
+    // A comment after the value.
+    let value = value.split_once(" #").map_or(value, |(v, _)| v).trim();
+    let c = value
+        .strip_prefix('"')
+        .and_then(|v| v.strip_suffix('"'))
+        .and_then(parse_hex)
+        .ok_or("not a colour: \"#rrggbb\" or \"#rrggbbaa\"")?;
+    let known = COLOUR_NAMES
+        .iter()
+        .find(|n| **n == name)
+        .ok_or("not a colour's name")?;
+    let (theme, given) = &mut parts[p];
+    theme.set_colour(known, c);
+    given.push(known);
+    Ok(())
+}
+
+/// `fg` drawn over the opaque `bg`, blended as egui blends its premultiplied colours.
+pub fn over(fg: Color32, bg: Color32) -> Color32 {
+    let rest = 255 - u32::from(fg.a());
+    let mix = |f: u8, b: u8| (u32::from(f) + u32::from(b) * rest / 255).min(255) as u8;
+    Color32::from_rgb(
+        mix(fg.r(), bg.r()),
+        mix(fg.g(), bg.g()),
+        mix(fg.b(), bg.b()),
+    )
+}
+
+/// A sign's colour (DIFF-10): `light` on a light background, `dark` on a dark one.
+fn sign(dark_mode: bool, light: (u8, u8, u8), dark: (u8, u8, u8)) -> Color32 {
+    let (r, g, b) = if dark_mode { dark } else { light };
+    Color32::from_rgb(r, g, b)
+}
+
+/// `c` as `#rrggbb`, or `#rrggbbaa` when it is not opaque.
+fn hex(c: Color32) -> String {
+    let [r, g, b, a] = c.to_srgba_unmultiplied();
+    if a == 255 {
+        format!("#{r:02x}{g:02x}{b:02x}")
+    } else {
+        format!("#{r:02x}{g:02x}{b:02x}{a:02x}")
+    }
+}
+
+/// The colour of `#rrggbb` or `#rrggbbaa`.
+fn parse_hex(s: &str) -> Option<Color32> {
+    let digits = s.strip_prefix('#')?;
+    if !(digits.len() == 6 || digits.len() == 8) || !digits.is_ascii() {
+        return None;
+    }
+    let byte = |i: usize| u8::from_str_radix(&digits[i..i + 2], 16).ok();
+    let a = if digits.len() == 8 { byte(6)? } else { 255 };
+    Some(Color32::from_rgba_unmultiplied(
+        byte(0)?,
+        byte(2)?,
+        byte(4)?,
+        a,
+    ))
 }
 
 /// Hands `light` and `dark` to egui, which shows the one the mode picks (WIN-2). Called when
@@ -210,6 +530,34 @@ pub fn install(ctx: &Context, light: Theme, dark: Theme) {
         d.insert_temp(key(false), Arc::new(light));
         d.insert_temp(key(true), Arc::new(dark));
     });
+}
+
+/// Every style's light and dark theme, built-in and from files, for the examples in Settings
+/// (WIN-12); handed to egui when they change.
+pub type Styles = Arc<Vec<(StyleChoice, Arc<Theme>, Arc<Theme>)>>;
+
+/// Hands `styles` to egui for [`styles`].
+pub fn install_styles(ctx: &Context, styles: Styles) {
+    ctx.data_mut(|d| d.insert_temp(styles_key(), styles));
+}
+
+/// The styles of [`install_styles`]; the built-in ones before it.
+pub fn styles(ctx: &Context) -> Styles {
+    ctx.data(|d| d.get_temp(styles_key())).unwrap_or_else(|| {
+        Arc::new(
+            [StyleChoice::XmlAtlas, StyleChoice::Classic]
+                .into_iter()
+                .filter_map(|s| {
+                    let (light, dark) = Theme::built_in_style(&s)?;
+                    Some((s, Arc::new(light), Arc::new(dark)))
+                })
+                .collect(),
+        )
+    })
+}
+
+fn styles_key() -> Id {
+    Id::unique("xml-atlas-styles")
 }
 
 /// The theme shown in `ui`: the installed one for its light or dark visuals, or the built-in
@@ -232,17 +580,6 @@ mod tests {
     /// WCAG's minimum contrast for text, and for weak text (as for large text).
     const TEXT_CONTRAST: f64 = 4.5;
     const WEAK_CONTRAST: f64 = 3.0;
-
-    /// `fg` drawn over the opaque `bg`, blended as egui blends its premultiplied colours.
-    fn over(fg: Color32, bg: Color32) -> Color32 {
-        let rest = 255 - u32::from(fg.a());
-        let mix = |f: u8, b: u8| (u32::from(f) + u32::from(b) * rest / 255).min(255) as u8;
-        Color32::from_rgb(
-            mix(fg.r(), bg.r()),
-            mix(fg.g(), bg.g()),
-            mix(fg.b(), bg.b()),
-        )
-    }
 
     /// WCAG's relative luminance of an opaque sRGB colour.
     fn luminance(c: Color32) -> f64 {
@@ -363,9 +700,15 @@ mod tests {
                 < luminance(classic.visuals.widgets.noninteractive.bg_stroke.color)
         );
         assert!(luminance(soft.visuals.text_color()) < luminance(classic.visuals.text_color()));
-        assert_eq!(Theme::light_in(LightStyle::Soft), soft);
-        assert_eq!(Theme::light_in(LightStyle::Classic), classic);
-        assert_eq!(LightStyle::default(), LightStyle::Soft);
+        assert_eq!(
+            Theme::built_in_style(&StyleChoice::XmlAtlas),
+            Some((soft.clone(), Theme::dark()))
+        );
+        assert_eq!(
+            Theme::built_in_style(&StyleChoice::Classic),
+            Some((classic, Theme::dark()))
+        );
+        assert_eq!(StyleChoice::default(), StyleChoice::XmlAtlas);
         for theme in [Theme::dark(), Theme::light_classic()] {
             assert_eq!(theme.view_background, theme.visuals.panel_fill);
         }
@@ -418,6 +761,90 @@ mod tests {
         assert_eq!(
             seen,
             [Color32::from_rgb(1, 2, 3), Color32::from_rgb(4, 5, 6)]
+        );
+    }
+
+    /// WIN-10: every name of a theme file reads and sets its own colour, and changes the
+    /// theme; a name that is not one does nothing.
+    #[test]
+    fn every_colour_has_a_name() {
+        for (i, name) in COLOUR_NAMES.iter().enumerate() {
+            let mut theme = Theme::light();
+            let c = Color32::from_rgb(i as u8 + 1, 200 - i as u8, 77);
+            assert_ne!(theme.colour(name), Some(c), "{name}");
+            assert!(theme.set_colour(name, c), "{name}");
+            assert_eq!(theme.colour(name), Some(c), "{name}");
+            assert_ne!(theme, Theme::light(), "{name} changes nothing");
+        }
+        let mut theme = Theme::dark();
+        assert!(!theme.set_colour("tags", Color32::RED));
+        assert_eq!(theme.colour("tags"), None);
+        assert_eq!(theme, Theme::dark());
+    }
+
+    /// WIN-10: what a file has wrong is left out and listed with its line, the rest counts;
+    /// what it leaves out is XML Atlas's, and the colours that follow the selection follow
+    /// the file's. A byte order mark and CRLF as an editor may write them.
+    #[test]
+    fn a_file_leaves_out_what_it_cannot_read() {
+        let text = "\u{feff}# Größe\r\n\
+                    tag = \"#123456\"\r\n\
+                    [light]\r\n\
+                    tag = \"#123456\" # blue-green\r\n\
+                    selection = \"#ff000080\"\r\n\
+                    comment = \"nonsense\"\r\n\
+                    tags = \"#123456\"\r\n\
+                    attribute_name\r\n\
+                    [blue]\r\n\
+                    code = \"#010203\"\r\n";
+        let (light, dark, problems) = Theme::from_file(text);
+        let lines: Vec<(usize, &str)> =
+            problems.iter().map(|p| (p.line, p.part.as_str())).collect();
+        assert_eq!(
+            lines,
+            [
+                (2, ""),
+                (6, "light"),
+                (7, "light"),
+                (8, "light"),
+                (9, "blue"),
+                (10, "blue")
+            ]
+        );
+        assert_eq!(problems[1].text, "comment = \"nonsense\"");
+        assert_eq!(light.syntax.tag, Color32::from_rgb(0x12, 0x34, 0x56));
+        assert_eq!(light.syntax.comment, Theme::light().syntax.comment);
+        assert_eq!(light.syntax.text, Theme::light().syntax.text);
+        let red = Color32::from_rgba_unmultiplied(255, 0, 0, 0x80);
+        assert_eq!(light.visuals.selection.bg_fill, red);
+        assert_eq!(light.text_selection, red);
+        assert_eq!(
+            light.selected_element,
+            red.gamma_multiply(SELECTED_ELEMENT_ALPHA)
+        );
+        assert_eq!(dark, Theme::dark(), "no [dark]: XML Atlas's");
+    }
+
+    /// WIN-10: the file written is TOML with every colour in both parts, and reads back
+    /// without a line left out.
+    #[test]
+    fn a_written_file_is_toml_with_every_colour() {
+        let text = Theme::to_file(&Theme::light(), &Theme::dark());
+        let table: toml::Table = toml::from_str(&text).unwrap();
+        for part in PARTS {
+            let colours = table[part].as_table().unwrap();
+            assert_eq!(colours.len(), COLOUR_NAMES.len(), "{part}");
+        }
+        let (light, dark, problems) = Theme::from_file(&text);
+        assert!(problems.is_empty(), "{problems:?}");
+        for (read, written) in [(&light, Theme::light()), (&dark, Theme::dark())] {
+            for name in COLOUR_NAMES {
+                assert_eq!(read.colour(name), written.written_colour(name), "{name}");
+            }
+        }
+        assert_eq!(
+            dark.colour("stripes"),
+            Theme::dark().written_colour("stripes")
         );
     }
 }

@@ -369,7 +369,7 @@ pub fn show(
             // What differs from the other document (DIFF-10): the row tinted, and a sign
             // in the gutter where the part starts.
             if let Some((change, starts)) = diff_at(&open.diff_marks, &whole_line) {
-                let color = diff_color(change, visuals.dark_mode);
+                let color = diff_color(change, &theme);
                 painter.rect_filled(rect, 0.0, color.gamma_multiply(0.22));
                 if row.first && starts {
                     numbers.text(
@@ -1200,15 +1200,12 @@ fn diff_at(marks: &[Mark], line: &Range<u64>) -> Option<(Change, bool)> {
 }
 
 /// Green for what only the right document has, red for what only the left has, amber for
-/// what changed; the sign says the same without the colour (DIFF-10).
-pub(crate) fn diff_color(change: Change, dark: bool) -> Color32 {
-    match (change, dark) {
-        (Change::Added, false) => Color32::from_rgb(30, 140, 60),
-        (Change::Added, true) => Color32::from_rgb(90, 200, 120),
-        (Change::Removed, false) => Color32::from_rgb(200, 50, 50),
-        (Change::Removed, true) => Color32::from_rgb(240, 110, 110),
-        (Change::Changed, false) => Color32::from_rgb(190, 130, 0),
-        (Change::Changed, true) => Color32::from_rgb(230, 180, 60),
+/// what changed, as the theme has them; the sign says the same without the colour (DIFF-10).
+pub(crate) fn diff_color(change: Change, theme: &theme::Theme) -> Color32 {
+    match change {
+        Change::Added => theme.added,
+        Change::Removed => theme.removed,
+        Change::Changed => theme.changed,
     }
 }
 

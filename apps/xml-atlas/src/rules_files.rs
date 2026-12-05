@@ -479,7 +479,7 @@ impl Failed {
 }
 
 /// Opens `path` in the system's file manager.
-fn show_folder(path: &Path) -> std::io::Result<()> {
+pub(crate) fn show_folder(path: &Path) -> std::io::Result<()> {
     let program = if cfg!(windows) {
         "explorer"
     } else if cfg!(target_os = "macos") {

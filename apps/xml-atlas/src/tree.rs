@@ -431,8 +431,7 @@ pub fn draw<C>(
                 };
                 diff_of(marks, doc, row, attribute)
             };
-            let diff_color =
-                differs.map(|change| crate::text_view::diff_color(change, visuals.dark_mode));
+            let diff_color = differs.map(|change| crate::text_view::diff_color(change, &theme));
             if let Some(color) = diff_color {
                 painter.rect_filled(rect, 2.0, color.gamma_multiply(0.22));
             }
