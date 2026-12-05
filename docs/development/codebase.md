@@ -132,7 +132,8 @@ and embeds the Windows icon. `assets/` holds the guide in each language and the 
 ## `xtask`
 
 `main.rs` (`gen-fixture`), `package.rs` (Linux `.deb`, `.rpm`), `windows.rs` (MSI, zip),
-`macos.rs` (universal `.dmg`). `tests/manual_links.rs` checks this manual's links and paths
+`macos.rs` (universal `.dmg`), `manual.rs` (this manual as Word documents, DEV-21 to
+DEV-26). `tests/manual_links.rs` checks this manual's links and paths
 (DEV-20).
 
 ## Where a feature lives

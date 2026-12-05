@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use clap::{Parser, Subcommand};
 
 mod macos;
+mod manual;
 mod package;
 mod windows;
 
@@ -54,6 +55,16 @@ enum Command {
         #[arg(long)]
         skip_build: bool,
     },
+    /// Write the developer manual (docs/development) as a Word document into target/dist
+    /// (DEV-21): xml-atlas-developer-manual.docx.
+    ManualDocx {
+        /// One document per chapter instead of one for the whole manual.
+        #[arg(long)]
+        split: bool,
+        /// Write into this folder instead of target/dist.
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
 }
 
 fn main() -> anyhow::Result<()> {
@@ -74,6 +85,12 @@ fn main() -> anyhow::Result<()> {
                 .parent()
                 .expect("xtask is in the workspace");
             windows::package(root, skip_build, bin_dir, zip_only)
+        }
+        Command::ManualDocx { split, out } => {
+            let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .parent()
+                .expect("xtask is in the workspace");
+            manual::manual_docx(root, out, split)
         }
         Command::PackageMacos { skip_build } => {
             let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

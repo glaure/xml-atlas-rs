@@ -135,15 +135,15 @@ developer finds in the manual and can do with it, not what the program does.
 
 ### As Word documents
 
-- **DEV-21** `[planned]` One command writes the manual as Word documents (`.docx`):
+- **DEV-21** `[done]` One command writes the manual as Word documents (`.docx`):
   `cargo xtask manual-docx`. By default it writes one document,
   `target/dist/xml-atlas-developer-manual.docx`, with the chapters in the order of the
   entry (DEV-1). `--split` writes one document per chapter instead, named after the
   chapter's file (`architecture.docx`). `--out` names another folder.
-- **DEV-22** `[planned]` The Markdown in `docs/development/` stays the only source. The
+- **DEV-22** `[built]` The Markdown in `docs/development/` stays the only source. The
   Word documents are made from it, never committed, and never edited by hand: a change goes
   into the Markdown and the documents are made again.
-- **DEV-23** `[planned]` The documents keep what the Markdown shows:
+- **DEV-23** `[built]` The documents keep what the Markdown shows:
   - headings as Word's heading styles, so Word's navigation pane and a table of contents
     work; the single document starts with a title page (name, version from the workspace
     `Cargo.toml`, the commit it was made from) and a table of contents on a page of its own;
@@ -159,15 +159,15 @@ developer finds in the manual and can do with it, not what the program does.
     as SVG, with a PNG copy of at least three times its size for programs that cannot
     show SVG (seen: LibreOffice shows the SVG, Wordcraft only a PNG);
   - lists, bold, italics, and non-ASCII text as written.
-- **DEV-24** `[planned]` Links work in the documents. A link to another chapter goes to that
+- **DEV-24** `[done]` Links work in the documents. A link to another chapter goes to that
   chapter's heading inside the single document, or to the other `.docx` with `--split`. A
   link to any other file of the repository (`docs/spec/text.md`, `AGENTS.md`) becomes a
   link to that file on GitHub, at the commit the document was made from, so it shows the
   text the manual was written against. Links to the web stay as they are.
-- **DEV-25** `[planned]` The command runs on Windows, Linux and macOS. What it needs besides
-  Rust is named in `getting-started.md`; when that is missing, the command says what to
-  install and stops without writing a half document.
-- **DEV-26** `[planned]` Making the documents twice from the same commit gives the same
+- **DEV-25** `[built]` The command runs on Windows, Linux and macOS and needs nothing
+  besides Rust and git (for the commit). When it cannot finish, such as on Markdown it does
+  not support, it says what and where, and writes no half document.
+- **DEV-26** `[done]` Making the documents twice from the same commit gives the same
   content (no time stamps in the text), so that two versions can be compared.
 
 ## Acceptance tests
@@ -206,6 +206,12 @@ Qt XML Atlas has only its README.
   (DEV-5) (owner, 2026-12-05).
 - Nine chapters, as DEV-2 lists them (owner, 2026-12-05).
 - Diagrams are SVG files, not text art (DEV-28) (owner, 2026-12-05).
+- The `.docx` is made in Rust, in `xtask`, not with Pandoc (owner, 2026-12-05). A trial with
+  Pandoc 3.14 worked in LibreOffice and Wordcraft, but most of it was our own code: the title
+  page, header, footer, table of contents and PNG copies were written into Pandoc's output
+  afterwards, and depended on how Pandoc writes it. In Rust nothing is installed, the
+  output is ours from the start, and the PNG copies are drawn without a browser. It covers
+  the Markdown the manual uses; the build refuses anything else and says what.
 - The link check (DEV-20) is built with the manual, not later (owner, 2026-12-05).
 - Recipes also for a new view or panel, a new language and a new decision entry (DEV-16)
   (owner, 2026-12-05).
@@ -214,16 +220,7 @@ Qt XML Atlas has only its README.
 
 ## Decisions needed
 
-- **How the `.docx` is made.**
-  - *Pandoc*, run by the xtask command: mature, handles every rule above, a reference
-    document gives the styles. Costs an external program each developer installs.
-  - *Rust in xtask*: read the Markdown with a Markdown crate and write the `.docx` with a
-    Word crate. Nothing to install, in keeping with a pure-Rust project (D1), but more code
-    to write and keep, and a table of contents Word fills in only when the document is
-    opened.
-  - Recommended: Pandoc, as this is a tool for developers and the conversion is not part of
-    the program.
-  - Waits for the owner to check Pandoc's output (3.14) against DEV-23 and DEV-24.
+None open.
 
 ## Questions
 

@@ -54,6 +54,18 @@ path). The `stats` line is the benchmark every change to the open path is measur
 ([Performance](performance.md)). Generated fixtures are not committed;
 `fixtures/orders.xsd` is, for trying validation.
 
+## This manual as a Word document
+
+```sh
+cargo xtask manual-docx            # target/dist/xml-atlas-developer-manual.docx
+cargo xtask manual-docx --split    # one document per chapter
+```
+
+It needs nothing but Rust and git (for the commit on the title page). The converter in
+`xtask/src/manual.rs` reads only the Markdown this manual uses; anything else stops it with
+the file and line. The contents list every chapter and section as links; Word, LibreOffice
+and Wordcraft can update the table to add page numbers.
+
 ## API documentation
 
 ```sh
