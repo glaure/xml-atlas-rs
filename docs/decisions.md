@@ -2492,3 +2492,28 @@ Asked later:
   - After an edit the rows are all made again (about 90 ms on 100 MiB), not from the
     changed node on as the rules first said; TEXT-44 says so.
 - **Rules:** TEXT-24, TEXT-37 to TEXT-44 in `docs/spec/text.md`.
+
+## D53: Comparing two open tabs (DIFF-42 to DIFF-47)
+
+- **Problem:** to compare two files, *Compare with…* (DIFF-8) starts from the active tab and
+  asks for the second file in a file dialog. Someone who has both files open already looks
+  for a way to compare the two tabs, and finds none. Scrolling in a comparison is linked only
+  at the chosen difference (DIFF-9), so reading along both sides means scrolling each.
+- **Decided (owner, 2026-12-05), each as proposed:**
+  - Ctrl+click chooses a second tab, as in VS Code and file managers; *Compare tabs* in the
+    Tools menu, on the toolbar and as *Compare with* > tab in the tab's right-click menu,
+    the last needing no Ctrl+click. All three run one command (rule 4). Its key is
+    Ctrl+Shift+D: Ctrl+Alt is AltGr on Windows and types characters on many layouts.
+  - The comparison as a tab of its own that follows both documents, so neither is covered
+    and both stay editable in their own tabs; the compare view's texts stay read only.
+  - Takes in both directions, as both sides are open documents; each is an edit of the tab
+    it goes into, with its undo, and nothing is written until that tab is saved (rule 7).
+  - The texts scroll together, the differences as anchors and the lines between them in
+    proportion, for every comparison, with a switch to turn it off.
+- **Not chosen:** editing in the compare view itself, as VS Code's diff editor allows (the
+  text views' editing in the compare view, a larger change); splitting a side's text in a
+  comparison (TEXT-34 stays); more than two tabs at once (a comparison has two sides; three
+  are the merge's, DIFF-24); a comparison by line alongside (D47 leaves it out); comparing a
+  tab with a file not open in a dialog listing tabs too (egui uses the system's file dialog,
+  which cannot list tabs).
+- **Rules:** DIFF-42 to DIFF-47 in `docs/spec/diff.md`.

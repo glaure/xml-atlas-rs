@@ -104,6 +104,52 @@ and keep every other byte as it was (AGENTS.md, rule 7). Rules not built yet are
   HEAD with the file on disk, `--rev X FILE` revision X with it, and `--rev X --rev Y FILE`
   two revisions; `X` is anything git names a commit by, taken for the file's current path.
 
+### Two open tabs
+
+Someone with two files open looks for a way to compare them, and does not expect to find the
+second one again in a file dialog (`docs/decisions.md`, D53). These rules add that way, and
+leave *Compare with…* (DIFF-8) as it is.
+
+- **DIFF-42** `[planned]` Two tabs can be chosen together: Ctrl+click (Cmd+click on macOS)
+  on a second tab adds it to the active one, which stays active; Ctrl+click on a chosen tab
+  takes it out again; a plain click chooses one tab as before. Chosen tabs are shown as
+  chosen, the active one also as active. At most two are chosen: Ctrl+click on a third
+  replaces the second. Closing a chosen tab leaves the other one chosen alone.
+- **DIFF-43** `[planned]` *Compare tabs* starts the comparison of the two chosen tabs. It
+  is in three places, each doing the same: *Tools > Compare tabs*; a toolbar button after
+  Diagram (WIN-5), an icon of two pages with an arrow between them; and in a tab's
+  right-click menu, *Compare with* > a list of the other open tabs, which needs no Ctrl+click
+  at all. *Compare tabs* is greyed out, saying why on hover (WIN-14), unless two tabs are
+  chosen; a compare or merge tab, and a tab still opening, cannot be one of them. Its key is
+  Ctrl+Shift+D (Cmd+Shift+D on macOS), set like the others (D37): free in the program, and
+  not Ctrl+Alt, which is AltGr on Windows and types characters on many layouts.
+- **DIFF-44** `[planned]` The comparison is a tab of its own, named *<left> ↔ <right>*, the
+  left side the tab that was active, as in DIFF-8. Both documents' tabs stay as they were,
+  with their own views, and can be edited, saved and closed; closing one of them closes the
+  comparison. Each side is the tab's text as it is now, saved or not, and an edit in either
+  tab compares again, on a thread, as DIFF-19 does for one side. Comparing the same two tabs
+  again goes to the comparison that is there. Everything else is as DIFF-9 to DIFF-11: the
+  trees, the list, F8, the marks, the options, the texts read only.
+- **DIFF-45** `[planned]` Both sides are open documents, so a difference can be taken in
+  either direction (DIFF-15 to DIFF-23): *Take from <right>* changes the left tab and *Take
+  from <left>* the right one, and *Take all* has a button each way. A take is an edit of
+  that tab, one undo step there, every other byte kept (rule 7); nothing is written to disk
+  until that tab is saved. Each side names its tab above it instead of *(this document)* and
+  *(only read)*.
+- **DIFF-46** `[planned]` The two texts scroll together, and the two trees follow each
+  other. Scrolling one text by wheel, scroll bar or keys scrolls the other to the same place:
+  the differences are the anchors, a part only on one side keeps the other still while it
+  passes, and between two anchors the other side moves by the same share of its own lines,
+  as the sides' layout may differ (DIFF-2). Selecting an element in one tree selects its
+  match in the other where there is one. A switch on the view's option line, *Scroll
+  together*, on by default and remembered (WIN-3), turns this off; DIFF-9's linking at the
+  chosen difference stays either way. This holds for every comparison, also of a file or a
+  revision (DIFF-8, DIFF-12).
+- **DIFF-47** `[planned]` Speed: choosing tabs costs nothing; starting a comparison of two
+  tabs costs what DIFF-7 says for two files without the reading. Scrolling together does per
+  frame a search among the anchors (a binary search, not a walk over the differences) and
+  nothing that grows with the file.
+
 ### Merging
 
 Someone who compares two files often wants some of the differences in the other file too
@@ -423,6 +469,16 @@ DIFF-23, which change an open document.
       with spaces and an umlaut in its name, ended with the resolved result staged;
       closing without saving is not tried with it, and nothing is on Windows or macOS.
 
+7. Comparing two open tabs (DIFF-42 to DIFF-47), D53:
+   1. These rules and D53. This step; nothing is built.
+   2. Choosing two tabs and *Compare tabs* in its three places, the comparison as a tab of
+      its own following both tabs (DIFF-42 to DIFF-44), with tests that Ctrl+click tabs and
+      click the button in a window drawn without a display.
+   3. Taking in both directions (DIFF-45): the engine already takes into either document;
+      the window's second pair of buttons and the undo of each tab.
+   4. Scrolling together (DIFF-46, DIFF-47), with a frame time measured on two 100 MiB
+      files before and after.
+
 ## Acceptance tests
 
 - Open an indented file, Format it with other settings, compare the two: no differences.
@@ -447,6 +503,15 @@ DIFF-23, which change an open document.
 - With conflicts, `merge3 -o` leaves the output as it was and exits with 1.
 - `git merge` with the driver: a clean merge is committed with the result; one with a
   conflict stops, and after `git mergetool` and Save the file holds the choices.
+
+- Open `orders.xml` and a copy with one attribute changed. Ctrl+click the copy's tab: both
+  are chosen, the toolbar's compare button is no longer greyed out; click it. A tab
+  *orders.xml ↔ copy.xml* shows one difference, and both files' tabs are still there.
+- In that comparison, take the difference into the copy: the copy's tab has unsaved changes,
+  its Undo takes it back, `orders.xml` is unchanged; nothing is written to disk.
+- Right-click a tab, *Compare with* > the other tab: the same comparison as with Ctrl+click.
+- Compare a file with its Format at other settings (more lines) and scroll the left text
+  to its end: the right one is at its end too, and at each difference passed both show it.
 
 ## Seen in the reference programs
 
@@ -524,6 +589,12 @@ moved things (DIFF-27); when an `id` counts as a key, and that the roots are alw
 Added in building the buttons, for the owner to object to: the comparison belongs to its tab
 and the tab's keys are off while it covers the views (DIFF-8); a long name shortened on the
 button (DIFF-22); nothing chosen after a change that was not a take (DIFF-19).
+
+From D53 (owner, 2026-12-05), each as proposed: the comparison of two tabs is a tab of its
+own (DIFF-44); the compare view's texts stay read only, a document is edited in its own tab
+(DIFF-11, DIFF-44); "synchronized" means the two sides scroll together (DIFF-46), and
+splitting a side's text in a comparison stays greyed out (TEXT-34); the key is Ctrl+Shift+D
+(DIFF-43).
 
 ## Decisions needed
 
