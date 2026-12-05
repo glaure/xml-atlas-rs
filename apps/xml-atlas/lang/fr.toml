@@ -922,3 +922,13 @@ formatted_format_tip = "Mettre en forme le fichier lui-même, en une étape d’
 formatted_left = "Le document n’est plus bien formé : son propre texte est de nouveau affiché"
 minified_show_formatted = "Afficher mis en forme"
 minified_show_formatted_tip = "L’afficher indenté sans modifier le fichier"
+
+# Comparing two open tabs (DIFF-42 to DIFF-44)
+menu_tools_compare_tabs = "Comparer les onglets"
+menu_tools_compare_tabs_hint = "Comparer cet onglet avec celui choisi à côté par Ctrl+clic, dans un onglet à part"
+tool_compare_tabs = "Comparer les onglets"
+tab_compare_with = "Comparer avec"
+why_choose_two_tabs = "Choisissez un second onglet par Ctrl+clic"
+why_not_comparable_tab = "Une comparaison ou une fusion ne peut pas être comparée"
+why_no_other_tab = "Aucun autre document n’est ouvert"
+why_no_document_here = "Une comparaison n’a pas de document à elle"

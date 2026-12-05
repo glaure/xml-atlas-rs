@@ -2503,7 +2503,8 @@ Asked later:
   - Ctrl+click chooses a second tab, as in VS Code and file managers; *Compare tabs* in the
     Tools menu, on the toolbar and as *Compare with* > tab in the tab's right-click menu,
     the last needing no Ctrl+click. All three run one command (rule 4). Its key is
-    Ctrl+Shift+D: Ctrl+Alt is AltGr on Windows and types characters on many layouts.
+    Ctrl+Shift+M: Ctrl+Shift+D, chosen first, is View > Diagram, and Ctrl+Alt is AltGr on
+    Windows, which types characters on many layouts.
   - The comparison as a tab of its own that follows both documents, so neither is covered
     and both stay editable in their own tabs; the compare view's texts stay read only.
   - Takes in both directions, as both sides are open documents; each is an edit of the tab

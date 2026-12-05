@@ -965,3 +965,13 @@ formatted_format_tip = "Format the file itself, as one undo step, and show its t
 formatted_left = "The document is no longer well-formed, so its own text is shown again"
 minified_show_formatted = "Show formatted"
 minified_show_formatted_tip = "Show it indented without changing the file"
+
+# Comparing two open tabs (DIFF-42 to DIFF-44)
+menu_tools_compare_tabs = "Compare tabs"
+menu_tools_compare_tabs_hint = "Compare this tab with the one chosen beside it by Ctrl+click, in a tab of its own"
+tool_compare_tabs = "Compare tabs"
+tab_compare_with = "Compare with"
+why_choose_two_tabs = "Ctrl+click a second tab to choose it beside this one"
+why_not_comparable_tab = "A comparison or a merge cannot be compared"
+why_no_other_tab = "No other document is open"
+why_no_document_here = "A comparison has no document of its own"

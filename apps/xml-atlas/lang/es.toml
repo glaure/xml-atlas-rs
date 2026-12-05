@@ -926,3 +926,13 @@ formatted_format_tip = "Dar formato al propio archivo, en un paso de deshacer, y
 formatted_left = "El documento ya no está bien formado: se vuelve a mostrar su propio texto"
 minified_show_formatted = "Mostrar con formato"
 minified_show_formatted_tip = "Mostrarlo sangrado sin cambiar el archivo"
+
+# Comparing two open tabs (DIFF-42 to DIFF-44)
+menu_tools_compare_tabs = "Comparar pestañas"
+menu_tools_compare_tabs_hint = "Comparar esta pestaña con la elegida a su lado con Ctrl+clic, en una pestaña propia"
+tool_compare_tabs = "Comparar pestañas"
+tab_compare_with = "Comparar con"
+why_choose_two_tabs = "Elija una segunda pestaña con Ctrl+clic"
+why_not_comparable_tab = "Una comparación o una fusión no se puede comparar"
+why_no_other_tab = "No hay otro documento abierto"
+why_no_document_here = "Una comparación no tiene documento propio"

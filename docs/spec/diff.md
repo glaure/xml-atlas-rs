@@ -73,7 +73,8 @@ and keep every other byte as it was (AGENTS.md, rule 7). Rules not built yet are
   the values of a change). Choosing a difference, or the next and previous one with **F8**
   and **Shift+F8** (going round at the ends), marks it in both texts, brings each to it and
   opens each tree up to it; a part that is only on one side has nothing to show on the other,
-  which says so. Scrolling is linked at the chosen difference only, not line by line, as the
+  which says so and goes, text and tree, to where the part would be: after the part before
+  it that both sides have. Scrolling is linked at the chosen difference only, not line by line, as the
   sides differ in length. A click in a tree selects there, as in the document's own tree, and
   takes the difference's mark off the text.
 - **DIFF-10** `[built]` Marks: green for a part only on the right, red for a part only on
@@ -110,20 +111,21 @@ Someone with two files open looks for a way to compare them, and does not expect
 second one again in a file dialog (`docs/decisions.md`, D53). These rules add that way, and
 leave *Compare with…* (DIFF-8) as it is.
 
-- **DIFF-42** `[planned]` Two tabs can be chosen together: Ctrl+click (Cmd+click on macOS)
+- **DIFF-42** `[built]` Two tabs can be chosen together: Ctrl+click (Cmd+click on macOS)
   on a second tab adds it to the active one, which stays active; Ctrl+click on a chosen tab
   takes it out again; a plain click chooses one tab as before. Chosen tabs are shown as
   chosen, the active one also as active. At most two are chosen: Ctrl+click on a third
   replaces the second. Closing a chosen tab leaves the other one chosen alone.
-- **DIFF-43** `[planned]` *Compare tabs* starts the comparison of the two chosen tabs. It
+- **DIFF-43** `[built]` *Compare tabs* starts the comparison of the two chosen tabs. It
   is in three places, each doing the same: *Tools > Compare tabs*; a toolbar button after
   Diagram (WIN-5), an icon of two pages with an arrow between them; and in a tab's
   right-click menu, *Compare with* > a list of the other open tabs, which needs no Ctrl+click
   at all. *Compare tabs* is greyed out, saying why on hover (WIN-14), unless two tabs are
   chosen; a compare or merge tab, and a tab still opening, cannot be one of them. Its key is
-  Ctrl+Shift+D (Cmd+Shift+D on macOS), set like the others (D37): free in the program, and
-  not Ctrl+Alt, which is AltGr on Windows and types characters on many layouts.
-- **DIFF-44** `[planned]` The comparison is a tab of its own, named *<left> ↔ <right>*, the
+  Ctrl+Shift+M (Cmd+Shift+M on macOS), set like the others (D37): free in the program
+  (Ctrl+Shift+D is View > Diagram), and not Ctrl+Alt, which is AltGr on Windows and types
+  characters on many layouts.
+- **DIFF-44** `[built]` The comparison is a tab of its own, named *<left> ↔ <right>*, the
   left side the tab that was active, as in DIFF-8. Both documents' tabs stay as they were,
   with their own views, and can be edited, saved and closed; closing one of them closes the
   comparison. Each side is the tab's text as it is now, saved or not, and an edit in either
@@ -472,8 +474,11 @@ DIFF-23, which change an open document.
 7. Comparing two open tabs (DIFF-42 to DIFF-47), D53:
    1. These rules and D53. This step; nothing is built.
    2. Choosing two tabs and *Compare tabs* in its three places, the comparison as a tab of
-      its own following both tabs (DIFF-42 to DIFF-44), with tests that Ctrl+click tabs and
-      click the button in a window drawn without a display.
+      its own following both tabs (DIFF-42 to DIFF-44). Built, with tests in a window drawn
+      without a display that Ctrl+click a tab and press Ctrl+Shift+M, use the tab's
+      right-click menu and the Tools menu, edit each of the two tabs and close one; the
+      toolbar's button is not clicked by a test. Until step 3 a take goes into the left
+      tab, as DIFF-15 has it for one tab, and the right one is only read.
    3. Taking in both directions (DIFF-45): the engine already takes into either document;
       the window's second pair of buttons and the undo of each tab.
    4. Scrolling together (DIFF-46, DIFF-47), with a frame time measured on two 100 MiB
@@ -593,8 +598,8 @@ button (DIFF-22); nothing chosen after a change that was not a take (DIFF-19).
 From D53 (owner, 2026-12-05), each as proposed: the comparison of two tabs is a tab of its
 own (DIFF-44); the compare view's texts stay read only, a document is edited in its own tab
 (DIFF-11, DIFF-44); "synchronized" means the two sides scroll together (DIFF-46), and
-splitting a side's text in a comparison stays greyed out (TEXT-34); the key is Ctrl+Shift+D
-(DIFF-43).
+splitting a side's text in a comparison stays greyed out (TEXT-34); the key is Ctrl+Shift+M
+(DIFF-43), chosen 2026-12-05 after Ctrl+Shift+D turned out to be View > Diagram.
 
 ## Decisions needed
 

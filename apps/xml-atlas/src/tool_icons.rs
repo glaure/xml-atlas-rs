@@ -42,6 +42,8 @@ pub enum Tool {
     FollowText,
     /// View > Diagram (D36).
     Diagram,
+    /// Tools > Compare tabs (DIFF-43).
+    CompareTabs,
     /// Take from the other side, into the document on this side (DIFF-22).
     Take(Side),
     /// Take all, into the document on this side.
@@ -51,7 +53,7 @@ pub enum Tool {
 impl Tool {
     /// Every tool, in toolbar order, then the compare view's.
     #[cfg(test)]
-    pub const ALL: [Tool; 19] = [
+    pub const ALL: [Tool; 20] = [
         Tool::New,
         Tool::Open,
         Tool::Save,
@@ -66,6 +68,7 @@ impl Tool {
         Tool::DrillDown,
         Tool::Format,
         Tool::Diagram,
+        Tool::CompareTabs,
         Tool::FollowText,
         Tool::Take(Side::Left),
         Tool::Take(Side::Right),
@@ -81,6 +84,21 @@ pub fn button(ui: &mut Ui, enabled: bool, tool: Tool, tip: &str) -> bool {
         .on_hover_text(tip)
         .on_disabled_hover_text(tip)
         .clicked()
+}
+
+/// A toolbar button that is greyed out while there is a reason why it cannot be used,
+/// which its tooltip then gives (WIN-14). Returns whether it was clicked.
+pub fn button_why(ui: &mut Ui, why_not: Option<&str>, tool: Tool, tip: &str) -> bool {
+    ui.add_enabled(why_not.is_none(), |ui: &mut Ui| {
+        icon_button(ui, tool, false)
+    })
+    .on_hover_text(tip)
+    .on_disabled_hover_text(format!(
+        "{tip}
+{}",
+        why_not.unwrap_or_default()
+    ))
+    .clicked()
 }
 
 /// A toolbar button that is on or off: on, it shows a background, as a pressed button does.
@@ -326,6 +344,26 @@ pub fn draw(painter: &Painter, center: Pos2, tool: Tool, color: Color32) {
                 line(vec![pos2(x(rt - 0.5), y), pos2(x(l + 7.0), y)]);
                 fill(arrow_head(x(l + 3.5), y, x(l + 8.0), 3.0));
             }
+        }
+        Tool::CompareTabs => {
+            // Two pages side by side, an arrow each way between them.
+            closed(vec![
+                pos2(l, t + 1.0),
+                pos2(l + 4.5, t + 1.0),
+                pos2(l + 4.5, b - 1.0),
+                pos2(l, b - 1.0),
+            ]);
+            closed(vec![
+                pos2(rt - 4.5, t + 1.0),
+                pos2(rt, t + 1.0),
+                pos2(rt, b - 1.0),
+                pos2(rt - 4.5, b - 1.0),
+            ]);
+            let (y1, y2) = (t + 4.5, b - 4.5);
+            line(vec![pos2(l + 5.5, y1), pos2(rt - 7.5, y1)]);
+            fill(arrow_head(rt - 5.5, y1, rt - 7.5, 1.8));
+            line(vec![pos2(l + 7.5, y2), pos2(rt - 5.5, y2)]);
+            fill(arrow_head(l + 5.5, y2, l + 7.5, 1.8));
         }
         Tool::Diagram => {
             // A box joined to two boxes right of it, as the diagram lays out a path's

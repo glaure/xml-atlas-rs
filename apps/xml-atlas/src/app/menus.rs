@@ -83,13 +83,9 @@ impl App {
             self.save_as_utf8(None);
         }
         ui.separator();
-        if entry(
-            ui,
-            lang,
-            lang.menu_file_close(),
-            Some(&keys::CLOSE),
-            document,
-        ) {
+        // A comparison's tab closes too.
+        let no_tab = self.docs.is_empty().then_some(lang.why_no_document());
+        if entry(ui, lang, lang.menu_file_close(), Some(&keys::CLOSE), no_tab) {
             self.close_tab(&ctx);
         }
         ui.separator();
@@ -410,7 +406,8 @@ impl App {
         self.formatted_switch(ui);
         let why = document.or_else(|| {
             let merging = self.docs.active().is_some_and(|o| o.merge.is_some());
-            (self.comparing() || merging).then_some(lang.why_no_split_here())
+            (self.comparing() || merging || self.in_comparison_tab())
+                .then_some(lang.why_no_split_here())
         });
         let open = self.docs.active();
         let mut asked = None;
@@ -695,6 +692,18 @@ impl App {
             let ctx = ui.ctx().clone();
             self.compare_with(&ctx);
         }
+        // DIFF-43: the active tab with the one chosen beside it by Ctrl+click.
+        if hinted(
+            ui,
+            lang,
+            lang.menu_tools_compare_tabs(),
+            Some(&keys::COMPARE_TABS),
+            self.why_not_compare_tabs(),
+            lang.menu_tools_compare_tabs_hint(),
+        ) {
+            let ctx = ui.ctx().clone();
+            self.compare_chosen_tabs(&ctx);
+        }
         // The file's history needs a file; whether git has it is told in the window that
         // lists it (DIFF-12).
         let unsaved = document.or_else(|| {
@@ -769,10 +778,16 @@ impl App {
         }
     }
 
-    fn needs_document(&self) -> WhyNot {
-        self.docs
-            .is_empty()
-            .then_some(self.lang().why_no_document())
+    /// Why a command on the document shown cannot be used: there is none, or the tab is a
+    /// comparison of two tabs, which has none of its own (DIFF-44).
+    pub(super) fn needs_document(&self) -> WhyNot {
+        if self.docs.is_empty() {
+            Some(self.lang().why_no_document())
+        } else if self.in_comparison_tab() {
+            Some(self.lang().why_no_document_here())
+        } else {
+            None
+        }
     }
 
     fn selected_element(&self) -> Option<NodeId> {
@@ -1192,6 +1207,7 @@ mod tests {
                 &[
                     "XPath…",
                     "Compare with…",
+                    "Compare tabs",
                     "Compare with revision…",
                     "Merge files…",
                     "Format",

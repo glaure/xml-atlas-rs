@@ -114,7 +114,7 @@ impl MergeView {
             Some(&inputs.theirs),
         ];
         let side = |k: usize| {
-            let mut open = Open::new(docs[k]?.copy_unnamed(), egui::Id::unique(("merge-side", k)));
+            let mut open = Open::new(docs[k]?.copy_unnamed(), crate::app::fresh_id("merge-side"));
             open.read_only = true;
             open.diff_marks = marks(&inputs.three_way, k);
             highlight_nothing(&mut open);

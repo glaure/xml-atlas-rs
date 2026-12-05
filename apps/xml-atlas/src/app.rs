@@ -95,6 +95,8 @@ pub struct App {
     font_dialog: Option<crate::fonts::FontDialog>,
     /// The compare view, in the place of the tab's own views while it is there (DIFF-8).
     compare: Option<crate::compare_view::State>,
+    /// The tab chosen with Ctrl+click beside the active one, to compare with it (DIFF-42).
+    chosen: Option<egui::Id>,
     /// The window that asks for the files of a merge (DIFF-35).
     merge_dialog: Option<MergeDialog>,
     /// The file dialog open for a row of the merge window, waited for on a thread.
@@ -243,6 +245,9 @@ pub struct Open {
     /// The three-way merge whose result this tab is (DIFF-36): its view stands in the
     /// place of the tab's own.
     pub merge: Option<Box<merge_view::MergeView>>,
+    /// The comparison of two tabs that this tab is (DIFF-44): it has no document of its own,
+    /// and its view stands in the place of the tab's.
+    pub pair: Option<Box<crate::compare_view::State>>,
     /// The parts that differ from the other document, in document order, tinted and signed
     /// in the text view (DIFF-10); empty outside the compare view.
     pub diff_marks: Vec<crate::compare_view::Mark>,
@@ -482,6 +487,7 @@ impl App {
             help: Default::default(),
             font_dialog: None,
             compare: None,
+            chosen: None,
             merge_dialog: None,
             merge_picking: None,
             merge_loading: None,
@@ -859,6 +865,7 @@ impl App {
                     self.docs.close(i);
                     self.notice = None;
                 }
+                self.close_lost_comparisons();
             }
             Action::Quit => {
                 // The rules editor asks about its changes first (REF-15).
@@ -1032,10 +1039,22 @@ impl App {
     }
 
     /// The tabs, one per document (OPEN-5): click shows one, × or a middle click closes it.
+    /// Ctrl+click chooses a second tab beside the active one, and the right-click menu
+    /// compares with another tab (DIFF-42, DIFF-43).
     fn tab_bar(&mut self, ui: &mut Ui) {
         let lang = self.lang();
         let mut show = None;
         let mut close = None;
+        let mut choose = None;
+        let mut compare = None;
+        let names: Vec<(egui::Id, String, bool)> = self
+            .docs
+            .iter()
+            .map(|o| {
+                let name = tab_name(o, lang).unwrap_or_else(|| lang.tabs_untitled().into());
+                (o.id, name, comparable(o))
+            })
+            .collect();
         egui::ScrollArea::horizontal()
             .id_salt("tabs")
             .show(ui, |ui| {
@@ -1057,9 +1076,45 @@ impl App {
                             None => RichText::new(name),
                         };
                         let tab = ui.selectable_label(active, name).on_hover_text(hover);
-                        if tab.clicked() {
-                            show = Some(i);
+                        if self.chosen == Some(open.id) && !active {
+                            // Chosen beside the active one: framed, not filled (DIFF-42).
+                            let stroke = ui.visuals().selection.stroke;
+                            ui.painter().rect_stroke(
+                                tab.rect,
+                                ui.visuals().widgets.inactive.corner_radius,
+                                stroke,
+                                egui::StrokeKind::Inside,
+                            );
                         }
+                        if tab.clicked() {
+                            if ui.input(|i| i.modifiers.command) {
+                                choose = Some(open.id);
+                            } else {
+                                show = Some(i);
+                            }
+                        }
+                        let this = (open.id, comparable(open));
+                        tab.context_menu(|ui| {
+                            let why = (!this.1).then_some(lang.why_not_comparable_tab());
+                            ui.add_enabled_ui(why.is_none(), |ui| {
+                                ui.menu_button(lang.tab_compare_with(), |ui| {
+                                    let others: Vec<_> = names
+                                        .iter()
+                                        .filter(|(id, _, ok)| *ok && *id != this.0)
+                                        .collect();
+                                    if others.is_empty() {
+                                        ui.label(RichText::new(lang.why_no_other_tab()).weak());
+                                    }
+                                    for (id, name, _) in others {
+                                        if ui.button(name).clicked() {
+                                            compare = Some((this.0, *id));
+                                        }
+                                    }
+                                });
+                            })
+                            .response
+                            .on_disabled_hover_text(why.unwrap_or_default());
+                        });
                         if tab.middle_clicked() {
                             close = Some(open.id);
                         }
@@ -1078,15 +1133,42 @@ impl App {
                     }
                 });
             });
-        if let Some(i) = show
-            && i != self.docs.active_index()
-        {
-            self.docs.select(i);
-            self.notice = None;
+        if let Some(i) = show {
+            // A plain click chooses one tab (DIFF-42).
+            self.chosen = None;
+            if i != self.docs.active_index() {
+                self.docs.select(i);
+                self.notice = None;
+            }
+        }
+        if let Some(id) = choose {
+            self.choose_tab(id);
+        }
+        if let Some((left, right)) = compare {
+            self.compare_tabs(ui.ctx(), left, right);
         }
         if let Some(id) = close {
             self.request(ui.ctx(), Action::Close(id));
         }
+    }
+
+    /// Ctrl+click on tab `id` (DIFF-42): chooses it beside the active one, which stays
+    /// active, or takes it out again; at most two are chosen, so it replaces the one chosen
+    /// before. A comparison or a merge is not chosen, and nor is the active tab.
+    pub(crate) fn choose_tab(&mut self, id: egui::Id) {
+        let can = self
+            .docs
+            .iter()
+            .find(|o| o.id == id)
+            .is_some_and(comparable);
+        if !can || self.docs.active().is_some_and(|o| o.id == id) {
+            return;
+        }
+        self.chosen = if self.chosen == Some(id) {
+            None
+        } else {
+            Some(id)
+        };
     }
 
     /// Ctrl+W closes the tab shown; Ctrl+Tab and Ctrl+Page Down show the next tab,
@@ -1101,6 +1183,9 @@ impl App {
         let pressed = |key| {
             ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND, key)))
         };
+        if keys::consume(ctx, &keys::COMPARE_TABS) {
+            self.compare_chosen_tabs(ctx);
+        }
         // Back first: Ctrl+Tab would match Ctrl+Shift+Tab too.
         if keys::consume(ctx, &keys::CLOSE) {
             self.close_tab(ctx);
@@ -1165,7 +1250,103 @@ impl App {
             (name, Input::Bytes(Arc::clone(&open.doc.src))),
             right,
             target_of(open, Side::Left),
+            None,
         ));
+    }
+
+    /// The two tabs *Compare tabs* compares: the active one, on the left, and the one chosen
+    /// beside it (DIFF-42, DIFF-43).
+    fn tabs_to_compare(&self) -> Option<(egui::Id, egui::Id)> {
+        let active = self.docs.active()?;
+        let chosen = self.chosen?;
+        let other = self.docs.iter().find(|o| o.id == chosen)?;
+        (chosen != active.id && comparable(active) && comparable(other))
+            .then_some((active.id, chosen))
+    }
+
+    /// Why *Compare tabs* cannot be used now (DIFF-43); `None` when it can.
+    pub(crate) fn why_not_compare_tabs(&self) -> Option<&'static str> {
+        let lang = self.lang();
+        if self.docs.active().is_some_and(|o| !comparable(o)) {
+            Some(lang.why_not_comparable_tab())
+        } else if self.tabs_to_compare().is_none() {
+            Some(lang.why_choose_two_tabs())
+        } else {
+            None
+        }
+    }
+
+    /// *Compare tabs*: the active tab with the one chosen beside it.
+    pub(crate) fn compare_chosen_tabs(&mut self, ctx: &egui::Context) {
+        if let Some((left, right)) = self.tabs_to_compare() {
+            self.compare_tabs(ctx, left, right);
+        }
+    }
+
+    /// Compares tab `left` with tab `right`, each as its text is now, in a tab of its own
+    /// that follows both (DIFF-44). The comparison of the two that is there already is
+    /// shown instead.
+    pub(crate) fn compare_tabs(&mut self, ctx: &egui::Context, left: egui::Id, right: egui::Id) {
+        self.chosen = None;
+        let same = |o: &Open| {
+            o.pair.as_ref().is_some_and(|p| {
+                let tabs = p.tabs();
+                tabs.contains(&left) && tabs.contains(&right)
+            })
+        };
+        if let Some(i) = self.docs.position(same) {
+            self.docs.select(i);
+            return;
+        }
+        let find = |id| {
+            self.docs
+                .iter()
+                .find(|o| o.id == id)
+                .filter(|o| comparable(o))
+        };
+        let (Some(l), Some(r)) = (find(left), find(right)) else {
+            return;
+        };
+        let lang = self.lang();
+        let name = |o: &Open| tab_name(o, lang).unwrap_or_else(|| lang.tabs_untitled().into());
+        use crate::compare_view::{Input, start};
+        let state = start(
+            ctx,
+            (name(l), Input::Bytes(Arc::clone(&l.doc.src))),
+            (name(r), Input::Bytes(Arc::clone(&r.doc.src))),
+            target_of(l, Side::Left),
+            Some(target_of(r, Side::Right)),
+        );
+        self.next_id += 1;
+        let id = egui::Id::unique(("comparison", self.next_id));
+        let mut open = Open::new(Document::from_bytes(Vec::new()), id);
+        open.number = self.next_id;
+        open.read_only = true;
+        open.pair = Some(Box::new(state));
+        self.docs.push(open);
+        self.notice = None;
+    }
+
+    /// Closes each comparison of two tabs that lost one of them (DIFF-44), and forgets a
+    /// chosen tab that is gone.
+    fn close_lost_comparisons(&mut self) {
+        let there =
+            |docs: &crate::tabs::Tabs<Open>, id: egui::Id| docs.position(|o| o.id == id).is_some();
+        while let Some(i) = self.docs.position(|o| {
+            o.pair
+                .as_ref()
+                .is_some_and(|p| p.tabs().into_iter().any(|t| !there(&self.docs, t)))
+        }) {
+            self.docs.close(i);
+        }
+        if self.chosen.is_some_and(|c| !there(&self.docs, c)) {
+            self.chosen = None;
+        }
+    }
+
+    /// Whether the tab shown is a comparison of two tabs (DIFF-44).
+    pub(crate) fn in_comparison_tab(&self) -> bool {
+        self.docs.active().is_some_and(|o| o.pair.is_some())
     }
 
     /// Tools > Compare with revision…: lists the file's commits to choose from (DIFF-12).
@@ -1203,7 +1384,7 @@ impl App {
                 // The view shows on its tab, which may not be the active one any more.
                 if let Some(i) = self.docs.position(|o| o.id == target.tab) {
                     self.docs.select(i);
-                    self.compare = Some(crate::compare_view::start(ctx, left, right, target));
+                    self.compare = Some(crate::compare_view::start(ctx, left, right, target, None));
                 }
             }
         }
@@ -1409,7 +1590,7 @@ impl App {
     /// and editing in tree and grid. While the compare view stands in their place (DIFF-8)
     /// they do nothing, so that none changes what cannot be seen, as Delete would.
     fn view_shortcuts(&mut self, ctx: &egui::Context) {
-        if self.comparing() || self.merging() {
+        if self.comparing() || self.merging() || self.in_comparison_tab() {
             return;
         }
         // Before Ctrl+D (Duplicate), which would match it too.
@@ -1448,59 +1629,85 @@ impl App {
     /// Draws the compare view when the active tab has one, and does what was asked of it.
     /// `false` when the tab's own views are to be drawn.
     fn compare_views(&mut self, ui: &mut Ui) -> bool {
+        use crate::compare_view as cv;
         let ctx = ui.ctx().clone();
-        // A comparison closes with its tab.
+        // A comparison closes with its tab, or with either of its two tabs.
         if let Some(tab) = self.compare.as_ref().map(|s| s.tab())
             && self.docs.position(|o| o.id == tab).is_none()
         {
             self.compare = None;
         }
+        self.close_lost_comparisons();
         let lang = self.lang();
+        let font = self.settings.text_font.font_id();
+        let (format, wrap) = (self.settings.format, self.settings.word_wrap);
+        let mut show = |state: &mut cv::State, docs: &crate::tabs::Tabs<Open>| {
+            follow_tabs(&ctx, state, docs);
+            cv::show(ui, state, lang, &format, wrap, &font)
+        };
         // Asked here: the menu or a tab click may have changed the tab this frame.
-        let comparing = self.comparing();
-        let (true, Some(state)) = (comparing, &mut self.compare) else {
+        let i = self.docs.active_index();
+        let request = if let Some(mut state) = self.docs.get_mut(i).and_then(|o| o.pair.take()) {
+            let request = show(&mut state, &self.docs);
+            if let Some(open) = self.docs.get_mut(i) {
+                open.pair = Some(state);
+            }
+            if request == cv::Request::Close
+                && let Some(id) = self.docs.get(i).map(|o| o.id)
+            {
+                self.request(&ctx, Action::Close(id));
+                return true;
+            }
+            request
+        } else if self.comparing()
+            && let Some(state) = &mut self.compare
+        {
+            let request = show(state, &self.docs);
+            if request == cv::Request::Close {
+                self.compare = None;
+            }
+            request
+        } else {
             return false;
         };
-        use crate::compare_view as cv;
-        state.poll(&ctx);
-        if let cv::State::Shown(c) = state {
-            if let Some(open) = self.docs.active() {
-                c.follow(&ctx, &open.doc);
-            }
-            // Shift+F8 first: F8 would match it too (DIFF-9, DIFF-14).
-            if keys::consume(&ctx, &cv::PREVIOUS) {
-                c.step(-1);
-            } else if keys::consume(&ctx, &cv::NEXT) {
-                c.step(1);
-            }
-        }
-        let font = self.settings.text_font.font_id();
-        let request = cv::show(
-            ui,
-            state,
-            lang,
-            &self.settings.format,
-            self.settings.word_wrap,
-            &font,
-        );
         match request {
-            cv::Request::None => {}
-            cv::Request::Close => self.compare = None,
+            cv::Request::None | cv::Request::Close => {}
             cv::Request::Take => self.take_difference(false),
             cv::Request::TakeAll => self.take_difference(true),
         }
         true
     }
 
-    /// Take from the other side, or Take all, of the compare view (DIFF-15 to DIFF-20): the
-    /// engine's edit, applied to the tab as one undo step.
+    /// Take from the other side, or Take all, of the compare view shown (DIFF-15 to
+    /// DIFF-20): the engine's edit, applied to the target's tab as one undo step.
     fn take_difference(&mut self, all: bool) {
+        let i = self.docs.active_index();
+        if let Some(mut state) = self.docs.get_mut(i).and_then(|o| o.pair.take()) {
+            self.take_into_tab(&mut state, all);
+            if let Some(open) = self.docs.get_mut(i) {
+                open.pair = Some(state);
+            }
+        } else if self.comparing()
+            && let Some(mut state) = self.compare.take()
+        {
+            self.take_into_tab(&mut state, all);
+            self.compare = Some(state);
+        }
+    }
+
+    /// [`App::take_difference`] with the comparison `state`, taken out of where it is kept.
+    fn take_into_tab(&mut self, state: &mut crate::compare_view::State, all: bool) {
         use crate::compare_view::State;
         let lang = self.lang();
-        let (true, Some(State::Shown(c))) = (self.comparing(), &mut self.compare) else {
+        let State::Shown(c) = state else {
             return;
         };
-        let Some(open) = self.docs.active_mut() else {
+        let tab = c.target.tab;
+        let Some(open) = self
+            .docs
+            .position(|o| o.id == tab)
+            .and_then(|i| self.docs.get_mut(i))
+        else {
             return;
         };
         open.settle();
@@ -1528,6 +1735,9 @@ impl App {
     }
 
     fn format_document(&mut self) {
+        if self.in_comparison_tab() {
+            return;
+        }
         // Typing may have left the index behind the text: read it first (D19).
         if let Some(open) = self.docs.active_mut() {
             open.settle();
@@ -1560,7 +1770,7 @@ impl App {
     /// active tab, its views at the same place. The keyboard goes back to the text.
     pub(crate) fn toggle_formatted(&mut self) {
         let format = self.settings.format;
-        if self.comparing() {
+        if self.comparing() || self.in_comparison_tab() {
             return;
         }
         if let Some(open) = self.docs.active_mut() {
@@ -1744,6 +1954,10 @@ impl App {
 
     /// Saves the document. False if there is none, the user cancelled, or writing failed.
     fn save(&mut self) -> bool {
+        // A comparison of two tabs has no document to save (DIFF-44).
+        if self.in_comparison_tab() {
+            return false;
+        }
         // Said before a file is asked for.
         if self.refuse_merge_save(None) {
             return false;
@@ -1783,7 +1997,7 @@ impl App {
 
     /// File > Save As: the document under a name chosen now, which it keeps.
     fn save_as(&mut self) -> bool {
-        let Some(open) = self.docs.active() else {
+        let Some(open) = self.docs.active().filter(|o| o.pair.is_none()) else {
             return false;
         };
         match save_dialog(suggested_save(open).as_deref()).save_file() {
@@ -1795,7 +2009,7 @@ impl App {
     /// Writes the tab shown to `path`. False if writing failed.
     fn save_to(&mut self, path: PathBuf) -> bool {
         // Every way to save comes through here.
-        if self.refuse_merge_save(Some(&path)) {
+        if self.in_comparison_tab() || self.refuse_merge_save(Some(&path)) {
             return false;
         }
         let Some(open) = self.docs.active_mut() else {
@@ -2103,9 +2317,10 @@ impl App {
     fn toolbar(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         let lang = self.lang();
-        let active = self.docs.active();
+        let active = self.docs.active().filter(|o| o.pair.is_none());
         let open = active.is_some();
         let modified = active.is_some_and(|o| o.doc.is_modified());
+        let why_not_compare = self.why_not_compare_tabs();
         let selected = active
             .and_then(|o| o.text.sel)
             .is_some_and(|s| !s.is_empty());
@@ -2231,6 +2446,11 @@ impl App {
             ) {
                 self.settings.show_diagram(!self.settings.diagram);
             }
+            // DIFF-43: the active tab with the one chosen beside it.
+            let tip = keys::tip(&ctx, lang, lang.tool_compare_tabs(), &keys::COMPARE_TABS);
+            if tool_icons::button_why(ui, why_not_compare, Tool::CompareTabs, &tip) {
+                self.compare_chosen_tabs(&ctx);
+            }
             let expand = self.settings.expand_on_text_click;
             let tip = if expand {
                 lang.tool_expand_on()
@@ -2311,6 +2531,11 @@ impl App {
                 ui.label(lang.status_empty(&key));
                 return;
             };
+            // A comparison of two tabs has no file of its own to describe (DIFF-44).
+            let pair = open.pair.is_some();
+            if pair {
+                ui.label(tab_name(open, lang).unwrap_or_default());
+            }
             let s = open.doc.stats();
             let name = open.doc.path.as_deref().map(file_name).unwrap_or_default();
             // The file's encoding, when it is not UTF-8 (OPEN-8).
@@ -2326,12 +2551,14 @@ impl App {
             };
             let size = lang.decimal(s.bytes as f64 / 1048576.0, 1);
             let time = lang.decimal(s.timings.total().as_secs_f64() * 1000.0, 0);
-            ui.label(format!(
-                "{name}{encoding}  ·  {size} MiB  ·  {}  ·  {}  ·  {}",
-                lang.status_lines(s.lines),
-                lang.status_elements(s.elements),
-                lang.status_opened_in(&time),
-            ));
+            if !pair {
+                ui.label(format!(
+                    "{name}{encoding}  ·  {size} MiB  ·  {}  ·  {}  ·  {}",
+                    lang.status_lines(s.lines),
+                    lang.status_elements(s.elements),
+                    lang.status_opened_in(&time),
+                ));
+            }
             if self.agent.as_ref().is_some_and(|a| a.connected() > 0) {
                 let connected = format!("  ·  {}", lang.status_agent_connected());
                 ui.label(RichText::new(connected).strong());
@@ -2343,6 +2570,9 @@ impl App {
                 } else {
                     text.weak()
                 });
+            }
+            if pair {
+                return;
             }
             if let Some(i) = open
                 .problems
@@ -2738,6 +2968,7 @@ impl Open {
             mark: None,
             read_only: false,
             merge: None,
+            pair: None,
             diff_marks: Vec::new(),
             find_within: None,
             find_requested: false,
@@ -3392,10 +3623,48 @@ fn save_dialog(suggested: Option<&Path>) -> rfd::FileDialog {
 /// What a tab is called: its file's name, or for the result of a merge that has none yet,
 /// whose it is. `None` for a document that is untitled.
 pub(crate) fn tab_name(open: &Open, lang: Lang) -> Option<String> {
+    if let Some((left, right)) = open.pair.as_ref().and_then(|p| p.names()) {
+        return Some(format!("{left} ↔ {right}"));
+    }
     match (&open.doc.path, &open.merge) {
         (Some(path), _) => Some(file_name(path)),
         (None, Some(merge)) => Some(lang.merge3_tab(&merge.name(1))),
         (None, None) => None,
+    }
+}
+
+/// An id no view has had before in this run, for the documents of a comparison's or a
+/// merge's sides: egui keeps their trees' scrolling and their panes' sizes under it, which a
+/// new view must not take over from one before it, nor two merge tabs share.
+pub(crate) fn fresh_id(name: &str) -> egui::Id {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    egui::Id::unique((name, n))
+}
+
+/// Whether `open` can be one side of a comparison of two tabs: a document's own tab, read
+/// (DIFF-43). Not a comparison or a merge.
+pub(crate) fn comparable(open: &Open) -> bool {
+    open.pair.is_none() && open.merge.is_none()
+}
+
+/// Reads a comparison's result when it is there, follows the tabs it compares, and steps
+/// through it with F8 and Shift+F8 (DIFF-9, DIFF-19, DIFF-44).
+fn follow_tabs(
+    ctx: &egui::Context,
+    state: &mut crate::compare_view::State,
+    docs: &crate::tabs::Tabs<Open>,
+) {
+    use crate::compare_view as cv;
+    state.poll(ctx);
+    if let cv::State::Shown(c) = state {
+        c.follow(ctx, |id| docs.iter().find(|o| o.id == id).map(|o| &o.doc));
+        // Shift+F8 first: F8 would match it too (DIFF-9, DIFF-14).
+        if keys::consume(ctx, &cv::PREVIOUS) {
+            c.step(-1);
+        } else if keys::consume(ctx, &cv::NEXT) {
+            c.step(1);
+        }
     }
 }
 
@@ -4712,6 +4981,7 @@ mod tests {
                 side: Side::Left,
                 revision: 0,
             },
+            None,
         );
         for _ in 0..500 {
             state.poll(&ctx);
@@ -5520,5 +5790,365 @@ mod tests {
             assert!(rect.left() >= 0.0 && rect.right() <= 900.0, "{part}");
         }
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// An app with two tabs: `Größe.xml`, with non-ASCII text, a byte order mark and CRLF,
+    /// and `b.xml`, laid out otherwise and differing from it in one attribute. The first is
+    /// shown.
+    fn two_tabs() -> (egui::Context, App, egui::Id, egui::Id) {
+        let ctx = egui::Context::default();
+        let cc = eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut app = App::new(&cc, Vec::new(), None);
+        app.settings = Settings::default();
+        let dir = std::env::temp_dir();
+        for (name, src) in [
+            (
+                "Größe.xml",
+                "\u{feff}<r a=\"1\">\r\n  <t>Größe</t>\r\n</r>\r\n",
+            ),
+            ("b.xml", "<r a='2'><t>Größe</t></r>"),
+        ] {
+            let mut doc = Document::from_bytes(src.as_bytes().to_vec());
+            doc.path = Some(dir.join(name));
+            app.add_document(doc);
+        }
+        let ids: Vec<_> = app.docs.iter().map(|o| o.id).collect();
+        app.docs.select(0);
+        (ctx, app, ids[0], ids[1])
+    }
+
+    /// One frame of the menu, the toolbar, the tabs and a comparison's view, with their
+    /// keys, and `modifiers` held down; without the rest of the window, which would write
+    /// the settings. The texts it drew, with where they are.
+    fn tabs_frame(
+        ctx: &egui::Context,
+        app: &mut App,
+        events: Vec<egui::Event>,
+        modifiers: egui::Modifiers,
+    ) -> Vec<(String, egui::Rect)> {
+        // Held keys come as an event of their own, before the others.
+        let events = std::iter::once(egui::Event::ModifiersChanged(modifiers))
+            .chain(events)
+            .collect();
+        let input = egui::RawInput {
+            events,
+            focused: true,
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1280.0, 820.0),
+            )),
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| {
+            egui::Panel::top("menu").show(ui, |ui| app.menu(ui));
+            egui::Panel::top("toolbar").show(ui, |ui| app.toolbar(ui));
+            egui::Panel::top("tabs").show(ui, |ui| app.tab_bar(ui));
+            app.tab_shortcuts(ui.ctx());
+            app.view_shortcuts(ui.ctx());
+            app.compare_views(ui);
+        });
+        out.textures_delta.clear();
+        drawn_texts(out.shapes)
+    }
+
+    /// Clicks the last text drawn that is `text`, with `button` and `modifiers` held.
+    fn click_in_tabs(
+        ctx: &egui::Context,
+        app: &mut App,
+        text: &str,
+        button: egui::PointerButton,
+        modifiers: egui::Modifiers,
+    ) {
+        let texts = tabs_frame(ctx, app, Vec::new(), modifiers);
+        let found = texts.iter().rev().find(|(t, _)| t == text);
+        let pos = found
+            .unwrap_or_else(|| panic!("no {text:?} in {texts:?}"))
+            .1
+            .center();
+        let press = |pressed| egui::Event::PointerButton {
+            pos,
+            button,
+            pressed,
+            modifiers,
+        };
+        tabs_frame(ctx, app, vec![egui::Event::PointerMoved(pos)], modifiers);
+        tabs_frame(ctx, app, vec![press(true)], modifiers);
+        tabs_frame(ctx, app, vec![press(false)], modifiers);
+    }
+
+    /// The comparison of two tabs shown, once it has compared both tabs as they are now.
+    fn settled_pair(ctx: &egui::Context, app: &mut App) -> Vec<(String, egui::Rect)> {
+        use crate::compare_view::State;
+        let mut calm = 0;
+        for _ in 0..1000 {
+            let texts = tabs_frame(ctx, app, Vec::new(), egui::Modifiers::NONE);
+            let revision = |id| {
+                app.docs
+                    .iter()
+                    .find(|o| o.id == id)
+                    .map(|o| o.doc.revision())
+            };
+            let current = match app.docs.active().and_then(|o| o.pair.as_deref()) {
+                Some(State::Shown(c)) => [Some(c.target), c.also]
+                    .into_iter()
+                    .flatten()
+                    .all(|t| revision(t.tab) == Some(t.revision)),
+                _ => false,
+            };
+            let busy = texts.iter().any(|(t, _)| t == "Comparing again…");
+            calm = if current && !busy { calm + 1 } else { 0 };
+            if calm == 3 {
+                return texts;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        panic!("the comparison did not settle");
+    }
+
+    fn pair(app: &App) -> &crate::compare_view::Compare {
+        match app.docs.active().and_then(|o| o.pair.as_deref()) {
+            Some(crate::compare_view::State::Shown(c)) => c,
+            _ => panic!("no comparison of two tabs shown"),
+        }
+    }
+
+    /// DIFF-42 to DIFF-44: Ctrl+click on a second tab chooses it, the toolbar's button is on
+    /// then, and Ctrl+Shift+M compares the two in a tab of its own; both documents keep
+    /// their tabs, and an edit in either compares again.
+    #[test]
+    fn two_chosen_tabs_compare_in_a_tab_of_their_own() {
+        let (ctx, mut app, a, b) = two_tabs();
+        tabs_frame(&ctx, &mut app, Vec::new(), egui::Modifiers::NONE);
+        assert_eq!(
+            app.why_not_compare_tabs(),
+            Some(app.lang().why_choose_two_tabs())
+        );
+        click_in_tabs(
+            &ctx,
+            &mut app,
+            "b.xml",
+            egui::PointerButton::Primary,
+            egui::Modifiers::COMMAND,
+        );
+        assert_eq!(app.chosen, Some(b), "Ctrl+click chooses the tab");
+        assert_eq!(
+            app.docs.active().map(|o| o.id),
+            Some(a),
+            "the active tab stays"
+        );
+        assert_eq!(app.why_not_compare_tabs(), None);
+
+        let key = egui::Event::Key {
+            key: Key::M,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
+        };
+        tabs_frame(
+            &ctx,
+            &mut app,
+            vec![key],
+            egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
+        );
+        let texts = settled_pair(&ctx, &mut app);
+        assert_eq!(app.docs.len(), 3, "both documents keep their tabs");
+        assert_eq!(app.chosen, None);
+        let active = app.docs.active().unwrap();
+        assert_eq!(
+            tab_name(active, Lang::En).as_deref(),
+            Some("Größe.xml ↔ b.xml")
+        );
+        assert!(
+            texts.iter().any(|(t, _)| t == "Größe.xml ↔ b.xml"),
+            "{texts:?}"
+        );
+        assert_eq!(pair(&app).result.differences.len(), 1);
+
+        // An edit in the right tab compares again: now the two are the same.
+        let right = app.docs.position(|o| o.id == b).unwrap();
+        let open = app.docs.get_mut(right).unwrap();
+        let root = xml_atlas_engine::command::resolve(&open.doc, "/r").unwrap();
+        let edit = xml_atlas_engine::command::set_attribute(&open.doc, root, "a", "1").unwrap();
+        open.edit(|doc| doc.apply(edit).map(|()| true)).unwrap();
+        settled_pair(&ctx, &mut app);
+        assert_eq!(
+            pair(&app).result.differences.len(),
+            0,
+            "the right tab was followed"
+        );
+        // And in the left one: a difference again.
+        let left = app.docs.position(|o| o.id == a).unwrap();
+        let open = app.docs.get_mut(left).unwrap();
+        let root = xml_atlas_engine::command::resolve(&open.doc, "/r").unwrap();
+        let edit = xml_atlas_engine::command::set_attribute(&open.doc, root, "a", "Größe").unwrap();
+        open.edit(|doc| doc.apply(edit).map(|()| true)).unwrap();
+        settled_pair(&ctx, &mut app);
+        assert_eq!(
+            pair(&app).result.differences.len(),
+            1,
+            "the left tab was followed"
+        );
+    }
+
+    /// DIFF-43: the tab's right-click menu compares with another tab, with no Ctrl+click;
+    /// asking again for the same two goes to the comparison that is there; closing one of the
+    /// two closes it.
+    #[test]
+    fn the_tab_menu_compares_and_a_closed_tab_closes_the_comparison() {
+        let (ctx, mut app, a, b) = two_tabs();
+        click_in_tabs(
+            &ctx,
+            &mut app,
+            "Größe.xml",
+            egui::PointerButton::Secondary,
+            egui::Modifiers::NONE,
+        );
+        click_in_tabs(
+            &ctx,
+            &mut app,
+            "Compare with",
+            egui::PointerButton::Primary,
+            egui::Modifiers::NONE,
+        );
+        click_in_tabs(
+            &ctx,
+            &mut app,
+            "b.xml",
+            egui::PointerButton::Primary,
+            egui::Modifiers::NONE,
+        );
+        settled_pair(&ctx, &mut app);
+        assert_eq!(app.docs.len(), 3);
+        let comparison = app.docs.active().unwrap().id;
+        assert_eq!(pair(&app).tabs().collect::<Vec<_>>(), vec![a, b]);
+
+        // The same two again, the other way round, from the menu: no second comparison.
+        app.docs.select(1);
+        app.chosen = Some(a);
+        click_in_tabs(
+            &ctx,
+            &mut app,
+            "Tools",
+            egui::PointerButton::Primary,
+            egui::Modifiers::NONE,
+        );
+        click_in_tabs(
+            &ctx,
+            &mut app,
+            "Compare tabs",
+            egui::PointerButton::Primary,
+            egui::Modifiers::NONE,
+        );
+        assert_eq!(app.docs.len(), 3);
+        assert_eq!(app.docs.active().map(|o| o.id), Some(comparison));
+
+        app.request(&ctx, Action::Close(b));
+        assert_eq!(app.docs.len(), 1, "the comparison closed with its tab");
+        assert_eq!(app.docs.active().map(|o| o.id), Some(a));
+    }
+
+    /// DIFF-43, DIFF-44: a comparison has no document of its own. It cannot be chosen or
+    /// compared, the document's commands are off in it, saving does nothing, and agents do
+    /// not see it. A take goes into the left tab, the right one is only read.
+    #[test]
+    fn a_comparison_tab_is_no_document() {
+        let (ctx, mut app, a, b) = two_tabs();
+        app.compare_tabs(&ctx, a, b);
+        settled_pair(&ctx, &mut app);
+        let comparison = app.docs.active().unwrap().id;
+        assert!(app.in_comparison_tab());
+        assert_eq!(
+            app.needs_document(),
+            Some(app.lang().why_no_document_here())
+        );
+        assert_eq!(
+            app.why_not_compare_tabs(),
+            Some(app.lang().why_not_comparable_tab())
+        );
+        assert!(!app.save());
+        assert!(!app.save_as());
+        app.docs.select(0);
+        app.choose_tab(comparison);
+        assert_eq!(app.chosen, None, "a comparison is not chosen");
+        let mut next_id = app.next_id;
+        let docs = crate::agent::WindowDocs {
+            docs: &mut app.docs,
+            next_id: &mut next_id,
+            tree_attributes: true,
+            references: None,
+        };
+        use xml_atlas_mcp::Documents;
+        assert_eq!(docs.ids().len(), 2, "agents see the two documents only");
+
+        let i = app.docs.position(|o| o.id == comparison).unwrap();
+        app.docs.select(i);
+        let right_before = app.docs.get(1).unwrap().doc.src.clone();
+        let c = match app.docs.get_mut(i).and_then(|o| o.pair.as_deref_mut()) {
+            Some(crate::compare_view::State::Shown(c)) => c,
+            _ => panic!("not shown"),
+        };
+        c.select(0);
+        app.take_difference(false);
+        let left = &app.docs.get(0).unwrap().doc;
+        assert!(left.is_modified(), "the take went into the left tab");
+        assert_eq!(
+            app.docs.get(1).unwrap().doc.src,
+            right_before,
+            "the right tab is only read"
+        );
+        assert!(String::from_utf8_lossy(&left.src).starts_with("\u{feff}<r a=\"2\">\r\n"));
+    }
+
+    /// Two merge tabs keep their sides apart: each side has ids of its own, under which egui
+    /// keeps its tree's scrolling, so scrolling one does not scroll the other.
+    #[test]
+    fn two_merges_have_sides_of_their_own() {
+        let contents = [MERGE_BASE, MERGE_MINE, MERGE_THEIRS];
+        let (ctx, mut app, dir) = merging_app("own-ids", contents);
+        let files = ["basis.xml", "meine.xml", "andere.xml"].map(|n| Some(dir.join(n)));
+        app.start_merge(&ctx, files, None);
+        settle_merge(&ctx, &mut app);
+        let ids = |app: &App, i: usize| -> Vec<egui::Id> {
+            let merge = app.docs.get(i).unwrap().merge.as_deref().unwrap();
+            merge.sides.iter().flatten().map(|o| o.id).collect()
+        };
+        assert_eq!(app.docs.len(), 2);
+        let (first, second) = (ids(&app, 0), ids(&app, 1));
+        assert_eq!(first.len(), 3);
+        assert!(
+            first.iter().all(|id| !second.contains(id)),
+            "{first:?} {second:?}"
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// DIFF-44: the status bar of a comparison of two tabs names the two, and says nothing of
+    /// the empty document the tab holds in place of one: no size, lines or schema.
+    #[test]
+    fn a_comparison_tab_has_no_file_in_the_status_bar() {
+        let (ctx, mut app, a, b) = two_tabs();
+        app.compare_tabs(&ctx, a, b);
+        settled_pair(&ctx, &mut app);
+        let mut texts = Vec::new();
+        for _ in 0..2 {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1280.0, 300.0),
+                )),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| {
+                egui::Panel::bottom("status").show(ui, |ui| app.status_bar(ui));
+            });
+            out.textures_delta.clear();
+            texts = drawn_texts(out.shapes);
+        }
+        let all: String = texts.into_iter().map(|(t, _)| t).collect();
+        assert!(all.contains("Größe.xml ↔ b.xml"), "{all}");
+        for absent in ["MiB", "line", "element", "schema"] {
+            assert!(!all.contains(absent), "{absent}: {all}");
+        }
     }
 }

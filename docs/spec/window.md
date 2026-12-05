@@ -60,7 +60,7 @@ How the views are laid out, and how the window looks.
   *Check for updates now* asks for a newer version at once (PKG-7, D30).
 - **WIN-5** `[built]` A toolbar under the menu, after XML Marker's (XM-58): New, Open, Save |
   Cut, Copy, Paste | Undo, Redo, Find, XPath | Drill Up, Drill Down, Format | Diagram (D36,
-  switches View > Diagram), Expand tree on click (TREE-12; shown pressed while on). Each button does
+  switches View > Diagram), Compare tabs (DIFF-43), Expand tree on click (TREE-12; shown pressed while on). Each button does
   what its menu entry or key does and is greyed out when that is: Save without changes, Cut and
   Copy without a text selection, Undo and Redo with nothing to undo or redo, the rest without
   an open document (except New and Open). Resting the pointer on a button names it and its key.
@@ -182,7 +182,8 @@ How the views are laid out, and how the window looks.
     | Word wrap, Formatted view (TEXT-24) | Toolbar, Font, Theme>.
   - *Navigate*: Drill Up, Drill Down | Go to reference target, Go to line | Next tab,
     Previous tab | the bookmarks (TREE-15).
-  - *Tools*: XPath | Format, Compact, Format options | References> (Resolve references,
+  - *Tools*: XPath, Compare with…, Compare tabs (DIFF-43), Compare with revision…, Merge
+    files… | Format, Compact, Format options | References> (Resolve references,
     Preview, Preview tree, Rules files, which opens Settings > References).
   - *Help*: XML Atlas Help, Check for updates now, About XML Atlas.
 
