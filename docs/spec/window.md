@@ -91,8 +91,8 @@ How the views are laid out, and how the window looks.
   So far (D29 steps 1 and 2): the colours are in one `Theme` in
   `apps/xml-atlas/src/theme.rs`, and a test checks the contrast of every built-in theme.
   Dark's weak text (2.66:1) and punctuation (4.36:1) and Classic Light's weak text (2.89:1)
-  miss it and are kept as in 1.0 (owner, 2026-11-18). The signs of a comparison join the
-  theme with WIN-10; corner rounding and spacing with *Native* (D29 step 4).
+  miss it and are kept as in 1.0 (owner, 2026-11-18). The signs of a comparison joined the
+  theme with WIN-10; corner rounding and spacing come with *Native* (D29 step 4).
 - **WIN-8** `[built]` A softer Light: menus, toolbars and the status bar in a light grey
   (232), the tree, grid, cell pane and text a little lighter (247), darker separators (182)
   and text (45), so the views stand apart and the window glares less. It is the light variant
@@ -101,7 +101,7 @@ How the views are laid out, and how the window looks.
   *Classic, as in 1.0*. The owner
   chose these from three candidates in the running program (2026-11-18): a light grey, a
   mid grey (220 and 244) and a warm paper tint. Dark stays as it is.
-- **WIN-9** `[planned]` A theme is two choices, both remembered (WIN-3): the *mode* of
+- **WIN-9** `[built]` A theme is two choices, both remembered (WIN-3): the *mode* of
   WIN-2 (Follow system, Light, Dark) and the *style*. Every style has a light and a dark
   variant; the mode picks which one shows. The styles, in this order:
   - *XML Atlas*, the default: Soft grey (WIN-8) and today's Dark.
@@ -117,7 +117,7 @@ How the views are laid out, and how the window looks.
   Settings > Appearance, with examples (WIN-12), and in View > Theme (WIN-14), which also
   has *Save a copy of this theme* and *Open the themes folder* (WIN-10). A changed style
   takes effect at once and costs nothing per frame (WIN-7).
-- **WIN-10** `[planned]` Theme files: TOML in `themes/` next to the settings file (WIN-3),
+- **WIN-10** `[built]` Theme files: TOML in `themes/` next to the settings file (WIN-3),
   edited in a text editor; there is no editor in the window. Each `.toml` file there is a
   style (WIN-9). A file holds colours only (owner, 2026-12-05), in a `[light]` and a
   `[dark]` part, each colour as `"#rrggbb"` or `"#rrggbbaa"`, by these names:
@@ -169,10 +169,10 @@ How the views are laid out, and how the window looks.
   theme's colours. *Follow system* is half light, half dark; it and *Light* show the chosen
   light style. A click on an example chooses it. The examples are drawn from the themes,
   not stored as images. On a screen too low for the section, it scrolls.
-  With WIN-9 `[planned]`: the examples of *Soft grey* and *Classic* become those of the
-  styles, one for each: XML Atlas, Classic and each theme file, in the variant the mode
-  shows (Follow system: half light, half dark), so a file's example shows its colours.
-  The examples of the modes show the chosen style.
+  Since WIN-9 the examples of *Soft grey* and *Classic* are those of the styles, one for
+  each: XML Atlas, Classic and each theme file, in the variant the mode shows (Follow
+  system: half light, half dark), so a file's example shows its colours. The examples of
+  the modes show the chosen style.
 
 - **WIN-15** `[built]` Settings looks like VS Code's settings (`docs/decisions.md`, D50):
   - *Window:* it stays a window over the main one, which can be moved and resized. It opens

@@ -1115,6 +1115,22 @@ TEXT-10, TEXT-16 to TEXT-22 in `docs/spec/text.md`.
   that asks for the copy's name (the file can be renamed in the folder that opens), and
   checking a file's contrast (its colours are the user's).
 
+- **Built, step 3 (2026-12-05):** `settings::Style` replaces `LightStyle`; `theme.rs` names
+  every colour (`COLOUR_NAMES`, `Theme::colour` and `set_colour`) and reads and writes the
+  file (`Theme::from_file`, `Theme::to_file`); `theme_files.rs` reads the folder and writes a
+  copy; the app installs the chosen style when it or its file changes, and every style for
+  the examples when the files change. Two things the plan did not foresee:
+  - egui's stripes in Dark and Classic add light (no alpha, some colour), which `#rrggbbaa`
+    cannot say; a file holds such a colour as it looks on the view background, so a copy
+    looks the same.
+  - A file read back sets the weak text where egui's own visuals compute it from the text;
+    it draws the same, so the tests compare the colours by name, not egui's whole
+    `Visuals`.
+
+  Reading the folder at start, measured (release, Windows): a median of 26 µs with no
+  folder and 1.9 ms with 20 files (`theme_files_cost`). It is read again only when the
+  window gets the focus back.
+
 ## D30: Telling the user about a newer version (PKG-7)
 
 - **Problem:** PKG-7 is planned but not built. Users do not learn that a newer version

@@ -47,7 +47,7 @@ const SELECTED_LINES: usize = 3;
 
 /// An example of one theme, or of two side by side for a choice that follows the system,
 /// above the radio button of `value`. A click on either chooses it.
-pub fn choice<T: PartialEq + Copy>(
+pub fn choice<T: PartialEq + Clone>(
     ui: &mut Ui,
     lang: Lang,
     current: &mut T,
@@ -77,7 +77,7 @@ pub fn choice<T: PartialEq + Copy>(
                 .rect_stroke(rect, 2.0, border, StrokeKind::Outside);
         }
         if image.clicked() {
-            *current = value;
+            *current = value.clone();
         }
         ui.radio_value(current, value, label);
         image

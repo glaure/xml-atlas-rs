@@ -53,6 +53,7 @@ mod table;
 mod tabs;
 mod text_view;
 mod theme;
+mod theme_files;
 mod theme_preview;
 mod tool_icons;
 mod tree;

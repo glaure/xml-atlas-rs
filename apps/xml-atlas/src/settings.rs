@@ -34,14 +34,27 @@ pub enum ThemeChoice {
     Dark,
 }
 
-/// How Light looks (WIN-8).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum LightStyle {
-    /// Greys that set the views apart from the menus; the default.
+/// How light and dark look (WIN-9): each style has a light and a dark theme.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Style {
+    /// Soft grey light (WIN-8) and egui's dark; the default.
     #[default]
-    Soft,
-    /// Light as in 1.0: egui's own, nearly white throughout.
+    XmlAtlas,
+    /// Light and dark as in 1.0: egui's own.
     Classic,
+    /// A theme file in the themes folder, by its file name with `.toml` (WIN-10).
+    File(String),
+}
+
+impl Style {
+    /// The style's name in the window: a file's name without `.toml`; `None` for a built-in
+    /// one, whose name is in the language files.
+    pub fn file_label(&self) -> Option<&str> {
+        match self {
+            Style::File(name) => Some(name.strip_suffix(".toml").unwrap_or(name)),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -51,7 +64,8 @@ pub struct Settings {
     pub language: LanguageChoice,
     pub layout: Layout,
     pub theme: ThemeChoice,
-    pub light_style: LightStyle,
+    /// The style of the theme (WIN-9).
+    pub style: Style,
     /// Attribute rows in the tree (TREE-1).
     pub tree_attributes: bool,
     /// The grid is shown (WIN-1); hidden, the text takes its place.
@@ -107,7 +121,7 @@ impl Default for Settings {
             language: LanguageChoice::default(),
             layout: Layout::default(),
             theme: ThemeChoice::default(),
-            light_style: LightStyle::default(),
+            style: Style::default(),
             tree_attributes: true,
             grid: true,
             cell_pane: true,
@@ -230,9 +244,10 @@ impl Settings {
             ThemeChoice::Light => "light",
             ThemeChoice::Dark => "dark",
         };
-        let light_style = match self.light_style {
-            LightStyle::Soft => "soft",
-            LightStyle::Classic => "classic",
+        let style = match &self.style {
+            Style::XmlAtlas => quote("xml-atlas"),
+            Style::Classic => quote("classic"),
+            Style::File(name) => quote(name),
         };
         format!(
             "# XML Atlas settings. The program rewrites this file when a setting changes.\n\
@@ -248,7 +263,7 @@ impl Settings {
              language = \"{language}\"\n\
              layout = \"{layout}\"\n\
              theme = \"{theme}\"\n\
-             light_style = \"{light_style}\"\n\
+             style = {style}\n\
              tree_attributes = {}\n\
              grid = {}\n\
              cell_pane = {}\n\
@@ -342,6 +357,8 @@ impl Settings {
         let mut in_files = false;
         // `[text] index`, the font file's face; it may come before or after `file`.
         let mut font_index = 0;
+        // `light_style = "classic"` from before WIN-9, when no `style` says otherwise.
+        let (mut style_seen, mut old_classic) = (false, false);
         for line in text.lines() {
             let line = line.trim();
             if line.is_empty() || line.starts_with('#') {
@@ -407,14 +424,29 @@ impl Settings {
                         _ => None,
                     },
                 ),
-                ("view", "light_style") => set(
-                    &mut s.light_style,
-                    match string(value) {
-                        Some("soft") => Some(LightStyle::Soft),
-                        Some("classic") => Some(LightStyle::Classic),
-                        _ => None,
-                    },
-                ),
+                ("view", "style") => {
+                    style_seen = true;
+                    set(
+                        &mut s.style,
+                        match unquote(value).as_deref() {
+                            Some("xml-atlas") => Some(Style::XmlAtlas),
+                            Some("classic") => Some(Style::Classic),
+                            Some(name) if name.ends_with(".toml") => {
+                                Some(Style::File(name.to_owned()))
+                            }
+                            _ => None,
+                        },
+                    )
+                }
+                // Before WIN-9: Classic was a light style.
+                ("view", "light_style") => match string(value) {
+                    Some("soft") => true,
+                    Some("classic") => {
+                        old_classic = true;
+                        true
+                    }
+                    _ => false,
+                },
                 ("view", "tree_attributes") => set(&mut s.tree_attributes, boolean(value)),
                 ("view", "grid") => set(&mut s.grid, boolean(value)),
                 ("view", "cell_pane") => set(&mut s.cell_pane, boolean(value)),
@@ -485,6 +517,9 @@ impl Settings {
             if !ok {
                 log::warn!("settings: skipped {line:?} in [{section}]");
             }
+        }
+        if old_classic && !style_seen {
+            s.style = Style::Classic;
         }
         // Before D37 the diagram covered a grid that stayed switched on.
         if s.diagram && s.grid {
@@ -569,7 +604,7 @@ mod tests {
             language: LanguageChoice::German,
             layout: Layout::GridAbove,
             theme: ThemeChoice::Light,
-            light_style: LightStyle::Classic,
+            style: Style::File("Größe \"neu\".toml".into()),
             tree_attributes: false,
             grid: false,
             cell_pane: false,
@@ -732,5 +767,27 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
         // A missing file gives the defaults.
         assert_eq!(Settings::load_from(&file), Settings::default());
+    }
+
+    /// WIN-9: `light_style = "classic"` from before is the style Classic, unless a `style`
+    /// says otherwise; a theme file's name with quotes and non-ASCII reads back.
+    #[test]
+    fn the_old_light_style_becomes_a_style() {
+        let old = "[view]\r\ntheme = \"light\"\r\nlight_style = \"classic\"\r\n";
+        assert_eq!(Settings::from_text(old).style, Style::Classic);
+        let soft = "[view]\nlight_style = \"soft\"\n";
+        assert_eq!(Settings::from_text(soft).style, Style::XmlAtlas);
+        let both = "[view]\nstyle = \"xml-atlas\"\nlight_style = \"classic\"\n";
+        assert_eq!(Settings::from_text(both).style, Style::XmlAtlas);
+        let file = Settings {
+            style: Style::File("Größe \"2\".toml".into()),
+            ..Settings::default()
+        };
+        let text = file.to_text();
+        assert!(!text.contains("light_style"));
+        assert_eq!(Settings::from_text(&text).style, file.style);
+        assert_eq!(file.style.file_label(), Some("Größe \"2\""));
+        let wrong = "[view]\nstyle = \"Größe\"\n";
+        assert_eq!(Settings::from_text(wrong).style, Style::XmlAtlas);
     }
 }

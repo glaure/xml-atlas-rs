@@ -15,7 +15,7 @@ use xml_atlas_engine::FormatOptions;
 
 use crate::lang::LanguageChoice;
 use crate::rules_files::RulesFiles;
-use crate::settings::{Layout, LightStyle, Settings, ThemeChoice};
+use crate::settings::{Layout, Settings, Style, ThemeChoice};
 use crate::theme::Theme;
 use crate::theme_preview::choice;
 use crate::validation::SchemaFiles;
@@ -58,7 +58,7 @@ pub enum Section {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Setting {
     Theme,
-    LightStyle,
+    Style,
     Font,
     Toolbar,
     Language,
@@ -157,7 +157,7 @@ impl Section {
         match self {
             Section::Appearance => {
                 settings.theme = d.theme;
-                settings.light_style = d.light_style;
+                settings.style = d.style;
                 settings.text_font = d.text_font;
                 settings.toolbar = d.toolbar;
             }
@@ -200,7 +200,7 @@ impl Setting {
     /// Every setting, by section, in the order the window shows them.
     pub const ALL: [Setting; 25] = [
         Setting::Theme,
-        Setting::LightStyle,
+        Setting::Style,
         Setting::Font,
         Setting::Toolbar,
         Setting::Language,
@@ -229,7 +229,7 @@ impl Setting {
     pub fn section(self) -> Section {
         use Setting::*;
         match self {
-            Theme | LightStyle | Font | Toolbar => Section::Appearance,
+            Theme | Style | Font | Toolbar => Section::Appearance,
             Language => Section::Localization,
             Layout | TreeAttributes | ExpandOnClick | Grid | CellPane | Diagram | WordWrap => {
                 Section::Views
@@ -245,7 +245,7 @@ impl Setting {
     fn name(self, lang: Lang) -> &'static str {
         match self {
             Setting::Theme => lang.theme_heading(),
-            Setting::LightStyle => lang.theme_light_style(),
+            Setting::Style => lang.theme_style(),
             Setting::Font => lang.settings_font(),
             Setting::Toolbar => lang.switch_toolbar(),
             Setting::Language => lang.settings_language(),
@@ -276,7 +276,7 @@ impl Setting {
     fn about(self, lang: Lang) -> &'static str {
         match self {
             Setting::Theme => lang.setting_about_theme(),
-            Setting::LightStyle => lang.setting_about_light_style(),
+            Setting::Style => lang.setting_about_style(),
             Setting::Font => lang.setting_about_font(),
             Setting::Toolbar => lang.setting_about_toolbar(),
             Setting::Language => lang.setting_about_language(),
@@ -310,7 +310,7 @@ impl Setting {
         matches!(
             self,
             Theme
-                | LightStyle
+                | Style
                 | Font
                 | Language
                 | Layout
@@ -339,7 +339,7 @@ impl Setting {
         let d = default;
         match self {
             Setting::Theme => s.theme != d.theme,
-            Setting::LightStyle => s.light_style != d.light_style,
+            Setting::Style => s.style != d.style,
             Setting::Font => s.text_font != d.text_font,
             Setting::Toolbar => s.toolbar != d.toolbar,
             Setting::Language => s.language != d.language,
@@ -372,7 +372,7 @@ impl Setting {
         let d = Settings::default();
         match self {
             Setting::Theme => s.theme = d.theme,
-            Setting::LightStyle => s.light_style = d.light_style,
+            Setting::Style => s.style = d.style.clone(),
             Setting::Font => s.text_font = d.text_font,
             Setting::Toolbar => s.toolbar = d.toolbar,
             Setting::Language => s.language = d.language,
@@ -616,7 +616,7 @@ impl Block<'_, '_> {
         let s = &mut *self.settings;
         match setting {
             Setting::Theme => theme_choices(ui, lang, s),
-            Setting::LightStyle => light_styles(ui, lang, s),
+            Setting::Style => style_choices(ui, lang, s),
             Setting::Font => {
                 ui.horizontal(|ui| {
                     let f = &s.text_font;
@@ -811,14 +811,18 @@ fn language_choice(ui: &mut Ui, lang: Lang, s: &mut Settings) {
         });
 }
 
-/// The theme mode, each choice under an example of how it looks (WIN-12). Light, and the
-/// light half of Follow system, are in the chosen light style.
+/// The theme mode, each choice under an example of how it looks (WIN-12), in the chosen
+/// style.
 fn theme_choices(ui: &mut Ui, lang: Lang, s: &mut Settings) {
-    let (soft, classic, dark) = (Theme::light(), Theme::light_classic(), Theme::dark());
-    let light = match s.light_style {
-        LightStyle::Soft => &soft,
-        LightStyle::Classic => &classic,
-    };
+    let styles = crate::theme::styles(ui.ctx());
+    let fallback = (
+        std::sync::Arc::new(Theme::light()),
+        std::sync::Arc::new(Theme::dark()),
+    );
+    let (light, dark) = styles
+        .iter()
+        .find(|(style, ..)| *style == s.style)
+        .map_or(fallback, |(_, l, d)| (l.clone(), d.clone()));
     ui.horizontal_top(|ui| {
         let theme = &mut s.theme;
         let system = lang.switch_theme_system();
@@ -828,30 +832,34 @@ fn theme_choices(ui: &mut Ui, lang: Lang, s: &mut Settings) {
             theme,
             ThemeChoice::System,
             system,
-            &[light, &dark],
+            &[&light, &dark],
         );
         let light_name = lang.switch_theme_light();
-        choice(ui, lang, theme, ThemeChoice::Light, light_name, &[light]);
+        choice(ui, lang, theme, ThemeChoice::Light, light_name, &[&light]);
         let dark_name = lang.switch_theme_dark();
         choice(ui, lang, theme, ThemeChoice::Dark, dark_name, &[&dark]);
     });
 }
 
-/// The light style, each under an example (WIN-12).
-fn light_styles(ui: &mut Ui, lang: Lang, s: &mut Settings) {
-    let (soft, classic) = (Theme::light(), Theme::light_classic());
-    ui.horizontal_top(|ui| {
-        let style = &mut s.light_style;
-        choice(
-            ui,
-            lang,
-            style,
-            LightStyle::Soft,
-            lang.theme_soft(),
-            &[&soft],
-        );
-        let name = lang.theme_classic();
-        choice(ui, lang, style, LightStyle::Classic, name, &[&classic]);
+/// The styles, each under an example in the variant the mode shows: both halves for Follow
+/// system (WIN-9, WIN-12). Built-in ones first, then each theme file.
+fn style_choices(ui: &mut Ui, lang: Lang, s: &mut Settings) {
+    let styles = crate::theme::styles(ui.ctx());
+    let mode = s.theme;
+    ui.horizontal_wrapped(|ui| {
+        for (style, light, dark) in styles.iter() {
+            let label = match style {
+                Style::XmlAtlas => lang.theme_xml_atlas(),
+                Style::Classic => lang.theme_classic(),
+                file => file.file_label().unwrap_or_default(),
+            };
+            let themes: &[&Theme] = match mode {
+                ThemeChoice::System => &[light, dark],
+                ThemeChoice::Light => &[light],
+                ThemeChoice::Dark => &[dark],
+            };
+            choice(ui, lang, &mut s.style, style.clone(), label, themes);
+        }
     });
 }
 
@@ -902,7 +910,7 @@ mod tests {
             },
             layout: Layout::GridAbove,
             theme: ThemeChoice::Dark,
-            light_style: LightStyle::Classic,
+            style: Style::Classic,
             tree_attributes: false,
             expand_on_text_click: false,
             grid: false,

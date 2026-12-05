@@ -179,6 +179,20 @@ Le champ du haut recherche un paramètre dans toutes les rubriques, par son nom 
 
 Dans « Langue et région », *Language / Sprache* permet de choisir l’anglais (par défaut), l’allemand, le japonais, le français, l’espagnol ou la langue du système.
 
+## Thèmes
+
+Un thème se compose d’un mode et d’un style. Le mode (Suivre le système, Clair ou Sombre) choisit le clair ou le sombre ; le style choisit l’apparence de chacun : XML Atlas (par défaut), Classique comme en version 1.0, ou l’un de vos fichiers de thème. Les deux se trouvent dans Affichage > Thème et dans Paramètres > Apparence.
+
+Affichage > Thème > Enregistrer une copie de ce thème écrit le thème affiché dans un fichier du dossier des thèmes, `themes/` à côté de `settings.toml`, le choisit et ouvre le dossier. Modifiez le fichier dans un éditeur de texte : quand vous revenez à XML Atlas, il relit le fichier. Le nom du fichier est celui du style. Affichage > Thème > Ouvrir le dossier des thèmes ouvre le dossier.
+
+Le fichier comporte une partie `[light]` (clair) et une partie `[dark]` (sombre). Chaque ligne donne une couleur par son nom, sous la forme `"#rrggbb"`, ou `"#rrggbbaa"` avec transparence :
+
+- La fenêtre : `panel` (menus, barres d’outils, barre d’état, boîtes de dialogue), `view` (arbre, grille, volet de cellule, texte), `stripes`, `field` (champs de saisie), `separator`, `text`, `weak_text`, `button`, `button_hover`, `button_active`, `selection`, `selection_text`, `link`, `warning`, `error`.
+- Le XML dans le texte, et les icônes de l’arbre : `code`, `tag`, `attribute_name`, `attribute_value`, `comment`, `punctuation`.
+- Les vues : `selected_element`, `marked_item`, `marked_item_outline`, `text_selection`, `hatch` (cellules de grille absentes d’une ligne), `active_view` (le texte divisé), ainsi que `added`, `removed`, `changed` (une comparaison).
+
+Une couleur absente est celle de XML Atlas, et les nuances de la sélection suivent votre `selection`. Une ligne illisible est ignorée, et la barre d’état indique laquelle.
+
 ## Mises à jour
 
 Une fois par jour, XML Atlas demande à GitHub la dernière version publiée. Si elle est plus récente, un avis s’affiche une fois dans la barre d’état avec un lien vers la page de téléchargement. Pour Flatpak, utilisez plutôt votre logithèque ou `flatpak update`. La requête transmet uniquement la version du programme. Rien n’est téléchargé ni installé sans un clic de votre part. Sans connexion, aucun avis ne s’affiche. Aide > Vérifier les mises à jour maintenant lance la vérification immédiatement et vous indique aussi si votre version est à jour. Pour désactiver la vérification quotidienne, ouvrez Fichier > Paramètres > Mises à jour.

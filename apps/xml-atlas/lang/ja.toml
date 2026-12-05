@@ -194,7 +194,7 @@ settings_no_match = "該当する設定はありません"
 settings_reset_one = "この設定を戻す"
 settings_rules_files = "ルールファイル"
 setting_about_theme = "ウィンドウの配色です。「システムに従う」では、デスクトップに合わせてライトとダークが切り替わります。"
-setting_about_light_style = "ライトテーマの配色です。"
+setting_about_style = "ライトとダークの見た目です。XML Atlas、1.0と同じクラシック、またはテーマフォルダーにある自分のテーマファイルから選びます。"
 setting_about_font = "テキスト、ツリー、グリッドのフォントです。"
 setting_about_toolbar = "メニューの下にツールバーを表示します。"
 setting_about_language = "メニュー、ダイアログ、メッセージの言語です。すぐに切り替わります。"
@@ -238,9 +238,11 @@ settings_agents_note = "Claude Codeなどのエージェントは、`xml-atlas-c
 
 # Settings > Appearance, the themes and their example windows (WIN-12).
 theme_heading = "テーマ"
-theme_light_style = "ライトのスタイル"
-theme_soft = "ソフトグレー"
 theme_classic = "クラシック (1.0と同じ)"
+theme_style = "スタイル"
+theme_xml_atlas = "XML Atlas"
+theme_save_copy = "このテーマのコピーを保存"
+theme_open_folder = "テーマフォルダーを開く"
 
 # Settings > References, the list of rules files (REF-13).
 rules_note = "XML Atlasはこのリストにあるファイルだけを使用し、XMLファイルの隣にあるファイルは使用しません。ファイルがオンで、適用対象が一致するとき、そのドキュメントに使用されます。複数ある場合は上のものが優先されます。"
@@ -365,6 +367,10 @@ status_cannot_reload = "{path}を再読み込みできませんでした: {error
 status_cannot_open = "{path}を開けませんでした: {error}"
 status_removed_recent = "{message}。最近使ったファイルから削除しました"
 status_cannot_agents = "エージェントを許可できません: {error}"
+status_theme_problem = "テーマ {file} の {line} 行目 ([{part}]): {text} は使われません"
+status_theme_saved = "{file} をテーマフォルダーに保存しました"
+status_cannot_save_theme = "テーマを保存できません: {error}"
+status_cannot_open_themes = "テーマフォルダーを開けません: {error}"
 status_no_settings_folder = "設定用のフォルダーがありません"
 status_cannot_utf8 = "UTF-8に変換できません: {error}"
 status_saved_utf8 = "UTF-8で保存しました"
