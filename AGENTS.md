@@ -2,6 +2,9 @@
 
 Guidance for people and coding agents working on XML Atlas.
 
+New to the code? Start with the developer manual in `docs/development/`: how XML Atlas is
+built, where each feature lives, and step-by-step recipes.
+
 ## Rules
 
 1. **Speed is the product.** A change to the open path, the index or a view must not slow the

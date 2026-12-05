@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="520" viewBox="0 0 760 520" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#1E293B">
+  <title>The layers of XML Atlas: the window and the CLI over crates/mcp, all of them over crates/engine, over crates/xml</title>
+  <rect x="0" y="0" width="760" height="520" rx="12" fill="#FFFFFF"/>
+
+  <!-- Front ends -->
+  <rect x="40" y="30" width="290" height="86" rx="10" fill="#EFF6FF" stroke="#3B82F6" stroke-width="1.5"/>
+  <text x="185" y="62" text-anchor="middle" font-family="Consolas, Menlo, monospace" font-size="15" font-weight="bold">apps/xml-atlas</text>
+  <text x="185" y="84" text-anchor="middle">The window: egui 0.37 on eframe</text>
+  <text x="185" y="104" text-anchor="middle" fill="#475569" font-size="13">tabs, views, menus, settings</text>
+
+  <rect x="430" y="30" width="290" height="86" rx="10" fill="#EFF6FF" stroke="#3B82F6" stroke-width="1.5"/>
+  <text x="575" y="62" text-anchor="middle" font-family="Consolas, Menlo, monospace" font-size="15" font-weight="bold">apps/xml-atlas-cli</text>
+  <text x="575" y="84" text-anchor="middle">Commands (clap), the benchmark</text>
+  <text x="575" y="104" text-anchor="middle" fill="#475569" font-size="13">mcp: rmcp + tokio over stdio</text>
+
+  <!-- Agent bridge between the window and the CLI -->
+  <line x1="336" y1="73" x2="424" y2="73" stroke="#64748B" stroke-width="1.5" stroke-dasharray="5 4"/>
+  <polygon points="336,73 346,68 346,78" fill="#64748B"/>
+  <polygon points="424,73 414,68 414,78" fill="#64748B"/>
+  <text x="380" y="62" text-anchor="middle" fill="#475569" font-size="12">agents</text>
+  <text x="380" y="92" text-anchor="middle" fill="#475569" font-size="12">loopback</text>
+
+  <!-- MCP -->
+  <rect x="235" y="176" width="290" height="80" rx="10" fill="#F5F3FF" stroke="#8B5CF6" stroke-width="1.5"/>
+  <text x="380" y="206" text-anchor="middle" font-family="Consolas, Menlo, monospace" font-size="15" font-weight="bold">crates/mcp</text>
+  <text x="380" y="228" text-anchor="middle">MCP tools over the Documents trait</text>
+  <text x="380" y="246" text-anchor="middle" fill="#475569" font-size="13">and the window bridge (D27, D28)</text>
+
+  <!-- Engine -->
+  <rect x="40" y="316" width="680" height="76" rx="10" fill="#ECFDF5" stroke="#10B981" stroke-width="1.5"/>
+  <text x="380" y="346" text-anchor="middle" font-family="Consolas, Menlo, monospace" font-size="15" font-weight="bold">crates/engine</text>
+  <text x="380" y="370" text-anchor="middle">Document, Edit and History, every user-visible command (D4)</text>
+
+  <!-- Index -->
+  <rect x="40" y="428" width="680" height="66" rx="10" fill="#FFFBEB" stroke="#F59E0B" stroke-width="1.5"/>
+  <text x="380" y="456" text-anchor="middle" font-family="Consolas, Menlo, monospace" font-size="15" font-weight="bold">crates/xml</text>
+  <text x="380" y="478" text-anchor="middle">The flat span index: scanner, parallel scanner, quick-xml (D2, D14, D25)</text>
+
+  <!-- Dependencies: arrows point at what is used -->
+  <g stroke="#475569" stroke-width="1.6" fill="none">
+    <line x1="290" y1="116" x2="300" y2="168"/>
+    <line x1="470" y1="116" x2="460" y2="168"/>
+    <line x1="120" y1="116" x2="120" y2="308"/>
+    <line x1="640" y1="116" x2="640" y2="308"/>
+    <line x1="380" y1="256" x2="380" y2="308"/>
+    <line x1="380" y1="392" x2="380" y2="420"/>
+  </g>
+  <g fill="#475569">
+    <polygon points="301.5,176 295,166 305,164"/>
+    <polygon points="458.5,176 455,164 465,166"/>
+    <polygon points="120,316 115,306 125,306"/>
+    <polygon points="640,316 635,306 645,306"/>
+    <polygon points="380,316 375,306 385,306"/>
+    <polygon points="380,428 375,418 385,418"/>
+  </g>
+</svg>
