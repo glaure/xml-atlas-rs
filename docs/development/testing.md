@@ -96,5 +96,15 @@ cargo test --release -- --ignored --nocapture
 | `test`       | Ubuntu, Windows, macOS           | `cargo test --workspace --all-targets`             |
 | `msrv`       | Ubuntu, Rust 1.95                | `cargo check --workspace --all-targets`            |
 
+Every cargo command runs with `--locked`, so a pull request that needs a change to
+`Cargo.lock` must commit it. Each job has a time limit (`timeout-minutes`), so a test that
+hangs fails the run instead of holding a runner for six hours. A newer push to a pull request
+cancels its running check; a run on `main` always finishes. The cache is saved from `main`
+only, and pull requests start from it.
+
+Actions are pinned to a commit, with the version in a comment, so a moved tag cannot change
+what runs. Dependabot (`.github/dependabot.yml`) opens one pull request a week when there are
+new versions.
+
 The release workflow also builds every package on a pull request that touches
 `xtask/`, `packaging/` or the workflow itself ([Packaging](packaging.md)).
