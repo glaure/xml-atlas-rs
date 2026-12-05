@@ -70,15 +70,20 @@ pub struct App {
     maximize: Option<u8>,
     /// The desktop's light or dark preference as it arrives (WIN-2); `None` until known.
     desktop_theme: Option<egui::Theme>,
-    desktop_theme_rx: Option<Receiver<egui::Theme>>,
+    desktop_theme_rx: Option<Receiver<crate::system_theme::Desktop>>,
+    /// The system's accent colour for Native (WIN-16): from the registry on Windows, at start
+    /// and when the window gets the focus back; from the settings portal on Linux.
+    accent: Option<egui::Color32>,
     /// The theme last handed to egui, so it is set only when it changes.
     applied_theme: Option<ThemePreference>,
-    /// The style handed to egui last, with the version of its file when it is one (WIN-9).
-    applied_style: Option<(Style, u64)>,
+    /// The style handed to egui last, with the version of its file when it is one (WIN-9)
+    /// and the accent colour (WIN-16).
+    applied_style: Option<(Style, u64, Option<egui::Color32>)>,
     /// The theme files (WIN-10).
     theme_files: crate::theme_files::ThemeFiles,
-    /// Their generation handed to egui last for the examples in Settings (WIN-12).
-    applied_styles: Option<u64>,
+    /// Their generation and the accent colour handed to egui last for the examples in
+    /// Settings (WIN-12).
+    applied_styles: Option<(u64, Option<egui::Color32>)>,
     /// Whether the window had the focus last frame: getting it back reads the theme files
     /// again (WIN-10).
     was_focused: bool,
@@ -484,6 +489,7 @@ impl App {
             saved: settings,
             desktop_theme: None,
             desktop_theme_rx: crate::system_theme::watch(cc.egui_ctx.clone()),
+            accent: crate::system_theme::windows_accent(),
             applied_theme: None,
             applied_style: None,
             theme_files: crate::theme_files::ThemeFiles::new(crate::theme_files::folder()),
@@ -794,8 +800,11 @@ impl App {
     /// from the settings portal; elsewhere egui follows the system by itself.
     fn apply_theme(&mut self, ctx: &egui::Context) {
         if let Some(rx) = &self.desktop_theme_rx {
-            while let Ok(theme) = rx.try_recv() {
-                self.desktop_theme = Some(theme);
+            while let Ok(said) = rx.try_recv() {
+                match said {
+                    crate::system_theme::Desktop::Theme(theme) => self.desktop_theme = Some(theme),
+                    crate::system_theme::Desktop::Accent(accent) => self.accent = accent,
+                }
             }
         }
         let wanted = match (self.settings.theme, self.desktop_theme) {
@@ -804,10 +813,14 @@ impl App {
             (ThemeChoice::System, Some(theme)) => theme.into(),
             (ThemeChoice::System, None) => ThemePreference::System,
         };
-        // Getting the focus back reads the theme files again (WIN-10).
+        // Getting the focus back reads the theme files (WIN-10) and Windows' accent colour
+        // (WIN-16) again.
         let focused = ctx.input(|i| i.viewport().focused).unwrap_or(true);
         if focused && !self.was_focused {
             self.theme_files.refresh();
+            if cfg!(windows) {
+                self.accent = crate::system_theme::windows_accent();
+            }
         }
         self.was_focused = focused;
         self.install_style(ctx);
@@ -817,16 +830,17 @@ impl App {
         }
     }
 
-    /// Hands the chosen style's themes to egui when the style or its file changed, and every
-    /// style to the examples in Settings when the files changed (WIN-9, WIN-10, WIN-12). A
-    /// chosen file that is gone gives XML Atlas.
+    /// Hands the chosen style's themes to egui when the style, its file or the accent colour
+    /// changed, and every style to the examples in Settings when the files or the accent
+    /// changed (WIN-9, WIN-10, WIN-12, WIN-16). A chosen file that is gone gives XML Atlas.
     fn install_style(&mut self, ctx: &egui::Context) {
         use crate::theme::Theme;
+        let accent = self.accent;
         let generation = self.theme_files.generation();
-        if self.applied_styles != Some(generation) {
+        if self.applied_styles != Some((generation, accent)) {
             let mut styles = vec![];
-            for style in [Style::XmlAtlas, Style::Classic] {
-                if let Some((light, dark)) = Theme::built_in_style(&style) {
+            for style in Style::BUILT_IN {
+                if let Some((light, dark)) = Theme::built_in_style(&style, accent) {
                     styles.push((style, Arc::new(light), Arc::new(dark)));
                 }
             }
@@ -835,7 +849,7 @@ impl App {
                 styles.push((style, f.light.clone(), f.dark.clone()));
             }
             crate::theme::install_styles(ctx, Arc::new(styles));
-            self.applied_styles = Some(generation);
+            self.applied_styles = Some((generation, accent));
         }
         let version = match &self.settings.style {
             Style::File(name) => match self.theme_files.get(name) {
@@ -849,14 +863,12 @@ impl App {
             _ => 0,
         };
         // Compared in place: nothing is allocated in a frame where nothing changed.
-        if self
-            .applied_style
-            .as_ref()
-            .is_some_and(|(style, v)| *style == self.settings.style && *v == version)
-        {
+        if self.applied_style.as_ref().is_some_and(|(style, v, a)| {
+            *style == self.settings.style && *v == version && *a == accent
+        }) {
             return;
         }
-        let wanted = (self.settings.style.clone(), version);
+        let wanted = (self.settings.style.clone(), version, accent);
         let (light, dark) = match &self.settings.style {
             Style::File(name) => {
                 let Some(f) = self.theme_files.get(name) else {
@@ -871,9 +883,8 @@ impl App {
                 }
                 ((*f.light).clone(), (*f.dark).clone())
             }
-            built_in => {
-                Theme::built_in_style(built_in).unwrap_or_else(|| (Theme::light(), Theme::dark()))
-            }
+            built_in => Theme::built_in_style(built_in, accent)
+                .unwrap_or_else(|| (Theme::light(), Theme::dark())),
         };
         crate::theme::install(ctx, light, dark);
         self.applied_style = Some(wanted);
@@ -886,6 +897,7 @@ impl App {
         let label = match &self.settings.style {
             Style::XmlAtlas => lang.theme_xml_atlas().to_owned(),
             Style::Classic => lang.theme_classic().to_owned(),
+            Style::Native => lang.theme_native().to_owned(),
             Style::File(_) => self
                 .settings
                 .style
@@ -898,7 +910,7 @@ impl App {
                 Some(f) => ((*f.light).clone(), (*f.dark).clone()),
                 None => (crate::theme::Theme::light(), crate::theme::Theme::dark()),
             },
-            built_in => crate::theme::Theme::built_in_style(built_in)
+            built_in => crate::theme::Theme::built_in_style(built_in, self.accent)
                 .unwrap_or_else(|| (crate::theme::Theme::light(), crate::theme::Theme::dark())),
         };
         // A file name may not hold these on every system.
@@ -6427,8 +6439,8 @@ mod tests {
         );
         // Every style is there for the examples in Settings.
         let styles = crate::theme::styles(&ctx);
-        assert_eq!(styles.len(), 3);
-        assert_eq!(styles[2].0, Style::File("Größe.toml".into()));
+        assert_eq!(styles.len(), Style::BUILT_IN.len() + 1);
+        assert_eq!(styles[3].0, Style::File("Größe.toml".into()));
 
         // Changed while the window was in the background: read when it gets the focus back.
         let focus = |ctx: &egui::Context, app: &mut App, focused: bool| {
@@ -6457,7 +6469,38 @@ mod tests {
         app.install_style(&ctx);
         assert_eq!(app.settings.style, Style::XmlAtlas);
         assert_eq!(tag(&ctx), Theme::light().syntax.tag);
-        assert_eq!(crate::theme::styles(&ctx).len(), 2);
+        assert_eq!(crate::theme::styles(&ctx).len(), Style::BUILT_IN.len());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// WIN-16: with Native chosen, a new accent colour from the system fills the selection,
+    /// made readable; the examples in Settings follow it too.
+    #[test]
+    fn native_follows_the_accent_colour() {
+        let ctx = egui::Context::default();
+        let cc = eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut app = App::new(&cc, Vec::new(), None);
+        app.settings.style = Style::Native;
+        let selection = |ctx: &egui::Context| {
+            ctx.set_theme(egui::ThemePreference::Light);
+            let mut fill = None;
+            let mut out = ctx.run_ui(Default::default(), |ui| {
+                fill = Some(crate::theme::current(ui).visuals.selection.bg_fill)
+            });
+            out.textures_delta.clear();
+            fill.unwrap()
+        };
+        for accent in [
+            egui::Color32::from_rgb(0xe0, 0x1b, 0x24),
+            egui::Color32::from_rgb(0xff, 0xd7, 0x00),
+        ] {
+            app.accent = Some(accent);
+            app.install_style(&ctx);
+            let (fill, _) = crate::native::selection_of(accent);
+            assert_eq!(selection(&ctx), fill);
+            let styles = crate::theme::styles(&ctx);
+            let native = styles.iter().find(|(s, ..)| *s == Style::Native).unwrap();
+            assert_eq!(native.1.visuals.selection.bg_fill, fill);
+        }
     }
 }

@@ -851,6 +851,7 @@ fn style_choices(ui: &mut Ui, lang: Lang, s: &mut Settings) {
             let label = match style {
                 Style::XmlAtlas => lang.theme_xml_atlas(),
                 Style::Classic => lang.theme_classic(),
+                Style::Native => lang.theme_native(),
                 file => file.file_label().unwrap_or_default(),
             };
             let themes: &[&Theme] = match mode {

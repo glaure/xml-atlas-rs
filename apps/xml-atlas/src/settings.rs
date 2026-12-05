@@ -42,11 +42,16 @@ pub enum Style {
     XmlAtlas,
     /// Light and dark as in 1.0: egui's own.
     Classic,
+    /// The look of the system it runs on (WIN-16).
+    Native,
     /// A theme file in the themes folder, by its file name with `.toml` (WIN-10).
     File(String),
 }
 
 impl Style {
+    /// The styles that come with the program, in the order they are listed (WIN-9).
+    pub const BUILT_IN: [Style; 3] = [Style::XmlAtlas, Style::Classic, Style::Native];
+
     /// The style's name in the window: a file's name without `.toml`; `None` for a built-in
     /// one, whose name is in the language files.
     pub fn file_label(&self) -> Option<&str> {
@@ -247,6 +252,7 @@ impl Settings {
         let style = match &self.style {
             Style::XmlAtlas => quote("xml-atlas"),
             Style::Classic => quote("classic"),
+            Style::Native => quote("native"),
             Style::File(name) => quote(name),
         };
         format!(
@@ -431,6 +437,7 @@ impl Settings {
                         match unquote(value).as_deref() {
                             Some("xml-atlas") => Some(Style::XmlAtlas),
                             Some("classic") => Some(Style::Classic),
+                            Some("native") => Some(Style::Native),
                             Some(name) if name.ends_with(".toml") => {
                                 Some(Style::File(name.to_owned()))
                             }
@@ -787,6 +794,11 @@ mod tests {
         assert!(!text.contains("light_style"));
         assert_eq!(Settings::from_text(&text).style, file.style);
         assert_eq!(file.style.file_label(), Some("Größe \"2\""));
+        let native = Settings {
+            style: Style::Native,
+            ..Settings::default()
+        };
+        assert_eq!(Settings::from_text(&native.to_text()).style, Style::Native);
         let wrong = "[view]\nstyle = \"Größe\"\n";
         assert_eq!(Settings::from_text(wrong).style, Style::XmlAtlas);
     }

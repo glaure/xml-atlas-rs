@@ -36,6 +36,7 @@ mod lang_generate;
 mod macos_open;
 mod menu_keys;
 mod merge_view;
+mod native;
 mod nav;
 mod problems_panel;
 mod ref_preview;

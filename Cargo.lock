@@ -5989,6 +5989,7 @@ dependencies = [
  "sys-locale",
  "toml",
  "ureq",
+ "winreg",
  "xml-atlas-engine",
  "xml-atlas-mcp",
  "zbus",

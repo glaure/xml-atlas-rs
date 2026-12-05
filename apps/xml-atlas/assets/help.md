@@ -278,8 +278,10 @@ the system's language.
 ## Themes
 
 A theme is a mode and a style. The mode, Follow system, Light or Dark, picks light or dark;
-the style picks how each looks: XML Atlas (the default), Classic as in 1.0, or a theme file
-of your own. Both are in View > Theme and in Settings > Appearance.
+the style picks how each looks: XML Atlas (the default), Classic as in 1.0, Native, or a
+theme file of your own. Native looks like your system: Windows 11, macOS, KDE's Breeze or
+GNOME's Adwaita, and takes the system's accent colour for the selection on Windows and Linux.
+Both are in View > Theme and in Settings > Appearance.
 
 View > Theme > Save a copy of this theme writes the theme shown to a file in the themes
 folder, `themes/` next to `settings.toml`, chooses it and opens the folder. Edit the file in
@@ -297,6 +299,10 @@ The file has a `[light]` and a `[dark]` part. Each line gives a colour by name, 
 - The views: `selected_element`, `marked_item`, `marked_item_outline`, `text_selection`,
   `hatch` (grid cells a row lacks), `active_view` (the split text), and `added`, `removed`,
   `changed` (a comparison).
+
+A `[shape]` part, the same for light and dark, gives corners and spacing in pixels from 0
+to 24: `corner_radius`, `window_corner_radius`, `item_spacing_x`, `item_spacing_y`,
+`button_padding_x` and `button_padding_y`.
 
 A colour left out is XML Atlas's, and the selection's shades follow your `selection`. A line
 that cannot be read is left out, and the status bar says which.

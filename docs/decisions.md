@@ -1155,6 +1155,26 @@ TEXT-10, TEXT-16 to TEXT-22 in `docs/spec/text.md`.
     system's look, and a theme file can carry another; Windows' own accent as the window
     border: the title bar is the system's already.
 
+- **Built, step 4.1 (2026-12-05):** `apps/xml-atlas/src/native.rs` holds the four looks,
+  each a light and a dark palette and a shape; `theme.rs` gained `Shape`, the `[shape]`
+  part and the spacing handed to egui; `system_theme.rs` reads Windows' accent from the
+  registry (`winreg`, already built for the Windows resource file) and the portal's
+  `accent-color` on Linux. Found while building:
+  - The accent never needs to be made lighter or darker: black or white text has at least
+    4.58:1 on any colour, as the two read equally at a luminance of about 0.18. The test
+    checks every grey and a grid of colours.
+  - The text selection, behind syntax colours, cannot be the full accent: it is the accent
+    tinted into the view, 30% at most, less where a syntax colour would drop below 3:1 on
+    it (a yellow accent in dark).
+  - The dark syntax colours are those of Dark with a lighter tag, comment and punctuation,
+    so that every Native variant passes WIN-7 with no exemption.
+
+  Measured (release, Windows): reading the accent from the registry, a median of 17 µs,
+  at start and when the window gets the focus back; building both Native themes, 4 µs,
+  when the accent changes. Not yet done: the owner's look at each variant in the running
+  program (WIN-16), before a release. The Linux portal code is compiled and tested by CI
+  only; the development machine is Windows.
+
 ## D30: Telling the user about a newer version (PKG-7)
 
 - **Problem:** PKG-7 is planned but not built. Users do not learn that a newer version

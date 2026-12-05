@@ -179,7 +179,7 @@ Claude Code などのエージェントは、Model Context Protocol (MCP) を通
 
 ## テーマ
 
-テーマはモードとスタイルの組み合わせです。モード (システムに従う、ライト、ダーク) でライトかダークかを選び、スタイルでそれぞれの見た目を選びます。スタイルは XML Atlas (既定)、1.0と同じクラシック、または自分のテーマファイルです。どちらも 表示 > テーマ と 設定 > 外観 にあります。
+テーマはモードとスタイルの組み合わせです。モード (システムに従う、ライト、ダーク) でライトかダークかを選び、スタイルでそれぞれの見た目を選びます。スタイルは XML Atlas (既定)、1.0と同じクラシック、ネイティブ、または自分のテーマファイルです。ネイティブはシステムに合わせた見た目 (Windows 11、macOS、KDE の Breeze、GNOME の Adwaita) になり、Windows と Linux ではシステムのアクセントカラーを選択範囲に使います。どちらも 表示 > テーマ と 設定 > 外観 にあります。
 
 表示 > テーマ > このテーマのコピーを保存 は、表示中のテーマを `settings.toml` の隣にあるテーマフォルダー `themes/` にファイルとして書き出し、そのファイルを選んでフォルダーを開きます。ファイルはテキストエディターで編集します。XML Atlas に戻ると、ファイルが読み直されます。ファイル名がスタイルの名前になります。表示 > テーマ > テーマフォルダーを開く でフォルダーを開きます。
 
@@ -188,6 +188,8 @@ Claude Code などのエージェントは、Model Context Protocol (MCP) を通
 - ウィンドウ: `panel` (メニュー、ツールバー、ステータスバー、ダイアログ)、`view` (ツリー、グリッド、セルペイン、テキスト)、`stripes`、`field` (入力欄)、`separator`、`text`、`weak_text`、`button`、`button_hover`、`button_active`、`selection`、`selection_text`、`link`、`warning`、`error`。
 - テキスト内の XML とツリーのアイコン: `code`、`tag`、`attribute_name`、`attribute_value`、`comment`、`punctuation`。
 - ビュー: `selected_element`、`marked_item`、`marked_item_outline`、`text_selection`、`hatch` (行にないグリッドのセル)、`active_view` (分割したテキスト)、および `added`、`removed`、`changed` (比較)。
+
+`[shape]` の部分はライトとダークに共通で、角と間隔を 0 から 24 までのピクセルで指定します: `corner_radius`、`window_corner_radius`、`item_spacing_x`、`item_spacing_y`、`button_padding_x`、`button_padding_y`。
 
 指定のない色は XML Atlas の色になり、選択範囲の濃淡は指定した `selection` に合わせて変わります。読み取れない行は使われず、どの行かがステータスバーに表示されます。
 

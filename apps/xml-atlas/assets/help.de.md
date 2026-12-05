@@ -321,8 +321,10 @@ die Sprache des Systems.
 
 Ein Farbschema besteht aus Modus und Stil. Der Modus, Wie das System, Hell oder Dunkel, wählt
 hell oder dunkel; der Stil, wie beides aussieht: XML Atlas (die Vorgabe), Klassisch wie in
-1.0 oder eine eigene Farbschema-Datei. Beides steht unter Ansicht > Farbschema und unter
-Einstellungen > Darstellung.
+1.0, wie das Betriebssystem oder eine eigene Farbschema-Datei. „Wie das Betriebssystem“
+sieht aus wie Ihr System: Windows 11, macOS, Breeze von KDE oder Adwaita von GNOME, und nimmt
+unter Windows und Linux die Akzentfarbe des Systems für die Auswahl. Beides steht unter
+Ansicht > Farbschema und unter Einstellungen > Darstellung.
 
 Ansicht > Farbschema > Eine Kopie dieses Farbschemas speichern schreibt das gezeigte
 Farbschema in eine Datei im Ordner der Farbschemas, `themes/` neben `settings.toml`, wählt
@@ -342,6 +344,10 @@ eine Farbe beim Namen, als `"#rrggbb"` oder mit Transparenz als `"#rrggbbaa"`:
 - Die Ansichten: `selected_element`, `marked_item`, `marked_item_outline`,
   `text_selection`, `hatch` (Rasterzellen, die einer Zeile fehlen), `active_view` (der
   geteilte Text) sowie `added`, `removed`, `changed` (ein Vergleich).
+
+Ein Teil `[shape]`, für Hell und Dunkel gleich, gibt Ecken und Abstände in Pixeln von 0 bis
+24 an: `corner_radius`, `window_corner_radius`, `item_spacing_x`, `item_spacing_y`,
+`button_padding_x` und `button_padding_y`.
 
 Eine fehlende Farbe kommt von XML Atlas, und die Abstufungen der Auswahl folgen Ihrer
 `selection`. Eine Zeile, die sich nicht lesen lässt, wird ausgelassen; die Statusleiste
