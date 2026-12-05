@@ -1131,6 +1131,30 @@ TEXT-10, TEXT-16 to TEXT-22 in `docs/spec/text.md`.
   folder and 1.9 ms with 20 files (`theme_files_cost`). It is read again only when the
   window gets the focus back.
 
+- **Step 4 revised (owner, 2026-12-05):** step 4 is split in three, each a pull request:
+  1. *Native* on every system: colours, corner rounding and spacing, and the accent colour
+     on Windows and Linux (WIN-16), with a `[shape]` part in theme files (WIN-10). macOS
+     gets its colours and shape with the system blue.
+  2. The accent colour on macOS: reading `NSColor.controlAccentColor`'s components may need
+     `unsafe`, so a decision of its own first (`AGENTS.md`), and a test on a Mac, which
+     the development machine is not.
+  3. The system's UI font for Native: it changes the width of every menu and label, needs
+     egui's bundled fonts behind it for Japanese and symbols, and may cost startup time,
+     so it is measured on its own.
+
+  Proposed for review:
+  - Which look is decided by the system at start; Linux picks Breeze on KDE and Adwaita
+    on every other desktop, as GNOME's look is the common ground of GTK desktops.
+  - The shape is one for light and dark, so it is a part of its own in a file, `[shape]`,
+    not a copy in `[light]` and `[dark]`.
+  - The accent is adjusted to reach 4.5:1 with the selection's text, because a system's
+    accent may be a light yellow; the selection's text is black or white.
+  - Windows' accent is read again when the window gets the focus back, as the theme files
+    are; listening for the registry's change would need a thread or `unsafe` for little.
+  - Not chosen: the looks as styles of their own (*Windows 11* on Linux): Native is the
+    system's look, and a theme file can carry another; Windows' own accent as the window
+    border: the title bar is the system's already.
+
 ## D30: Telling the user about a newer version (PKG-7)
 
 - **Problem:** PKG-7 is planned but not built. Users do not learn that a newer version

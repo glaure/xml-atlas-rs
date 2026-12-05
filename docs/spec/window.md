@@ -106,10 +106,7 @@ How the views are laid out, and how the window looks.
   variant; the mode picks which one shows. The styles, in this order:
   - *XML Atlas*, the default: Soft grey (WIN-8) and today's Dark.
   - *Classic, as in 1.0*: 1.0's Light and today's Dark.
-  - *Native* (D29 step 4, later): it looks like the system it runs on (Windows 11, macOS,
-    GNOME, KDE) as far as egui allows: colours, rounding, spacing, the system's UI font, and
-    the system's accent colour for the selection and focus, followed while running. Its
-    colours are our own choice; nothing of the systems' is copied.
+  - *Native* (WIN-16): it looks like the system it runs on.
   - Each theme file (WIN-10), by its file name without `.toml`, in alphabetical order.
 
   The style replaces *Light style* (owner, 2026-12-05): a saved `light_style = "classic"`
@@ -148,6 +145,39 @@ How the views are laid out, and how the window looks.
   the focus back: a new file is a new style, a changed one is read again and shown at once,
   and when the chosen file is gone the style is XML Atlas, with a warning in the log. Files
   are read then, never per frame. The help (WIN-4) describes the file.
+  `[planned]` With WIN-16 a file also has a `[shape]` part, the same for light and dark,
+  with whole pixels from 0 to 24: `corner_radius` (buttons, fields, list rows),
+  `window_corner_radius` (menus, dialogs, tooltips), `item_spacing_x`, `item_spacing_y`
+  (between widgets) and `button_padding_x`, `button_padding_y` (inside a button). A number
+  out of range or missing comes from the XML Atlas style, which keeps egui's own shape, as
+  Classic does. *Save a copy of this theme* writes `[shape]` too.
+- **WIN-16** `[planned]` *Native*, a style (WIN-9) that looks like the system it runs on,
+  as far as egui allows (`docs/decisions.md`, D29). Which system is decided at start:
+  Windows gives *Windows 11*, macOS *macOS*, and Linux *Breeze* when `XDG_CURRENT_DESKTOP`
+  names KDE, else *Adwaita* (GNOME and every other desktop). Each has a light and a dark
+  variant and a shape (WIN-10's `[shape]`): its colours, corner rounding and spacing. They
+  are our own choice, made by looking at the system and its published design guidelines
+  (Fluent for Windows 11, Apple's Human Interface Guidelines, the GNOME and KDE guidelines);
+  nothing of the systems' is copied, and no asset of theirs is used. The owner looks at
+  each in the running program before it is released, as for WIN-8. Every Native variant
+  passes WIN-7's contrast check with no exemption.
+
+  The system's accent colour fills the selection and what follows it (the selected
+  element, the marked item, the text selection, the active view, the focus), followed while
+  running:
+  - Windows: `AccentColor` in `HKCU\Software\Microsoft\Windows\DWM`, read at start and
+    when the window gets the focus back.
+  - Linux: `accent-color` in the settings portal's `org.freedesktop.appearance`, read and
+    followed by the thread that follows light and dark (WIN-2). GNOME 47 and KDE Plasma 6
+    answer it; a value outside 0 to 1 is none.
+  - macOS: the system blue; reading the accent colour needs its own decision first, as it
+    may need `unsafe` (owner, 2026-12-05).
+
+  Without an accent colour, the variant's own blue. An accent is made lighter in a light
+  variant and darker in a dark one until the text on it has 4.5:1 (WIN-7); the selection's
+  text is black or white, whichever reads better. Native's example in Settings (WIN-12)
+  shows this system's variant with the current accent. The system's UI font is not part of
+  this; it comes in a step of its own (owner, 2026-12-05).
 - **WIN-11** `[built]` *File > Settings…* (Ctrl+,; Cmd+, on macOS) opens a window with
   every remembered setting (WIN-3), in sections: *Appearance* (theme mode, style, the
   font of text, tree and grid, the toolbar), *Localization* (the language, LANG-6),
@@ -266,8 +296,12 @@ How the views are laid out, and how the window looks.
   then Drill Up and Drill Down on the toolbar: the selection goes to the parent and back.
   Select text, Copy and Paste on the toolbar: pasted at the cursor.
 - Choose Style Native with Follow system, switch the desktop between light and dark: the
-  window follows, in Native's variants. Change the system's accent colour: the selection
-  takes it.
+  window follows, in Native's variants. On Windows or on GNOME 47, change the system's
+  accent colour to a yellow and go back to the window: the selection takes it, and selected
+  text can still be read. On KDE, Native is Breeze; on GNOME, Adwaita.
+- Save a copy of Native, set `corner_radius = 0` in its `[shape]` part: buttons and fields
+  have square corners. Write `corner_radius = 99`: the corners are as in XML Atlas, and the
+  status bar names the line.
 - With a settings file from before WIN-9 that has `light_style = "classic"`, start: the
   style is Classic, and the light window looks as in 1.0.
 - In Light mode, View > Theme > Save a copy of this theme: a file `XML Atlas copy.toml`
