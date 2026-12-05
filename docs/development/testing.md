@@ -66,6 +66,29 @@ save as they were. To add a file, see the
 [recipe](recipes.md#a-new-corpus-file). `.gitattributes` marks the folder `-text`, so git
 never changes the files' line endings.
 
+## Damaged input
+
+A damaged file is a problem to report, never a crash or a hang: XML Atlas opens files from
+anywhere, and typing passes through broken states. `crates/engine/tests/hostile.rs` damages
+every corpus file in every way it knows: cut short at every byte, each byte replaced by
+bytes the scanner treats specially, each bit flipped, and characters typed or deleted at
+every place, so the incremental index sees them too. It also damages XPath expressions the
+same way. Each damaged input goes through what the views and commands do with a document:
+every node, the tree, the grid of every element, the lines, problems, Format, Compact, XPath
+and the commands. A case that panics is listed by file, damage and panic message; a sweep
+that runs past its deadline fails, naming the cases that were running.
+
+The damage is systematic, so a failure repeats on every run. A normal run takes every fourth
+of its 70 000 cases, still every kind of damage at every place; after a change to the parser,
+the index or the edit path, run them all:
+
+```sh
+XML_ATLAS_HOSTILE=full cargo test -p xml-atlas-engine --test hostile
+```
+
+A panic the sweep finds is fixed with a named test of its own next to the code, as for
+any bug. A new corpus file is swept without further work.
+
 ## Tests that check against a full rebuild
 
 Incremental code is checked against the slow, obvious way. `Index::update` is checked

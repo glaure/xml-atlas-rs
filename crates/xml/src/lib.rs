@@ -112,8 +112,10 @@ impl Node {
         self.start as usize..self.end as usize
     }
 
+    /// The element's name; an empty range inside the node for other kinds. The document node
+    /// of an empty source has no byte after its start, so the name can't start there.
     pub fn name_span(&self) -> Range<usize> {
-        let s = self.start as usize + 1;
+        let s = (self.start as usize + 1).min(self.end as usize);
         s..s + self.name_len as usize
     }
 }
@@ -1469,6 +1471,15 @@ mod tests {
   <note><![CDATA[a < b]]></note>
 </catalog>
 "#;
+
+    /// A node that is not an element has an empty name, also the document node of an empty
+    /// file, which has no byte after its start (found by the engine's hostile-input sweep).
+    #[test]
+    fn the_document_node_of_an_empty_file_has_an_empty_name() {
+        for src in [&b""[..], b"\xEF\xBB\xBF", b"<r/>"] {
+            assert_eq!(index(src).name(src, ROOT), b"", "{src:?}");
+        }
+    }
 
     /// Bytes that are not UTF-8 are reported where they are, not at the start of the file.
     #[test]
