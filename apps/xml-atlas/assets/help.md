@@ -165,6 +165,9 @@ Format and Diagram. Resting the pointer on a button names it. View > Toolbar hid
   open up to it.
 - Ignore comments and Ignore processing instructions, above the texts, leave those out and
   compare again.
+- Scroll together, on by default, keeps both sides at the same place: scrolling one text
+  scrolls the other, and an element chosen in one tree is chosen in the other too. Where a
+  part is only on one side, the other side waits while it passes.
 - Take from the other side makes the chosen difference in your document as it is there;
   Take all takes every difference in one step. Only your document changes: the other file or
   revision is only read. Each take can be undone, and the comparison follows your document.

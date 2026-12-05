@@ -1649,9 +1649,11 @@ impl App {
         let lang = self.lang();
         let font = self.settings.text_font.font_id();
         let (format, wrap) = (self.settings.format, self.settings.word_wrap);
+        // A copy, since the closure cannot borrow `self`: written back below (DIFF-46).
+        let mut together = self.settings.compare_scroll_together;
         let mut show = |state: &mut cv::State, docs: &crate::tabs::Tabs<Open>| {
             follow_tabs(&ctx, state, docs);
-            cv::show(ui, state, lang, &format, wrap, &font)
+            cv::show(ui, state, lang, &format, wrap, &font, &mut together)
         };
         // Asked here: the menu or a tab click may have changed the tab this frame.
         let i = self.docs.active_index();
@@ -1678,6 +1680,7 @@ impl App {
         } else {
             return false;
         };
+        self.settings.compare_scroll_together = together;
         match request {
             cv::Request::None | cv::Request::Close => {}
             cv::Request::Take(into) => self.take_difference(false, into),
@@ -5016,7 +5019,7 @@ mod tests {
                 let mut out = ctx.run_ui(input, |ui| {
                     let font = egui::FontId::monospace(13.0);
                     let format = FormatOptions::default();
-                    show(ui, &mut state, Lang::De, &format, false, &font);
+                    show(ui, &mut state, Lang::De, &format, false, &font, &mut true);
                 });
                 out.textures_delta.clear();
                 texts = drawn_texts(out.shapes);

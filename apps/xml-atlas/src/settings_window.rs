@@ -881,6 +881,8 @@ mod tests {
             update_shown: changed.update_shown,
             find: changed.find,
             recent: changed.recent.clone(),
+            // A switch of the compare view, remembered as Find's are (DIFF-46).
+            compare_scroll_together: changed.compare_scroll_together,
             ..Settings::default()
         };
         assert_eq!(reset, expected);
@@ -920,6 +922,7 @@ mod tests {
             },
             agents: true,
             schemas: false,
+            compare_scroll_together: false,
             update_check: false,
             update_last: Some(1_800_000_000),
             update_shown: Some(crate::update::Version(1, 2, 0)),

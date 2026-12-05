@@ -622,6 +622,43 @@ pub fn show(
     resp
 }
 
+/// Where the view is scrolled to, in lines: the top line, and how far down that line the
+/// view is as a fraction, by its rows with word wrap. For views that scroll together
+/// (DIFF-46).
+pub fn position(open: &mut Open) -> f64 {
+    let s = open.text.scroll;
+    let row_h = open.text.row_h.max(1.0);
+    let line_h = if open.text.wrapped && s.top < open.doc.line_count() {
+        open.text.wrap.rows(&open.doc, s.top).max(1) as f32 * row_h
+    } else {
+        row_h
+    };
+    s.top as f64 + (s.px / line_h).clamp(0.0, 1.0) as f64
+}
+
+/// Scrolls the view to `at`, a [`position`]. Without word wrap as far as the end allows;
+/// with it the next frame keeps the view from going past the end.
+pub fn set_position(open: &mut Open, at: f64) {
+    let total = open.doc.line_count();
+    let at = at.clamp(0.0, total.saturating_sub(1) as f64);
+    let top = at.floor() as usize;
+    let part = (at - top as f64) as f32;
+    let row_h = open.text.row_h.max(1.0);
+    if open.text.wrapped {
+        let line_h = open.text.wrap.rows(&open.doc, top).max(1) as f32 * row_h;
+        open.text.scroll = RowScroll {
+            top,
+            px: part * line_h,
+        };
+    } else {
+        let max_top = RowScroll::max_top(total, open.text.rows.len());
+        open.text.scroll.to(top, max_top);
+        if top < max_top {
+            open.text.scroll.px = part * row_h;
+        }
+    }
+}
+
 /// Scrolling without word wrap: by whole lines and the pixels of the top one out of sight
 /// (TEXT-8). Jumps, the cursor, the wheel and the bar move the view; Shift+wheel moves it
 /// sideways.
