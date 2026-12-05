@@ -56,6 +56,8 @@ pub const MOVE_DOWN: KeyboardShortcut = alt_shift(Key::ArrowDown);
 pub const EDIT: KeyboardShortcut = plain(Key::F2);
 pub const DELETE: KeyboardShortcut = plain(Key::Delete);
 pub const DUPLICATE: KeyboardShortcut = command(Key::D);
+/// Tools > Compare tabs (DIFF-43); Ctrl+Shift+D is View > Diagram.
+pub const COMPARE_TABS: KeyboardShortcut = command_shift(Key::M);
 /// Open the grid's marked row or cell.
 pub const ENTER: KeyboardShortcut = plain(Key::Enter);
 pub const GO_TO_REFERENCE: KeyboardShortcut = plain(Key::F12);

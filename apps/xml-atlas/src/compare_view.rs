@@ -71,6 +71,7 @@ pub struct Running {
     left_name: String,
     right_name: String,
     target: Target,
+    also: Option<Target>,
 }
 
 struct Built {
@@ -88,6 +89,9 @@ pub struct Compare {
     left_name: String,
     right_name: String,
     pub target: Target,
+    /// The other side's tab, when both sides are open tabs (DIFF-44): followed as the
+    /// target is, but a take goes into the target only.
+    pub also: Option<Target>,
     /// The difference to choose when the comparison after a take is there (DIFF-19).
     then_select: Option<usize>,
     /// The list shows this row on the next frame.
@@ -101,8 +105,8 @@ pub struct Compare {
 /// What comparing again gives.
 struct Again {
     result: Comparison,
-    /// The document's side read anew, with the tab's revision it was read at.
-    document: Option<(Box<Document>, u64)>,
+    /// The sides read anew from their tabs, each with the tab's revision it was read at.
+    documents: Vec<(Side, Box<Document>, u64)>,
 }
 
 /// What the user asked of the view this frame.
@@ -151,12 +155,14 @@ impl Input {
 }
 
 /// Starts comparing `left` with `right`, each with the name the view shows for it (DIFF-8,
-/// DIFF-12). `target` says which of them is the tab's document.
+/// DIFF-12). `target` says which of them is the tab's document; `also`, the other side's
+/// tab when both are open tabs (DIFF-44).
 pub fn start(
     ctx: &egui::Context,
     (left_name, left): (String, Input),
     (right_name, right): (String, Input),
     target: Target,
+    also: Option<Target>,
 ) -> State {
     let (tx, rx) = channel();
     let ctx = ctx.clone();
@@ -184,6 +190,7 @@ pub fn start(
         left_name,
         right_name,
         target,
+        also,
     })
 }
 
@@ -198,6 +205,28 @@ impl State {
         }
     }
 
+    /// The tabs whose text it compares (DIFF-44): one, or both sides'.
+    pub fn tabs(&self) -> Vec<egui::Id> {
+        match self {
+            State::Running(run) => [Some(run.target), run.also]
+                .into_iter()
+                .flatten()
+                .map(|t| t.tab)
+                .collect(),
+            State::Shown(c) => c.tabs().collect(),
+            State::Failed { tab, .. } => vec![*tab],
+        }
+    }
+
+    /// The names of the left side and the right one.
+    pub fn names(&self) -> Option<(&str, &str)> {
+        match self {
+            State::Running(run) => Some((&run.left_name, &run.right_name)),
+            State::Shown(c) => Some((&c.left_name, &c.right_name)),
+            State::Failed { .. } => None,
+        }
+    }
+
     /// Takes the result when the thread is done.
     pub fn poll(&mut self, ctx: &egui::Context) {
         let State::Running(run) = self else { return };
@@ -207,7 +236,9 @@ impl State {
                     std::mem::take(&mut run.left_name),
                     std::mem::take(&mut run.right_name),
                 );
-                *self = State::Shown(Box::new(Compare::new(built, l, r, run.target)));
+                let mut c = Compare::new(built, l, r, run.target);
+                c.also = run.also;
+                *self = State::Shown(Box::new(c));
             }
             Ok(Err(why)) => {
                 *self = State::Failed {
@@ -232,7 +263,8 @@ impl Compare {
     fn new(built: Built, left_name: String, right_name: String, target: Target) -> Self {
         let (lm, rm) = (marks(&built.result, true), marks(&built.result, false));
         let side = |doc: Document, name: &str, marks: Vec<Mark>| {
-            let mut open = Open::new(doc, egui::Id::unique(name));
+            // Its own ids: egui keeps the trees' scrolling under them (DIFF-9).
+            let mut open = Open::new(doc, crate::app::fresh_id(name));
             open.read_only = true;
             open.diff_marks = marks;
             open
@@ -245,6 +277,7 @@ impl Compare {
             left_name,
             right_name,
             target,
+            also: None,
             then_select: None,
             reveal: false,
             options: DiffOptions::default(),
@@ -252,13 +285,37 @@ impl Compare {
         }
     }
 
-    /// The tab's document is `doc` now: when its text is not the one compared, reads and
-    /// compares it again (DIFF-19). Call every frame; it costs nothing while nothing
-    /// changed.
-    pub fn follow(&mut self, ctx: &egui::Context, doc: &Document) {
-        if self.pending.is_none() && doc.revision() != self.target.revision {
-            self.compare_again(ctx, Some((Arc::clone(&doc.src), doc.revision())));
+    /// The tabs' documents, as `doc` finds them by their id, are as they are now: a side
+    /// whose text is not the one compared is read and compared again (DIFF-19, DIFF-44).
+    /// Call every frame; it costs nothing while nothing changed.
+    pub fn follow<'a>(
+        &mut self,
+        ctx: &egui::Context,
+        doc: impl Fn(egui::Id) -> Option<&'a Document>,
+    ) {
+        if self.pending.is_some() {
+            return;
         }
+        let texts: Vec<_> = [Some(self.target), self.also]
+            .into_iter()
+            .flatten()
+            .filter_map(|t| {
+                let d = doc(t.tab).filter(|d| d.revision() != t.revision)?;
+                Some((t.side, Arc::clone(&d.src), d.revision()))
+            })
+            .collect();
+        if !texts.is_empty() {
+            self.compare_again(ctx, texts);
+        }
+    }
+
+    /// The tabs this comparison holds the text of: the target's and, for two tabs, the
+    /// other one's.
+    pub fn tabs(&self) -> impl Iterator<Item = egui::Id> {
+        [Some(self.target), self.also]
+            .into_iter()
+            .flatten()
+            .map(|t| t.tab)
     }
 
     /// The edit for the tab's document that takes the chosen difference, or all of them
@@ -308,10 +365,10 @@ impl Compare {
         }
     }
 
-    /// Compares again on a thread, with the options as they are now (DIFF-4) and, when
-    /// `text` is given, with the tab's new text on the document's side; the old result stays
-    /// until the new one is there.
-    fn compare_again(&mut self, ctx: &egui::Context, text: Option<(Arc<Vec<u8>>, u64)>) {
+    /// Compares again on a thread, with the options as they are now (DIFF-4) and with the
+    /// tabs' new `texts`, each for its side, at a revision; the old result stays until the
+    /// new one is there.
+    fn compare_again(&mut self, ctx: &egui::Context, texts: Vec<(Side, Arc<Vec<u8>>, u64)>) {
         let (tx, rx) = channel();
         let (ls, li) = (
             Arc::clone(&self.left.doc.src),
@@ -322,23 +379,24 @@ impl Compare {
             Arc::clone(&self.right.doc.index),
         );
         let (options, ctx) = (self.options, ctx.clone());
-        let side = self.target.side;
         std::thread::spawn(move || {
-            let document = text.map(|(text, revision)| {
-                let doc = Document::from_utf8(text.as_ref().clone());
-                (Box::new(doc), revision)
-            });
-            let new = document.as_ref().map(|(d, _)| (&d.src, &d.index));
-            let (ls, li) = match new {
-                Some(new) if side == Side::Left => new,
-                _ => (&ls, &li),
+            let documents: Vec<_> = texts
+                .into_iter()
+                .map(|(side, text, revision)| {
+                    let doc = Document::from_utf8(text.as_ref().clone());
+                    (side, Box::new(doc), revision)
+                })
+                .collect();
+            let new = |side| {
+                documents
+                    .iter()
+                    .find(|(s, ..)| *s == side)
+                    .map(|(_, d, _)| (&d.src, &d.index))
             };
-            let (rs, ri) = match new {
-                Some(new) if side == Side::Right => new,
-                _ => (&rs, &ri),
-            };
+            let (ls, li) = new(Side::Left).unwrap_or((&ls, &li));
+            let (rs, ri) = new(Side::Right).unwrap_or((&rs, &ri));
             let result = compare_indexed(ls, li, rs, ri, &options);
-            let _ = tx.send(Again { result, document });
+            let _ = tx.send(Again { result, documents });
             ctx.request_repaint();
         });
         self.pending = Some(rx);
@@ -348,11 +406,13 @@ impl Compare {
     fn poll_again(&mut self, ctx: &egui::Context) {
         let Some(rx) = &self.pending else { return };
         match rx.try_recv() {
-            Ok(Again { result, document }) => {
+            Ok(Again { result, documents }) => {
                 self.pending = None;
-                let followed = document.is_some();
-                if let Some((fresh, revision)) = document {
-                    let open = match self.target.side {
+                // A take is followed by its target's tab changing (DIFF-19).
+                let target = self.target.side;
+                let followed = documents.iter().any(|(side, ..)| *side == target);
+                for (side, fresh, revision) in documents {
+                    let open = match side {
                         Side::Left => &mut self.left,
                         Side::Right => &mut self.right,
                     };
@@ -361,7 +421,14 @@ impl Compare {
                         doc.reload_from(*fresh);
                         true
                     });
-                    self.target.revision = revision;
+                    for t in [Some(&mut self.target), self.also.as_mut()]
+                        .into_iter()
+                        .flatten()
+                    {
+                        if t.side == side {
+                            t.revision = revision;
+                        }
+                    }
                 }
                 self.left.diff_marks = marks(&result, true);
                 self.right.diff_marks = marks(&result, false);
@@ -392,12 +459,16 @@ impl Compare {
         self.selected = Some(i);
         self.reveal = true;
         for (open, range) in [(&mut self.left, &d.left), (&mut self.right, &d.right)] {
-            // A part that is only on the other side has no place here (DIFF-9).
+            // A part that is only on the other side has nothing to mark here; the side goes
+            // to where it would be, after the sibling before it (DIFF-9).
             open.mark = range.as_ref().map(|r| r.start as u64..r.end as u64);
-            if let Some(r) = range {
-                open.text.scroll_to = Some(r.start as u64);
-                reveal_in_tree(open, r.start as u64);
-            }
+            let at = match (range, d.place) {
+                (Some(r), _) => r.start,
+                (None, Some(place)) => place.at.saturating_sub(1),
+                (None, None) => continue,
+            };
+            open.text.scroll_to = Some(at as u64);
+            reveal_in_tree(open, at as u64);
         }
     }
 
@@ -585,7 +656,7 @@ fn shown(
             );
             if options != c.options {
                 c.options = options;
-                c.compare_again(ui.ctx(), None);
+                c.compare_again(ui.ctx(), Vec::new());
             }
             if c.pending.is_some() {
                 ui.spinner();
@@ -815,6 +886,7 @@ mod tests {
             ("a.xml".into(), Input::Bytes(Arc::new(b"<a/>".to_vec()))),
             ("b.xml".into(), Input::File(missing)),
             target(),
+            None,
         );
         for _ in 0..500 {
             state.poll(&ctx);
@@ -844,6 +916,7 @@ mod tests {
             ("a.xml".into(), Input::Bytes(left)),
             ("b.xml".into(), Input::File(path)),
             target(),
+            None,
         );
         for _ in 0..500 {
             state.poll(&ctx);
@@ -869,7 +942,7 @@ mod tests {
         let ctx = egui::Context::default();
         c.options.ignore_comments = true;
         c.options.ignore_processing_instructions = true;
-        c.compare_again(&ctx, None);
+        c.compare_again(&ctx, Vec::new());
         for _ in 0..500 {
             c.poll_again(&ctx);
             if c.pending.is_none() {
@@ -1011,6 +1084,7 @@ mod tests {
             ("a.xml".into(), Input::Bytes(Arc::new(tab.src.to_vec()))),
             ("b.xml".into(), Input::File(path)),
             target(),
+            None,
         );
         for _ in 0..500 {
             state.poll(&ctx);
@@ -1023,5 +1097,115 @@ mod tests {
             panic!("not done");
         };
         assert!(c.result.is_equal(), "{:?}", c.result.differences);
+    }
+
+    /// Orders 1 to 8599, on the right with one more, `id="99999"`, after order 17: one
+    /// difference, a part that is only on the right.
+    fn one_order_more() -> (String, String) {
+        let order = |i: usize| {
+            format!("  <order id=\"{i}\">\r\n    <name>Größe {i}</name>\r\n  </order>\r\n")
+        };
+        let mut left = String::from("\u{feff}<?xml version=\"1.0\"?>\r\n<orders>\r\n");
+        let mut right = left.clone();
+        for i in 1..8600 {
+            if i == 18 {
+                right.push_str(&order(99999));
+            }
+            left.push_str(&order(i));
+            right.push_str(&order(i));
+        }
+        left.push_str("</orders>\r\n");
+        right.push_str("</orders>\r\n");
+        (left, right)
+    }
+
+    /// Three frames of the view; the texts of the last with where they are.
+    fn draw(ctx: &egui::Context, state: &mut State) -> Vec<(egui::Rect, String)> {
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 820.0));
+        let mut texts = Vec::new();
+        for _ in 0..3 {
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| {
+                let font = egui::FontId::monospace(13.0);
+                show(ui, state, Lang::En, &FormatOptions::default(), false, &font);
+            });
+            out.textures_delta.clear();
+            texts = out
+                .shapes
+                .into_iter()
+                .filter_map(|s| match s.shape {
+                    egui::Shape::Text(t) => Some((
+                        t.galley.rect.translate(t.pos.to_vec2()),
+                        t.galley.text().to_owned(),
+                    )),
+                    _ => None,
+                })
+                .collect();
+        }
+        texts
+    }
+
+    /// Whether `part` is drawn on the `left` or the right side, right of the list.
+    fn on_side(texts: &[(egui::Rect, String)], left: bool, part: &str) -> bool {
+        texts
+            .iter()
+            .any(|(r, t)| (r.center().x < 640.0) == left && r.left() > 304.0 && t.contains(part))
+    }
+
+    /// A new comparison of the same two documents starts with its trees and texts at the top,
+    /// not where the one before was left: each view has ids of its own.
+    #[test]
+    fn a_new_comparison_starts_at_the_top() {
+        let ctx = egui::Context::default();
+        let (left, right) = one_order_more();
+        let mut first = State::Shown(Box::new(compared(&left, &right)));
+        draw(&ctx, &mut first);
+        let State::Shown(c) = &mut first else {
+            panic!()
+        };
+        c.step(1);
+        let texts = draw(&ctx, &mut first);
+        assert!(on_side(&texts, false, "id=\"99999\""), "{texts:?}");
+        let mut again = State::Shown(Box::new(compared(&left, &right)));
+        let texts = draw(&ctx, &mut again);
+        for side in [true, false] {
+            assert!(on_side(&texts, side, "id=\"1\""), "{side}: {texts:?}");
+            assert!(!on_side(&texts, side, "id=\"99999\""), "{side}: {texts:?}");
+        }
+    }
+
+    /// DIFF-9: a part that is only on one side brings the other side's tree and text to
+    /// where it would go there, after the order before it.
+    #[test]
+    fn a_part_on_one_side_brings_the_other_to_its_place() {
+        let ctx = egui::Context::default();
+        let (left, right) = one_order_more();
+        let mut state = State::Shown(Box::new(compared(&left, &right)));
+        draw(&ctx, &mut state);
+        let State::Shown(c) = &mut state else {
+            panic!()
+        };
+        c.step(1);
+        let texts = draw(&ctx, &mut state);
+        assert!(on_side(&texts, false, "<order id=\"99999\">"), "{texts:?}");
+        assert!(
+            on_side(&texts, true, "<order id=\"17\">"),
+            "the left text: {texts:?}"
+        );
+        assert!(
+            on_side(&texts, true, "id=\"17\""),
+            "the left tree: {texts:?}"
+        );
+        assert!(
+            !on_side(&texts, true, "id=\"1\""),
+            "still at the top: {texts:?}"
+        );
+        assert!(
+            on_side(&texts, true, "This is not in this document"),
+            "it still says so: {texts:?}"
+        );
     }
 }

@@ -313,6 +313,7 @@ mod tests {
                 Input::Bytes(Arc::new(std::fs::read(&file).unwrap())),
             ),
             target,
+            None,
         );
         for _ in 0..500 {
             state.poll(&ctx);

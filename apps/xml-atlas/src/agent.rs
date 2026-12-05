@@ -27,10 +27,11 @@ pub struct WindowDocs<'a> {
 }
 
 impl WindowDocs<'_> {
-    /// The tab with this number. The result of a merge is the user's to resolve: agents
-    /// do not see it (DIFF-37).
+    /// The tab with this number. The result of a merge is the user's to resolve, and a
+    /// comparison of two tabs has no document: agents see neither (DIFF-37, DIFF-44).
     fn index(&self, id: u64) -> Option<usize> {
-        self.docs.position(|o| o.number == id && o.merge.is_none())
+        self.docs
+            .position(|o| o.number == id && crate::app::comparable(o))
     }
 }
 
@@ -39,7 +40,7 @@ impl Documents for WindowDocs<'_> {
     /// thread (about a second per 100 MiB, D28).
     fn open(&mut self, path: &Path) -> std::io::Result<u64> {
         let open_already = self.docs.position(|o| {
-            if o.merge.is_some() {
+            if !crate::app::comparable(o) {
                 return false;
             }
             o.doc
@@ -77,7 +78,7 @@ impl Documents for WindowDocs<'_> {
     fn ids(&self) -> Vec<u64> {
         self.docs
             .iter()
-            .filter(|o| o.merge.is_none())
+            .filter(|o| crate::app::comparable(o))
             .map(|o| o.number)
             .collect()
     }
