@@ -132,7 +132,7 @@ leave *Compare with…* (DIFF-8) as it is.
   tab compares again, on a thread, as DIFF-19 does for one side. Comparing the same two tabs
   again goes to the comparison that is there. Everything else is as DIFF-9 to DIFF-11: the
   trees, the list, F8, the marks, the options, the texts read only.
-- **DIFF-45** `[planned]` Both sides are open documents, so a difference can be taken in
+- **DIFF-45** `[built]` Both sides are open documents, so a difference can be taken in
   either direction (DIFF-15 to DIFF-23): *Take from <right>* changes the left tab and *Take
   from <left>* the right one, and *Take all* has a button each way. A take is an edit of
   that tab, one undo step there, every other byte kept (rule 7); nothing is written to disk
@@ -477,10 +477,14 @@ DIFF-23, which change an open document.
       its own following both tabs (DIFF-42 to DIFF-44). Built, with tests in a window drawn
       without a display that Ctrl+click a tab and press Ctrl+Shift+M, use the tab's
       right-click menu and the Tools menu, edit each of the two tabs and close one; the
-      toolbar's button is not clicked by a test. Until step 3 a take goes into the left
-      tab, as DIFF-15 has it for one tab, and the right one is only read.
+      toolbar's button is not clicked by a test.
    3. Taking in both directions (DIFF-45): the engine already takes into either document;
-      the window's second pair of buttons and the undo of each tab.
+      the window's second pair of buttons and the undo of each tab. Built: with two tabs the
+      buttons are *Take from <right>* and *Take all from <right>*, then *Take from <left>*
+      and *Take all from <left>*, each pair with its arrows into its side. Tests click each
+      way in a window drawn without a display, with non-ASCII text, a byte order mark and
+      CRLF: the other tab is unchanged, Undo in the tab that took takes it back and the
+      comparison follows.
    4. Scrolling together (DIFF-46, DIFF-47), with a frame time measured on two 100 MiB
       files before and after.
 

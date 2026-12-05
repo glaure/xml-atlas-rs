@@ -974,3 +974,8 @@ why_choose_two_tabs = "Ctrl+クリックで 2 つ目のタブを選んでくだ�
 why_not_comparable_tab = "比較やマージは比較できません"
 why_no_other_tab = "ほかに開いているドキュメントがありません"
 why_no_document_here = "比較には独自のドキュメントがありません"
+
+# Taking in both directions (DIFF-45)
+compare_take_all_from = "{source} からすべて取り込む"
+compare_take_into_tip = "この違いを {target} で {source} と同じにします"
+compare_take_all_into_tip = "{source} のすべての違いを 1 つの手順で {target} に取り込みます"

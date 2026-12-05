@@ -92,8 +92,9 @@ pub struct Compare {
     /// The other side's tab, when both sides are open tabs (DIFF-44): followed as the
     /// target is, but a take goes into the target only.
     pub also: Option<Target>,
-    /// The difference to choose when the comparison after a take is there (DIFF-19).
-    then_select: Option<usize>,
+    /// The difference to choose when the comparison after a take into this side is there
+    /// (DIFF-19).
+    then_select: Option<(usize, Side)>,
     /// The list shows this row on the next frame.
     reveal: bool,
     /// What is left out of the comparison (DIFF-4).
@@ -114,10 +115,10 @@ struct Again {
 pub enum Request {
     None,
     Close,
-    /// Take the chosen difference into the document (DIFF-15).
-    Take,
-    /// Take every difference, as one step (DIFF-18).
-    TakeAll,
+    /// Take the chosen difference into the document on this side (DIFF-15, DIFF-45).
+    Take(Side),
+    /// Take every difference into the document on this side, as one step (DIFF-18).
+    TakeAll(Side),
 }
 
 /// Where one side's text comes from.
@@ -318,22 +319,36 @@ impl Compare {
             .map(|t| t.tab)
     }
 
-    /// The edit for the tab's document that takes the chosen difference, or all of them
-    /// (DIFF-16 to DIFF-18). It fits the text of [`Target::revision`].
-    pub fn take(&self, all: bool) -> Result<Edit, MergeError> {
+    /// The tab on `side` that takes change, if that side is one: the target, or for two
+    /// tabs either (DIFF-15, DIFF-45).
+    pub fn target_on(&self, side: Side) -> Option<Target> {
+        [Some(self.target), self.also]
+            .into_iter()
+            .flatten()
+            .find(|t| t.side == side)
+    }
+
+    /// The edit for the document on side `into` that takes the chosen difference, or all of
+    /// them, from the other side (DIFF-16 to DIFF-18, DIFF-45). It fits the text of that
+    /// side's [`Target::revision`].
+    pub fn take(&self, all: bool, into: Side) -> Result<Edit, MergeError> {
         let (left, right) = (&self.left.doc, &self.right.doc);
-        let side = self.target.side;
         match (all, self.selected) {
-            (true, _) => merge::take_all(left, right, &self.result, side),
-            (false, Some(i)) => merge::take(left, right, &self.result, side, i),
+            (true, _) => merge::take_all(left, right, &self.result, into),
+            (false, Some(i)) => merge::take(left, right, &self.result, into, i),
             (false, None) => Err(MergeError::Nothing),
         }
     }
 
-    /// A take was applied to the tab: the next difference is chosen once the view has
-    /// compared again (DIFF-19). The taken one is gone then, so the next has its number.
-    pub fn taken(&mut self, all: bool) {
-        self.then_select = if all { None } else { self.selected };
+    /// A take was applied to the tab on side `into`: the next difference is chosen once the
+    /// view has compared that tab again (DIFF-19). The taken one is gone then, so the next
+    /// has its number.
+    pub fn taken(&mut self, all: bool, into: Side) {
+        self.then_select = if all {
+            None
+        } else {
+            self.selected.map(|i| (i, into))
+        };
     }
 
     /// Why the chosen difference, or all of them, cannot be taken now, in the window's
@@ -357,11 +372,11 @@ impl Compare {
         }
     }
 
-    /// The name of the side that is not the tab's document (DIFF-15).
-    fn source_name(&self) -> &str {
-        match self.target.side {
-            Side::Left => &self.right_name,
-            Side::Right => &self.left_name,
+    /// The name of the side `side`.
+    fn name(&self, side: Side) -> &str {
+        match side {
+            Side::Left => &self.left_name,
+            Side::Right => &self.right_name,
         }
     }
 
@@ -408,9 +423,9 @@ impl Compare {
         match rx.try_recv() {
             Ok(Again { result, documents }) => {
                 self.pending = None;
-                // A take is followed by its target's tab changing (DIFF-19).
-                let target = self.target.side;
-                let followed = documents.iter().any(|(side, ..)| *side == target);
+                // A take is followed by its tab changing (DIFF-19).
+                let into = self.then_select.map(|(_, side)| side);
+                let followed = documents.iter().any(|(side, ..)| Some(*side) == into);
                 for (side, fresh, revision) in documents {
                     let open = match side {
                         Side::Left => &mut self.left,
@@ -438,7 +453,7 @@ impl Compare {
                 self.right.mark = None;
                 // The tab may have changed again meanwhile: the next frame follows.
                 ctx.request_repaint();
-                if followed && let Some(i) = self.then_select.take() {
+                if followed && let Some((i, _)) = self.then_select.take() {
                     let n = self.result.differences.len();
                     // After the last one comes the first, as for Next.
                     self.select(if i < n { i } else { 0 });
@@ -484,6 +499,14 @@ impl Compare {
             None => 0,
         };
         self.select(next as usize);
+    }
+}
+
+/// The side across from `side`.
+fn other(side: Side) -> Side {
+    match side {
+        Side::Left => Side::Right,
+        Side::Right => Side::Left,
     }
 }
 
@@ -605,34 +628,57 @@ fn shown(
             {
                 c.step(1);
             }
-            // Take from the other side, and Take all (DIFF-15, DIFF-22): no keys.
-            let source = c.source_name();
-            // The arrows point to the side that takes.
-            let to = c.target.side;
-            for (all, icon, label, tip, asked) in [
-                (
-                    false,
-                    Tool::Take(to),
-                    lang.compare_take(&shortened(source)),
-                    lang.compare_take_tip(source),
-                    Request::Take,
-                ),
-                (
-                    true,
-                    Tool::TakeAll(to),
-                    lang.compare_take_all().to_owned(),
-                    lang.compare_take_all_tip(source),
-                    Request::TakeAll,
-                ),
-            ] {
-                let why = c.why_not(lang, all);
-                let mut button =
-                    tool_icons::labelled(ui, why.is_none(), icon, &label).on_hover_text(tip);
-                if let Some(why) = why {
-                    button = button.on_disabled_hover_text(why);
+            // Take from the other side, and Take all (DIFF-15, DIFF-22): no keys. Into each
+            // side that is a tab, so both ways for two tabs (DIFF-45).
+            let two = c.also.is_some();
+            for to in [Side::Left, Side::Right] {
+                if c.target_on(to).is_none() {
+                    continue;
                 }
-                if button.clicked() {
-                    request = asked;
+                if two {
+                    ui.separator();
+                }
+                let source = c.name(other(to));
+                let (take_tip, all_label, all_tip) = if two {
+                    let into = c.name(to);
+                    (
+                        lang.compare_take_into_tip(into, source),
+                        lang.compare_take_all_from(&shortened(source)),
+                        lang.compare_take_all_into_tip(into, source),
+                    )
+                } else {
+                    (
+                        lang.compare_take_tip(source),
+                        lang.compare_take_all().to_owned(),
+                        lang.compare_take_all_tip(source),
+                    )
+                };
+                // The arrows point to the side that takes.
+                for (all, icon, label, tip, asked) in [
+                    (
+                        false,
+                        Tool::Take(to),
+                        lang.compare_take(&shortened(source)),
+                        take_tip,
+                        Request::Take(to),
+                    ),
+                    (
+                        true,
+                        Tool::TakeAll(to),
+                        all_label,
+                        all_tip,
+                        Request::TakeAll(to),
+                    ),
+                ] {
+                    let why = c.why_not(lang, all);
+                    let mut button =
+                        tool_icons::labelled(ui, why.is_none(), icon, &label).on_hover_text(tip);
+                    if let Some(why) = why {
+                        button = button.on_disabled_hover_text(why);
+                    }
+                    if button.clicked() {
+                        request = asked;
+                    }
                 }
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -708,8 +754,11 @@ fn shown(
                     (left, Side::Left, &c.left_name, &mut c.left),
                     (right, Side::Right, &c.right_name, &mut c.right),
                 ] {
-                    // Which side a take changes, and which is only read (DIFF-15).
-                    let title = if side == c.target.side {
+                    // Which side a take changes, and which is only read (DIFF-15); two tabs
+                    // both take change, and each is named by its tab (DIFF-45).
+                    let title = if c.also.is_some() {
+                        name.clone()
+                    } else if side == c.target.side {
                         lang.compare_side_document(name)
                     } else {
                         lang.compare_side_source(name)
