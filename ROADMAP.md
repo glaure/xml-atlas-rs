@@ -157,8 +157,8 @@ Decided 2026-11-22 (D37 to D41 in `docs/decisions.md`):
       Settings and Quit in the application menu (D55, WIN-18). Steps 1 and 2 are built and
       tested; the AppKit code is only compiled, never run. Left: the owner's look on a Mac,
       in each language (step 3), then WIN-18 is marked built
-- [ ] Layout: the preview's position, Text/Tree/Both in its header, folding problems, close
-      buttons on panes (D38)
+- [x] Layout: a ✕ in the corner of every view, one switch with View (D38 item 6, WIN-19)
+- [ ] Layout: the preview's position, Text/Tree/Both in its header, folding problems (D38)
 - [ ] Layout, later: the cell pane's position, maximize a pane and F6, pictures of the
       layouts in Settings (D38)
 - [x] References: rules files in the configuration folder, listed in Settings, each switched

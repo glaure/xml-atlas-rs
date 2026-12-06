@@ -309,8 +309,8 @@ How the views are laid out, and how the window looks.
     Find in element, Replace | Element> (Rename, Delete, Duplicate, Move up, Move down),
     which act on the selected element as its tree row's menu does (TREE-9), show it in the
     tree and give the tree the arrow keys.
-  - *View*: Layout> (Grid above text, Text above grid, Reset layout) | Grid, Diagram, Cell
-    pane | Attributes in the tree, Expand the tree on a click in the text, Collapse the tree
+  - *View*: Layout> (Grid above text, Text above grid, Reset layout) | Tree, Text, Grid,
+    Diagram, Cell pane, Preview, Preview tree, Problems (WIN-19) | Attributes in the tree, Expand the tree on a click in the text, Collapse the tree
     | Word wrap, Formatted view (TEXT-24) | Toolbar, Font, Theme> (Follow system, Light,
     Dark | the styles of WIN-9 | Save a copy of this theme, Open the themes folder).
   - *Navigate*: Drill Up, Drill Down | Go to reference target, Go to line | Next tab,
@@ -324,12 +324,13 @@ How the views are laid out, and how the window looks.
   reference target is greyed out while references are off or the file has no rules; whether
   the selection is a reference is said when it is chosen. The arrow keys move along the
   bar and into and out of the submenus (#167).
-- **WIN-19** `[planned]` Every view has a small ✕, always shown, in the corner of its header,
+- **WIN-19** `[built]` Every view has a small ✕, always shown, in the corner of its header,
   and closing a view is the same as switching it off in View (owner, 2026-12-06; D38, item 6).
   - **Which views:** the tree, the text, the grid, the cell pane, the diagram, the reference
     preview and its tree (REF-5, REF-10), the problems list (OPEN-13) and the XPath results
-    (XP-4). The text's own views already have a ✕ when there are several (TEXT-32); that one
-    stays, and closes one view of the split, not the text.
+    (XP-4). With several views of the text each has its ✕ in its header (TEXT-32) and it
+    closes that view; with one view the ✕ sits left of the split button and closes the text.
+    The XPath results' ✕ clears them; the next query brings them back.
   - **One switch.** The ✕ and the entry in View set the same setting, so they cannot differ:
     the ✕ unchecks the entry, and checking the entry brings the view back where it was, with
     the size it had. The setting is remembered (WIN-3).
@@ -344,6 +345,8 @@ How the views are laid out, and how the window looks.
   - **Keys and accessibility.** The ✕ has a tooltip with the view's name (*Close Grid*), in
     the window's language (LANG-1), and takes the keyboard like any button. Arrow keys go
     to a view that is shown, as when it is switched off in View today (WIN-1).
+  - **Settings.** Tree, Text and Problems are in Settings > Views as well, and *Reset to
+    defaults* brings them back.
   - **Cost.** A closed view costs nothing per frame, as one switched off in View does today
     (rule 2 of AGENTS.md).
 

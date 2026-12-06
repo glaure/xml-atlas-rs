@@ -346,6 +346,13 @@ pub fn show(
         if let Some(side) = split_button(ui, button, open.id, open.lang) {
             action = Some(Action::Split(side));
         }
+        // The text's own ✕, left of it (WIN-19): the last view closes the whole text.
+        let x = button.translate(vec2(-row_h - 2.0, 0.0));
+        let lang = open.lang;
+        let refused = (!open.text_closable).then(|| lang.why_last_view());
+        if crate::close_button::corner(ui, x, lang, lang.view_name_text(), refused) {
+            open.close_text_asked = true;
+        }
         return act(open, action);
     }
     let area = ui.available_rect_before_wrap();
@@ -949,10 +956,19 @@ mod tests {
         let ctx = egui::Context::default();
         let screen = Rect::from_min_size(Pos2::ZERO, vec2(600.0, 400.0));
         let mut open = lines(100);
+        // With one view the ✕ is the text's own (WIN-19): it asks to close the text.
+        let xs = draw(&ctx, screen, &mut open, vec![]);
+        assert_eq!(xs.len(), 1, "one view, the text's ✕");
+        click_at(&ctx, screen, &mut open, xs[0].center(), Modifiers::NONE);
+        assert!(std::mem::take(&mut open.close_text_asked));
+        open.text_closable = false;
+        let xs = draw(&ctx, screen, &mut open, vec![]);
+        click_at(&ctx, screen, &mut open, xs[0].center(), Modifiers::NONE);
         assert!(
-            draw(&ctx, screen, &mut open, vec![]).is_empty(),
-            "one view, no ✕"
+            !open.close_text_asked,
+            "greyed out while the tree is closed"
         );
+        open.text_closable = true;
         open.split_text(Side::Right);
         let xs = draw(&ctx, screen, &mut open, vec![]);
         assert_eq!(xs.len(), 2, "a ✕ in each header");

@@ -83,6 +83,10 @@ pub enum Item {
 /// The switches of the menus: each sets one thing to a new value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Toggle {
+    /// The tree, text and problems list of WIN-19.
+    Tree,
+    Text,
+    Problems,
     Attributes,
     ExpandOnClick,
     Grid,

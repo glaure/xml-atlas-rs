@@ -16,10 +16,12 @@ use xml_atlas_engine::{
     Reparsed, SaveError, StepName, Unencodable,
 };
 
+use crate::close_button;
 use crate::disk_watch::DiskWatch;
 use crate::installer::{self, Installer};
 use crate::keys;
 use crate::lang::Lang;
+use crate::menu_model::Toggle;
 use crate::merge_view;
 use crate::settings::{Layout, Settings, Style, ThemeChoice};
 use crate::sizes::Split;
@@ -283,6 +285,10 @@ pub struct Open {
     pub find_within: Option<NodeId>,
     /// The tree asked for the Find bar, to find in `find_within`.
     pub find_requested: bool,
+    /// Whether the text's ✕ may close it: not while the tree is closed (WIN-19).
+    pub text_closable: bool,
+    /// The text's ✕ was clicked (WIN-19); the app closes the text.
+    pub close_text_asked: bool,
     /// The last XPath query on this document and what it gave (D35).
     pub xpath: Option<crate::xpath_bar::Results>,
     /// The structure diagram (D36): its boxes, what is collapsed, zoom and position.
@@ -1817,6 +1823,10 @@ impl App {
             if !grid_shown && open.keys == Pane::Grid {
                 open.keys = Pane::Tree;
             }
+            // So does a closed tree (WIN-19): the grid, if it is shown.
+            if !self.settings.tree && open.keys == Pane::Tree && grid_shown {
+                open.keys = Pane::Grid;
+            }
             crate::nav::handle(ctx, open);
         }
     }
@@ -2800,6 +2810,8 @@ impl App {
                     .clicked()
                 {
                     problems_panel::go_to(open, i);
+                    // A closed list opens again (WIN-19).
+                    self.settings.problems = true;
                 }
             }
             if validation_status(ui, open, lang) {
@@ -3032,6 +3044,15 @@ impl eframe::App for App {
             }
         }
 
+        self.views(ui);
+    }
+}
+
+impl App {
+    /// The views of the active tab, or the compare or merge view, below the bars.
+    fn views(&mut self, ui: &mut Ui) {
+        let lang = self.lang();
+        let ctx = ui.ctx().clone();
         if self.compare_views(ui) || self.merge_views(ui) {
             return;
         }
@@ -3051,12 +3072,22 @@ impl eframe::App for App {
         // Reset layout, here or in Settings: what egui holds for this session goes too.
         crate::sizes::follow_reset(&ctx, &mut self.shown_panes, self.settings.panes);
         let frame = theme.view_frame(ui.style(), false);
+        let (show_tree, show_text) = (self.settings.tree, self.settings.text);
+        let last = Some(lang.why_last_view());
+        let mut close: Option<Toggle> = None;
         let panes = &mut self.settings.panes;
-        panes.show(ui, Split::Tree, Some(frame), |ui, _| {
-            let id = open.id;
-            crate::fonts::use_in_views(ui, view_font.as_ref());
-            ui.push_id(id, |ui| tree::show(ui, open, view_font.as_ref(), lang));
-        });
+        if show_tree {
+            panes.show(ui, Split::Tree, Some(frame), |ui, _| {
+                let id = open.id;
+                crate::fonts::use_in_views(ui, view_font.as_ref());
+                ui.push_id(id, |ui| tree::show(ui, open, view_font.as_ref(), lang));
+                let refused = if show_text { None } else { last };
+                if close_button::show(ui, lang, lang.view_name_tree(), refused) {
+                    close = Some(Toggle::Tree);
+                }
+            });
+        }
+        open.text_closable = show_tree;
         if std::mem::take(&mut open.find_requested) {
             self.find.open_within(open);
         }
@@ -3067,13 +3098,17 @@ impl eframe::App for App {
         let preview_tree = self.settings.shows_preview_tree();
         let show_diagram = self.settings.diagram;
         let show_grid = self.settings.grid;
+        let show_problems = self.settings.problems;
         let wrap = open.wraps(self.settings.word_wrap);
         let expand_on_click = self.settings.expand_on_text_click;
         let text_font = self.settings.text_font.font_id();
         let mut clipboard = None;
+        let mut clear_xpath = false;
+        // With the text closed the grid or the diagram takes its place (WIN-19).
+        let in_text_place = !show_text;
         egui::CentralPanel::default().show(ui, |ui| {
             let panes = &mut self.settings.panes;
-            if show_diagram {
+            if show_diagram && !in_text_place {
                 // In the grid's place (D36), with a height of its own per layout.
                 let split = match layout {
                     Layout::GridAbove => Split::DiagramAbove,
@@ -3081,11 +3116,10 @@ impl eframe::App for App {
                 };
                 let frame = theme.view_frame(ui.style(), false);
                 panes.show(ui, split, Some(frame), |ui, _| {
-                    crate::fonts::use_in_views(ui, view_font.as_ref());
-                    ui.push_id(open.id, |ui| crate::diagram::show(ui, open, lang));
+                    diagram_view(ui, open, view_font.as_ref(), lang, &mut close);
                 });
             }
-            if show_grid {
+            if show_grid && !in_text_place {
                 // Each layout has its own panel, so each remembers its own height.
                 let split = match layout {
                     Layout::GridAbove => Split::GridAbove,
@@ -3093,23 +3127,20 @@ impl eframe::App for App {
                 };
                 let frame = theme.view_frame(ui.style(), false);
                 panes.show(ui, split, Some(frame), |ui, panes| {
-                    crate::fonts::use_in_views(ui, view_font.as_ref());
-                    ui.push_id(open.id, |ui| {
-                        if cell_pane {
-                            let frame = theme.view_frame(ui.style(), false);
-                            panes.show(ui, Split::CellPane, Some(frame), |ui, _| {
-                                ui.push_id("cell-pane", |ui| crate::cell_pane::show(ui, open));
-                            });
-                        }
-                        egui::CentralPanel::default()
-                            .frame(theme.view_frame(ui.style(), true))
-                            .show(ui, |ui| crate::grid::show(ui, open, lang));
-                    });
+                    let at = GridAt {
+                        cell_pane,
+                        font: view_font.as_ref(),
+                        lang,
+                    };
+                    grid_views(ui, open, panes, &theme, at, &mut close);
                 });
             }
-            if !open.problems.is_empty() {
+            if show_problems && !open.problems.is_empty() {
                 panes.show(ui, Split::Problems, None, |ui, _| {
                     ui.push_id(open.id, |ui| problems_panel::show(ui, open));
+                    if close_button::show(ui, lang, lang.view_name_problems(), None) {
+                        close = Some(Toggle::Problems);
+                    }
                 });
             }
             if self.xpath.visible && crate::xpath_bar::has_results(open) {
@@ -3117,6 +3148,9 @@ impl eframe::App for App {
                 let frame = theme.view_frame(ui.style(), false);
                 panes.show(ui, Split::XPathResults, Some(frame), |ui, _| {
                     ui.push_id(open.id, |ui| crate::xpath_bar::show_results(ui, open));
+                    if close_button::show(ui, lang, lang.view_name_xpath_results(), None) {
+                        clear_xpath = true;
+                    }
                 });
             }
             if self.find.visible {
@@ -3136,31 +3170,119 @@ impl eframe::App for App {
                     ui.push_id(open.id, |ui| {
                         crate::ref_preview::show_tree(ui, open, view_font.as_ref())
                     });
+                    if close_button::show(ui, lang, lang.view_name_preview_tree(), None) {
+                        close = Some(Toggle::PreviewTree);
+                    }
                 });
             }
             if reference_preview {
                 let frame = theme.view_frame(ui.style(), false);
                 panes.show(ui, Split::Preview, Some(frame), |ui, _| {
                     ui.push_id(open.id, |ui| crate::ref_preview::show(ui, open, &text_font));
+                    if close_button::show(ui, lang, lang.view_name_preview(), None) {
+                        close = Some(Toggle::ReferencePreview);
+                    }
                 });
             }
-            egui::CentralPanel::default()
-                .frame(theme.view_frame(ui.style(), true))
-                .show(ui, |ui| {
+            let frame = if show_text {
+                theme.view_frame(ui.style(), true)
+            } else {
+                egui::Frame::NONE
+            };
+            egui::CentralPanel::default().frame(frame).show(ui, |ui| {
+                if show_text {
                     ui.push_id(open.id, |ui| {
                         open.text_click_expands = expand_on_click;
                         let menu = |ui: &mut Ui, open: &Open| menus::text_menu(ui, lang, open);
                         clipboard =
                             crate::split_view::show(ui, open, &format, wrap, &text_font, menu);
                     });
-                });
+                    if std::mem::take(&mut open.close_text_asked) {
+                        close = Some(Toggle::Text);
+                    }
+                } else if show_diagram {
+                    diagram_view(ui, open, view_font.as_ref(), lang, &mut close);
+                } else if show_grid {
+                    let at = GridAt {
+                        cell_pane,
+                        font: view_font.as_ref(),
+                        lang,
+                    };
+                    grid_views(ui, open, &mut self.settings.panes, &theme, at, &mut close);
+                }
+            });
         });
+        if clear_xpath {
+            open.xpath = None;
+        }
         if let Some(note) = open.note.take() {
             self.notice = Some(note);
         }
         if let Some(command) = clipboard {
             self.clipboard(&ctx, command);
         }
+        if let Some(toggle) = close {
+            self.switch(toggle, false);
+        }
+    }
+}
+
+/// What the grid's views need besides the document.
+#[derive(Clone, Copy)]
+struct GridAt<'a> {
+    cell_pane: bool,
+    font: Option<&'a egui::FontId>,
+    lang: Lang,
+}
+
+/// The grid and its cell pane, each with its ✕ (WIN-19).
+fn grid_views(
+    ui: &mut Ui,
+    open: &mut Open,
+    panes: &mut crate::sizes::Panes,
+    theme: &crate::theme::Theme,
+    at: GridAt,
+    close: &mut Option<Toggle>,
+) {
+    let GridAt {
+        cell_pane,
+        font,
+        lang,
+    } = at;
+    crate::fonts::use_in_views(ui, font);
+    ui.push_id(open.id, |ui| {
+        if cell_pane {
+            let frame = theme.view_frame(ui.style(), false);
+            panes.show(ui, Split::CellPane, Some(frame), |ui, _| {
+                ui.push_id("cell-pane", |ui| crate::cell_pane::show(ui, open));
+                if close_button::show(ui, lang, lang.view_name_cell_pane(), None) {
+                    *close = Some(Toggle::CellPane);
+                }
+            });
+        }
+        egui::CentralPanel::default()
+            .frame(theme.view_frame(ui.style(), true))
+            .show(ui, |ui| {
+                crate::grid::show(ui, open, lang);
+                if close_button::show(ui, lang, lang.view_name_grid(), None) {
+                    *close = Some(Toggle::Grid);
+                }
+            });
+    });
+}
+
+/// The structure diagram with its ✕ (WIN-19).
+fn diagram_view(
+    ui: &mut Ui,
+    open: &mut Open,
+    font: Option<&egui::FontId>,
+    lang: Lang,
+    close: &mut Option<Toggle>,
+) {
+    crate::fonts::use_in_views(ui, font);
+    ui.push_id(open.id, |ui| crate::diagram::show(ui, open, lang));
+    if close_button::show(ui, lang, lang.view_name_diagram(), None) {
+        *close = Some(Toggle::Diagram);
     }
 }
 
@@ -3188,6 +3310,8 @@ impl Open {
             diff_marks: Vec::new(),
             find_within: None,
             find_requested: false,
+            text_closable: true,
+            close_text_asked: false,
             xpath: None,
             diagram: Default::default(),
             grid: None,
