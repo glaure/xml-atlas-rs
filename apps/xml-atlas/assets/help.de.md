@@ -323,7 +323,7 @@ Ein Farbschema besteht aus Modus und Stil. Der Modus, Wie das System, Hell oder 
 hell oder dunkel; der Stil, wie beides aussieht: XML Atlas (die Vorgabe), Klassisch wie in
 1.0, wie das Betriebssystem oder eine eigene Farbschema-Datei. „Wie das Betriebssystem“
 sieht aus wie Ihr System: Windows 11, macOS, Breeze von KDE oder Adwaita von GNOME, und nimmt
-unter Windows, macOS und Linux die Akzentfarbe des Systems für die Auswahl. Beides steht unter
+unter Windows, macOS und Linux die Akzentfarbe des Systems für die Auswahl. Außerdem verwendet es die Schrift des Systems für Menüs, Schaltflächen und Beschriftungen; Text, Baum und Raster behalten die unter Ansicht > Schrift gewählte Schrift. Beides steht unter
 Ansicht > Farbschema und unter Einstellungen > Darstellung.
 
 Ansicht > Farbschema > Eine Kopie dieses Farbschemas speichern schreibt das gezeigte

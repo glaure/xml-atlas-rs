@@ -75,6 +75,14 @@ pub struct App {
     /// AppKit on macOS, at start and when the window gets the focus back; from the settings
     /// portal on Linux.
     accent: Option<egui::Color32>,
+    /// The system's UI font for Native (WIN-17) once it has been found; looked up on a thread
+    /// the first time Native is in use, and kept for the run.
+    ui_font: Option<crate::fonts::UiFont>,
+    ui_font_rx: Option<Receiver<Option<crate::fonts::UiFont>>>,
+    /// Whether the lookup was started, so a system without the font is asked once.
+    ui_font_looked: bool,
+    /// Whether egui has the UI font now.
+    ui_font_applied: bool,
     /// The theme last handed to egui, so it is set only when it changes.
     applied_theme: Option<ThemePreference>,
     /// The style handed to egui last, with the version of its file when it is one (WIN-9)
@@ -491,6 +499,10 @@ impl App {
             desktop_theme: None,
             desktop_theme_rx: crate::system_theme::watch(cc.egui_ctx.clone()),
             accent: crate::system_theme::system_accent(),
+            ui_font: None,
+            ui_font_rx: None,
+            ui_font_looked: false,
+            ui_font_applied: false,
             applied_theme: None,
             applied_style: None,
             theme_files: crate::theme_files::ThemeFiles::new(crate::theme_files::folder()),
@@ -531,7 +543,7 @@ impl App {
             disk_watch: DiskWatch::start(cc.egui_ctx.clone()),
         };
         let lang = app.lang();
-        if let Err(e) = crate::fonts::apply(&cc.egui_ctx, &mut app.settings.text_font, lang) {
+        if let Err(e) = crate::fonts::apply(&cc.egui_ctx, &mut app.settings.text_font, lang, None) {
             // Logs are in English (LANG-3).
             log::warn!("{}; the text view uses the built-in font", e.text(Lang::En));
             app.settings.text_font.family = None;
@@ -825,9 +837,48 @@ impl App {
         }
         self.was_focused = focused;
         self.install_style(ctx);
+        self.sync_ui_font(ctx);
         if self.applied_theme != Some(wanted) {
             ctx.set_theme(wanted);
             self.applied_theme = Some(wanted);
+        }
+    }
+
+    /// The system's UI font, in use only with the style Native (WIN-17).
+    fn ui_font(&self) -> Option<&crate::fonts::UiFont> {
+        let native = matches!(self.settings.style, Style::Native);
+        self.ui_font.as_ref().filter(|_| native)
+    }
+
+    /// Native's UI font (WIN-17): looked up on a thread the first time Native is in use, and
+    /// handed to egui when it is there and when the style stops being Native. Per frame it
+    /// compares two flags.
+    fn sync_ui_font(&mut self, ctx: &egui::Context) {
+        use std::sync::mpsc::TryRecvError;
+        let native = matches!(self.settings.style, Style::Native);
+        if native && !self.ui_font_looked {
+            self.ui_font_looked = true;
+            self.ui_font_rx = crate::fonts::find_ui_font_later(ctx.clone());
+        }
+        if let Some(rx) = &self.ui_font_rx {
+            match rx.try_recv() {
+                Ok(found) => {
+                    self.ui_font = found;
+                    self.ui_font_rx = None;
+                }
+                Err(TryRecvError::Disconnected) => self.ui_font_rx = None,
+                Err(TryRecvError::Empty) => {}
+            }
+        }
+        let wanted = self.ui_font().is_some();
+        if wanted != self.ui_font_applied {
+            self.ui_font_applied = wanted;
+            // Egui takes whole font definitions, so the text font and the script font are
+            // handed over again with it; the file the text font was found in is known.
+            let mut font = self.settings.text_font.clone();
+            if let Err(e) = crate::fonts::apply(ctx, &mut font, self.lang(), self.ui_font()) {
+                log::warn!("{}; egui's fonts stay", e.text(Lang::En));
+            }
         }
     }
 
@@ -2371,7 +2422,7 @@ impl App {
             // Reset to defaults changes the font here, the font dialog applies its own; a
             // language with other characters needs its font behind the others (LANG-19).
             let mut font = self.settings.text_font.clone();
-            match crate::fonts::apply(ctx, &mut font, self.lang()) {
+            match crate::fonts::apply(ctx, &mut font, self.lang(), self.ui_font()) {
                 Ok(()) => self.settings.text_font = font,
                 Err(e) => {
                     let lang = self.lang();
@@ -2451,7 +2502,7 @@ impl App {
             Some(crate::fonts::Answer::Cancel) => self.font_dialog = None,
             Some(crate::fonts::Answer::Use(mut font)) => {
                 self.font_dialog = None;
-                match crate::fonts::apply(ctx, &mut font, lang) {
+                match crate::fonts::apply(ctx, &mut font, lang, self.ui_font()) {
                     Ok(()) => self.settings.text_font = font,
                     Err(e) => {
                         self.message = Some(lang.status_cannot_font(&e.text(lang)));
@@ -6472,6 +6523,67 @@ mod tests {
         assert_eq!(tag(&ctx), Theme::light().syntax.tag);
         assert_eq!(crate::theme::styles(&ctx).len(), Style::BUILT_IN.len());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// WIN-17: Native uses the system's UI font once it is found, no other style does, and
+    /// the text view's font stays.
+    #[test]
+    fn native_uses_the_system_ui_font() {
+        let ctx = egui::Context::default();
+        let cc = eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut app = App::new(&cc, Vec::new(), None);
+        // Hack, a monospaced font, stands for the system's: `i` and `M` are as wide as each other.
+        app.ui_font = crate::fonts::UiFont::new(
+            "Hack".into(),
+            epaint_default_fonts::HACK_REGULAR.to_vec(),
+            0,
+        );
+        app.ui_font_looked = true;
+        let widths = |ctx: &egui::Context| {
+            let mut out = (0.0, 0.0);
+            let mut pass = ctx.run_ui(Default::default(), |ui| {
+                let id = egui::FontId::proportional(14.0);
+                out = ui.fonts_mut(|f| (f.glyph_width(&id, 'i'), f.glyph_width(&id, 'M')));
+            });
+            pass.textures_delta.clear();
+            out
+        };
+        let (i, m) = widths(&ctx);
+        assert!(m > i * 1.2);
+
+        app.settings.style = Style::XmlAtlas;
+        app.sync_ui_font(&ctx);
+        assert!(!app.ui_font_applied, "only Native has the font");
+
+        app.settings.style = Style::Native;
+        app.sync_ui_font(&ctx);
+        assert!(app.ui_font_applied);
+        let (i, m) = widths(&ctx);
+        assert_eq!(i, m);
+
+        app.settings.style = Style::Classic;
+        app.sync_ui_font(&ctx);
+        assert!(!app.ui_font_applied);
+        let (i, m) = widths(&ctx);
+        assert!(m > i * 1.2, "another style takes the font away at once");
+    }
+
+    /// WIN-17: a system without the font keeps egui's, and asks once.
+    #[test]
+    fn a_missing_ui_font_keeps_eguis() {
+        let ctx = egui::Context::default();
+        let cc = eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut app = App::new(&cc, Vec::new(), None);
+        app.settings.style = Style::Native;
+        let (tx, rx) = std::sync::mpsc::channel();
+        app.ui_font_looked = true;
+        app.ui_font_rx = Some(rx);
+        tx.send(None).unwrap();
+        app.sync_ui_font(&ctx);
+        assert!(app.ui_font_rx.is_none() && app.ui_font.is_none());
+        assert!(!app.ui_font_applied);
+        app.sync_ui_font(&ctx);
+        assert!(app.ui_font_rx.is_none(), "not asked again");
     }
 
     /// WIN-16: with Native chosen, a new accent colour from the system fills the selection,

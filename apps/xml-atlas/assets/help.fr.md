@@ -181,7 +181,7 @@ Dans « Langue et région », *Language / Sprache* permet de choisir l’anglais
 
 ## Thèmes
 
-Un thème se compose d’un mode et d’un style. Le mode (Suivre le système, Clair ou Sombre) choisit le clair ou le sombre ; le style choisit l’apparence de chacun : XML Atlas (par défaut), Classique comme en version 1.0, Natif, ou l’un de vos fichiers de thème. Natif ressemble à votre système : Windows 11, macOS, Breeze de KDE ou Adwaita de GNOME, et reprend la couleur d’accentuation du système pour la sélection sous Windows, macOS et Linux. Les deux se trouvent dans Affichage > Thème et dans Paramètres > Apparence.
+Un thème se compose d’un mode et d’un style. Le mode (Suivre le système, Clair ou Sombre) choisit le clair ou le sombre ; le style choisit l’apparence de chacun : XML Atlas (par défaut), Classique comme en version 1.0, Natif, ou l’un de vos fichiers de thème. Natif ressemble à votre système : Windows 11, macOS, Breeze de KDE ou Adwaita de GNOME, et reprend la couleur d’accentuation du système pour la sélection sous Windows, macOS et Linux. Il utilise aussi la police du système pour les menus, les boutons et les libellés ; le texte, l’arborescence et la grille gardent la police choisie dans Affichage > Police. Les deux se trouvent dans Affichage > Thème et dans Paramètres > Apparence.
 
 Affichage > Thème > Enregistrer une copie de ce thème écrit le thème affiché dans un fichier du dossier des thèmes, `themes/` à côté de `settings.toml`, le choisit et ouvre le dossier. Modifiez le fichier dans un éditeur de texte : quand vous revenez à XML Atlas, il relit le fichier. Le nom du fichier est celui du style. Affichage > Thème > Ouvrir le dossier des thèmes ouvre le dossier.
 
