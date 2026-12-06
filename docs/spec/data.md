@@ -16,9 +16,11 @@ hosts = ["a", "b"]
 
 ## Rules
 
-- **DATA-1** `[planned]` A file opens as JSON when its name ends in `.json` and as TOML when
-  it ends in `.toml`, in any letter case. The content is not sniffed. Every other name
-  opens as XML, as before (OPEN-1). The kind is shown in the status bar.
+- **DATA-1** `[planned]` A file opens as JSON when its name ends in `.json`, `.geojson`,
+  `.jsonld` or `.webmanifest`, and as TOML when it ends in `.toml` or is named `Cargo.lock`,
+  in any letter case. These are all strict JSON and TOML 1.0. The content is not sniffed.
+  Every other name opens as XML, as before (OPEN-1); so does `.jsonc`, which needs
+  comments (DATA-4). The kind is shown in the status bar.
 - **DATA-2** `[planned]` Files are read and saved as for XML: a byte order mark, the line
   endings and the encoding are kept (OPEN-7, OPEN-8). A file that is not UTF-8 opens, with
   a problem that says JSON and TOML want UTF-8.
@@ -131,19 +133,10 @@ hosts = ["a", "b"]
 - One spec for both formats, JSON built first and TOML second. (Owner.)
 - Text edits first, tree and grid edits second (DATA-13, DATA-14). (Owner.)
 - Strict JSON, without comments and trailing commas (DATA-4). (Owner.)
-
-## Decisions needed
-
-Each has a recommendation; the rules above follow it until the owner answers.
-
-1. **The TOML tree follows the file's layout** (DATA-7), not the nesting of the keys. It keeps
-   every row one range of the file. The other way, tables nested by name (`server` with
-   `limits` under it), reads better but needs rows that are not in the file.
-2. **The grid on an array of objects** (DATA-9) is part of step 1. It could wait for step 2.
-3. **File names.** Only `.json` and `.toml` (DATA-1). Others, like `.jsonc`, `.geojson` or
-   `Cargo.lock`, could be added by a list in Settings.
-4. **A JSON Schema** for the file, as XSD is for XML (D51), and for the rules file of D39: not
-   in this spec; it could be a spec of its own.
+- The TOML tree follows the file's layout (DATA-7). (Owner.)
+- The grid on arrays is part of step 1 (DATA-9). (Owner.)
+- A short built-in list of file names, no list in Settings (DATA-1). (Owner.)
+- A JSON Schema check is not part of this work; it gets a spec of its own later. (Owner.)
 
 ## Questions
 
