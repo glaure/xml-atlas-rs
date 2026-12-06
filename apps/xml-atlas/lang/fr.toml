@@ -551,6 +551,8 @@ grid_columns_hidden = { one = "{count} colonne masquée", other = "{count} colon
 grid_stale = "Le texte de cet élément est en cours de modification et n’est pas bien formé ; la grille montre son dernier état valide."
 grid_row_stale = "Le texte de cet élément est en cours de modification et n’est pas bien formé ; cette ligne montre son dernier état valide."
 grid_column_element = "élément"
+grid_column_key = "clé"
+grid_column_value = "valeur"
 attributes_none = "Aucun attribut"
 attributes_count = { one = "{count} attribut", other = "{count} attributs", many = "{count} attributs" }
 cell_empty = "Cliquez sur une ligne ou une cellule de la grille pour en afficher le contenu ici."

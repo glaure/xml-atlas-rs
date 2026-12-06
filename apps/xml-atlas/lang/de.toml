@@ -580,6 +580,8 @@ grid_columns_hidden = { one = "1 Spalte ausgeblendet", other = "{count} Spalten 
 grid_stale = "Der Text dieses Elements wird bearbeitet und ist nicht wohlgeformt; die Tabelle zeigt den letzten Stand."
 grid_row_stale = "Der Text dieses Elements wird bearbeitet und ist nicht wohlgeformt; diese Zeile zeigt den letzten Stand."
 grid_column_element = "Element"
+grid_column_key = "Schlüssel"
+grid_column_value = "Wert"
 attributes_none = "Keine Attribute"
 attributes_count = { one = "1 Attribut", other = "{count} Attribute" }
 cell_empty = "Eine Zeile oder Zelle in der Tabelle anklicken, um sie hier zu sehen."

@@ -2871,6 +2871,84 @@ text = false
         assert!(texts.iter().any(|t| t == "4 members"), "{texts:?}");
     }
 
+    /// DATA-9: an array of objects shows as a table with a column for each key, a hatched
+    /// cell where a key is missing, and the count of rows; selecting a nested value shows its
+    /// own members.
+    #[test]
+    fn a_json_array_of_objects_shows_in_the_grid() {
+        let mut bar = json_bar(
+            r#"{"orders": [{"id": 1, "name": "a", "lines": [1, 2]}, {"id": 2, "extra": null}]}"#,
+        );
+        let orders = {
+            let doc = &bar.app.docs.active().unwrap().doc;
+            doc.index
+                .children(xml_atlas_engine::tree::root(doc).unwrap())
+                .next()
+                .unwrap()
+        };
+        bar.app.docs.active_mut().unwrap().select(orders);
+        let texts = view_texts(&mut bar);
+        for expected in [
+            "$.orders", "2 rows", "#", "id", "name", "lines", "extra", "\"a\"", "2 items",
+        ] {
+            assert!(
+                texts.iter().any(|t| t == expected),
+                "{expected:?} in {texts:?}"
+            );
+        }
+        let open = bar.app.docs.active_mut().unwrap();
+        assert!(open.grid.is_none());
+        // Down marks the first row, and Enter on a cell that holds a container opens it.
+        crate::grid::key(open, crate::grid::GridKey::Down);
+        assert!(open.focus.is_some());
+        let lines = open
+            .json_grid
+            .as_ref()
+            .unwrap()
+            .cells(&open.doc, open.focus.unwrap());
+        let node = lines[2].node.unwrap();
+        open.select(node);
+        let texts = view_texts(&mut bar);
+        assert!(texts.iter().any(|t| t == "$.orders[0].lines"), "{texts:?}");
+        assert!(texts.iter().any(|t| t == "2 rows"), "{texts:?}");
+    }
+
+    /// DATA-9: typing in the text builds the grid again and keeps its sort and hidden columns.
+    #[test]
+    fn typing_in_json_keeps_the_grids_sort() {
+        use xml_atlas_engine::grid_json::{JsonColumn, JsonSort};
+        let src = r#"[{"a": 2, "b": 1}, {"a": 1, "b": 2}]"#;
+        let mut bar = json_bar(src);
+        view_texts(&mut bar);
+        let open = bar.app.docs.active_mut().unwrap();
+        let grid = open.json_grid.as_mut().unwrap();
+        grid.sort(
+            &open.doc,
+            Some(JsonSort {
+                column: JsonColumn::Member("a".into()),
+                descending: false,
+            }),
+        );
+        grid.hide(&JsonColumn::Member("b".into()));
+        let at = src.find('2').unwrap();
+        open.type_edit(
+            xml_atlas_engine::Edit::new(xml_atlas_engine::StepName::Other("Type".into()))
+                .replace(at..at + 1, "5"),
+        )
+        .unwrap();
+        let grid = open.json_grid.as_ref().unwrap();
+        assert!(grid.view().sort.is_some());
+        assert_eq!(grid.view().hidden, [JsonColumn::Member("b".into())]);
+        let first = grid.cells(&open.doc, grid.rows[0]);
+        assert_eq!(
+            first[0].cell,
+            xml_atlas_engine::grid_json::JsonCell::Scalar {
+                text: "1".into(),
+                kind: xml_atlas_engine::xml::NodeKind::Number,
+            }
+        );
+    }
+
     const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/json");
 
     fn json_file_bar(name: &str) -> Bar {

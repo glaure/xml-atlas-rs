@@ -27,6 +27,7 @@ mod help;
 mod highlight;
 mod icons;
 mod installer;
+mod json_grid;
 mod keys;
 mod lang;
 /// The language files' generator, which the build script runs; here to be tested.

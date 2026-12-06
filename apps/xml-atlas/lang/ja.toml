@@ -580,6 +580,8 @@ grid_columns_hidden = { one = "1列非表示", other = "{count}列非表示" }
 grid_stale = "この要素のテキストは編集中で整形式ではないため、グリッドには直前の状態を表示しています。"
 grid_row_stale = "この要素のテキストは編集中で整形式ではないため、この行には直前の状態を表示しています。"
 grid_column_element = "要素"
+grid_column_key = "キー"
+grid_column_value = "値"
 attributes_none = "属性なし"
 attributes_count = { one = "属性1件", other = "属性{count}件" }
 cell_empty = "グリッドの行またはセルをクリックすると、ここに表示されます。"

@@ -62,6 +62,9 @@ enum Header<'a> {
 }
 
 pub fn show(ui: &mut Ui, open: &mut Open, lang: Lang) {
+    if open.json_grid.is_some() {
+        return crate::json_grid::show(ui, open, lang);
+    }
     let Some(grid) = &open.grid else { return };
     let mut after = vec![lang.grid_rows(grid.rows.len() as u64)];
     match grid.view().hidden.len() {
@@ -538,7 +541,7 @@ fn cell_editor(ui: &mut Ui, editor: &mut CellEditor) -> Option<bool> {
 }
 
 /// A frame around the marked cell.
-fn outline(ui: &Ui) {
+pub(crate) fn outline(ui: &Ui) {
     let stroke = Stroke::new(1.5, ui.visuals().selection.stroke.color);
     ui.painter()
         .rect_stroke(ui.max_rect().shrink(1.0), 1.0, stroke, StrokeKind::Inside);
@@ -561,14 +564,14 @@ pub(crate) fn draw_cell(ui: &mut Ui, cell: &Cell) {
 
 /// Text for a cell that stands for child elements: in the link colour, so it reads as
 /// something to open rather than a value.
-fn nested_text(ui: &Ui, s: String) -> RichText {
+pub(crate) fn nested_text(ui: &Ui, s: String) -> RichText {
     RichText::new(s).color(ui.visuals().hyperlink_color)
 }
 
 /// Diagonal lines over `rect`: the row has no such attribute, child or text (GRID-13). Only
 /// those in sight are drawn: labels leave themselves out when out of sight, shapes do not,
 /// and a grid can have a hundred columns beside the few on screen.
-fn hatch(ui: &Ui, rect: Rect) {
+pub(crate) fn hatch(ui: &Ui, rect: Rect) {
     let painter = ui.painter_at(rect);
     let seen = painter.clip_rect();
     if !seen.is_positive() {
@@ -613,6 +616,9 @@ const PAGE_ROWS: usize = 20;
 
 /// Moves the marked row, or opens it.
 pub fn key(open: &mut Open, key: GridKey) {
+    if open.json_grid.is_some() {
+        return crate::json_grid::key(open, key);
+    }
     let Some(grid) = &open.grid else { return };
     let Some(last) = grid.rows.len().checked_sub(1) else {
         return;

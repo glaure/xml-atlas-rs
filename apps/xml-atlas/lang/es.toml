@@ -554,6 +554,8 @@ grid_columns_hidden = { one = "1 columna oculta", other = "{count} columnas ocul
 grid_stale = "El texto de este elemento se está editando y no está bien formado; la cuadrícula muestra su último estado válido."
 grid_row_stale = "El texto de este elemento se está editando y no está bien formado; esta fila muestra su último estado válido."
 grid_column_element = "elemento"
+grid_column_key = "clave"
+grid_column_value = "valor"
 attributes_none = "Sin atributos"
 attributes_count = { one = "1 atributo", other = "{count} atributos", many = "{count} atributos" }
 cell_empty = "Haga clic en una fila o una celda de la cuadrícula para verla aquí."

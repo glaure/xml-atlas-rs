@@ -580,6 +580,8 @@ grid_columns_hidden = { one = "1 column hidden", other = "{count} columns hidden
 grid_stale = "The text of this element is being edited and is not well-formed; the grid shows it as it last was."
 grid_row_stale = "The text of this element is being edited and is not well-formed; this row shows it as it last was."
 grid_column_element = "element"
+grid_column_key = "key"
+grid_column_value = "value"
 attributes_none = "No attributes"
 attributes_count = { one = "1 attribute", other = "{count} attributes" }
 cell_empty = "Click a row or a cell in the grid to see it here."

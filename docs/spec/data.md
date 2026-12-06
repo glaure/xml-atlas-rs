@@ -58,7 +58,7 @@ not yet by eye on a real screen. TOML, the grid on arrays and tree edits are not
   of the bytes, so that a row is one range of the file and each edit touches that range.
 - **DATA-8** `[planned]` Selecting a row selects its range in the text view, and the text
   view's cursor selects its row, as for XML (TREE-5, TREE-6, TEXT-11).
-- **DATA-9** `[planned]` **The grid.** Selecting an array whose items are objects (JSON), or
+- **DATA-9** `[built]` for JSON. **The grid.** Selecting an array whose items are objects (JSON), or
   an array of tables (TOML), shows one row for each item and one column for each key that
   any item has, in order of first use, as GRID-2 and GRID-3 do for XML: the first 1,000 rows
   are looked at at once, the rest over the next frames, and a key met only far down gets its
@@ -75,8 +75,11 @@ not yet by eye on a real screen. TOML, the grid on arrays and tree edits are not
   the grid then shows it (GRID-6, GRID-7). Sorting a column puts `null`, `false`, `true`,
   numbers (by value, as written), strings (by text), objects and arrays (by size) in that
   order; column hiding, widths, the cell pane and the row count work as in GRID-1 to
-  GRID-20 where they make sense. Per frame only the rows and columns in sight cost
+  GRID-20 where they make sense: hiding empty columns, and hiding the columns of an object's members, are not built. A row without the key sorts before all others. Per frame only the rows and columns in sight cost
   something (rule 2). Editing in the grid is DATA-14; in step 1 it is off (DATA-13).
+  Measured on the 100 MiB file of DATA-17 (245,884 rows, release build, Windows): the grid is
+  shown in 27 ms, the columns of the other rows are found in 57 ms over 122 frames of under
+  a millisecond, 50 rows of cells take 0.1 ms, and a sort by one column takes 102 ms.
 - **DATA-10** `[planned]` Find and Find in all tabs search the text as for XML, and a hit selects its row
   in the tree (DATA-8).
 - **DATA-11** `[built]` **Format and Indent** work on JSON: they change the white space
