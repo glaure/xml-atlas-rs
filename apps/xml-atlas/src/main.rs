@@ -11,6 +11,7 @@ mod app;
 mod attribute_table;
 mod bookmarks;
 mod cell_pane;
+mod close_button;
 mod command_line;
 mod compare_view;
 mod diagram;

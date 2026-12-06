@@ -77,6 +77,12 @@ pub struct Settings {
     pub grid: bool,
     /// The pane beside the grid for the clicked cell (GRID-16).
     pub cell_pane: bool,
+    /// The tree is shown (WIN-19). Never off together with `text`.
+    pub tree: bool,
+    /// The text is shown (WIN-19). Never off together with `tree`.
+    pub text: bool,
+    /// The problems list is shown when there are problems (WIN-19).
+    pub problems: bool,
     /// The structure diagram, in the grid's place (D36). Never on together with `grid`.
     pub diagram: bool,
     /// While the diagram is on: whether it took the grid's place, which comes back when the
@@ -130,6 +136,9 @@ impl Default for Settings {
             tree_attributes: true,
             grid: true,
             cell_pane: true,
+            tree: true,
+            text: true,
+            problems: true,
             diagram: false,
             grid_behind_diagram: false,
             word_wrap: false,
@@ -175,6 +184,20 @@ impl Settings {
             self.grid = self.grid_behind_diagram;
         }
         self.diagram = on;
+    }
+
+    /// The tree in View, and its ✕ (WIN-19). The last of tree and text cannot be closed.
+    pub fn show_tree(&mut self, on: bool) {
+        if on || self.text {
+            self.tree = on;
+        }
+    }
+
+    /// The text in View, and its ✕ (WIN-19). The last of tree and text cannot be closed.
+    pub fn show_text(&mut self, on: bool) {
+        if on || self.tree {
+            self.text = on;
+        }
     }
 
     /// The saved settings, or the defaults.
@@ -273,6 +296,9 @@ impl Settings {
              tree_attributes = {}\n\
              grid = {}\n\
              cell_pane = {}\n\
+             tree = {}\n\
+             text = {}\n\
+             problems = {}\n\
              diagram = {}\n\
              grid_behind_diagram = {}\n\
              word_wrap = {}\n\
@@ -316,6 +342,9 @@ impl Settings {
             self.tree_attributes,
             self.grid,
             self.cell_pane,
+            self.tree,
+            self.text,
+            self.problems,
             self.diagram,
             self.grid_behind_diagram,
             self.word_wrap,
@@ -457,6 +486,9 @@ impl Settings {
                 ("view", "tree_attributes") => set(&mut s.tree_attributes, boolean(value)),
                 ("view", "grid") => set(&mut s.grid, boolean(value)),
                 ("view", "cell_pane") => set(&mut s.cell_pane, boolean(value)),
+                ("view", "tree") => set(&mut s.tree, boolean(value)),
+                ("view", "text") => set(&mut s.text, boolean(value)),
+                ("view", "problems") => set(&mut s.problems, boolean(value)),
                 ("view", "diagram") => set(&mut s.diagram, boolean(value)),
                 ("view", "grid_behind_diagram") => set(&mut s.grid_behind_diagram, boolean(value)),
                 ("view", "word_wrap") => set(&mut s.word_wrap, boolean(value)),
@@ -532,6 +564,11 @@ impl Settings {
         if s.diagram && s.grid {
             s.grid_behind_diagram = true;
             s.grid = false;
+        }
+        // A file that closed both would leave nothing to show (WIN-19).
+        if !s.tree && !s.text {
+            s.tree = true;
+            s.text = true;
         }
         s
     }
@@ -615,6 +652,9 @@ mod tests {
             tree_attributes: false,
             grid: false,
             cell_pane: false,
+            tree: false,
+            text: true,
+            problems: false,
             diagram: true,
             grid_behind_diagram: true,
             word_wrap: true,

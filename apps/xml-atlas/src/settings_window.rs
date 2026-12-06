@@ -65,10 +65,13 @@ pub enum Setting {
     Layout,
     TreeAttributes,
     ExpandOnClick,
+    Tree,
+    Text,
     Grid,
     CellPane,
     Diagram,
     WordWrap,
+    Problems,
     References,
     Preview,
     PreviewTree,
@@ -169,6 +172,9 @@ impl Section {
                 settings.expand_on_text_click = d.expand_on_text_click;
                 settings.grid = d.grid;
                 settings.cell_pane = d.cell_pane;
+                settings.tree = d.tree;
+                settings.text = d.text;
+                settings.problems = d.problems;
                 settings.diagram = d.diagram;
                 settings.grid_behind_diagram = d.grid_behind_diagram;
                 settings.word_wrap = d.word_wrap;
@@ -198,7 +204,7 @@ impl Section {
 
 impl Setting {
     /// Every setting, by section, in the order the window shows them.
-    pub const ALL: [Setting; 25] = [
+    pub const ALL: [Setting; 28] = [
         Setting::Theme,
         Setting::Style,
         Setting::Font,
@@ -207,10 +213,13 @@ impl Setting {
         Setting::Layout,
         Setting::TreeAttributes,
         Setting::ExpandOnClick,
+        Setting::Tree,
+        Setting::Text,
         Setting::Grid,
         Setting::CellPane,
         Setting::Diagram,
         Setting::WordWrap,
+        Setting::Problems,
         Setting::References,
         Setting::Preview,
         Setting::PreviewTree,
@@ -231,9 +240,8 @@ impl Setting {
         match self {
             Theme | Style | Font | Toolbar => Section::Appearance,
             Language => Section::Localization,
-            Layout | TreeAttributes | ExpandOnClick | Grid | CellPane | Diagram | WordWrap => {
-                Section::Views
-            }
+            Layout | TreeAttributes | ExpandOnClick | Tree | Text | Grid | CellPane | Diagram
+            | WordWrap | Problems => Section::Views,
             References | Preview | PreviewTree | RulesFiles => Section::References,
             SchemaValidate | SchemaFiles | SchemaWeb => Section::Schemas,
             Indent | MaxAttributes | RemoveComments | TrimText => Section::Format,
@@ -254,6 +262,9 @@ impl Setting {
             Setting::ExpandOnClick => lang.switch_expand_on_click(),
             Setting::Grid => lang.switch_grid(),
             Setting::CellPane => lang.switch_cell_pane(),
+            Setting::Tree => lang.view_name_tree(),
+            Setting::Text => lang.view_name_text(),
+            Setting::Problems => lang.view_name_problems(),
             Setting::Diagram => lang.switch_diagram(),
             Setting::WordWrap => lang.switch_wrap_all(),
             Setting::References => lang.switch_references(),
@@ -285,6 +296,9 @@ impl Setting {
             Setting::ExpandOnClick => lang.setting_about_expand_on_click(),
             Setting::Grid => lang.setting_about_grid(),
             Setting::CellPane => lang.setting_about_cell_pane(),
+            Setting::Tree => lang.setting_about_tree(),
+            Setting::Text => lang.setting_about_text(),
+            Setting::Problems => lang.setting_about_problems(),
             Setting::Diagram => lang.setting_about_diagram(),
             Setting::WordWrap => lang.setting_about_word_wrap(),
             Setting::References => lang.switch_references_hint(),
@@ -348,6 +362,9 @@ impl Setting {
             Setting::ExpandOnClick => s.expand_on_text_click != d.expand_on_text_click,
             Setting::Grid => s.grid != d.grid,
             Setting::CellPane => s.cell_pane != d.cell_pane,
+            Setting::Tree => s.tree != d.tree,
+            Setting::Text => s.text != d.text,
+            Setting::Problems => s.problems != d.problems,
             Setting::Diagram => s.diagram != d.diagram,
             Setting::WordWrap => s.word_wrap != d.word_wrap,
             Setting::References => s.references != d.references,
@@ -381,6 +398,9 @@ impl Setting {
             Setting::ExpandOnClick => s.expand_on_text_click = d.expand_on_text_click,
             Setting::Grid => s.show_grid(d.grid),
             Setting::CellPane => s.cell_pane = d.cell_pane,
+            Setting::Tree => s.show_tree(d.tree),
+            Setting::Text => s.show_text(d.text),
+            Setting::Problems => s.problems = d.problems,
             Setting::Diagram => s.show_diagram(d.diagram),
             Setting::WordWrap => s.word_wrap = d.word_wrap,
             Setting::References => s.references = d.references,
@@ -656,6 +676,32 @@ impl Block<'_, '_> {
                     s.show_grid(grid);
                 }
             }
+            Setting::Tree => {
+                // The last of tree and text cannot be closed (WIN-19).
+                let mut tree = s.tree;
+                let last = s.tree && !s.text;
+                if ui
+                    .add_enabled(!last, egui::Checkbox::new(&mut tree, about))
+                    .on_disabled_hover_text(lang.why_last_view())
+                    .changed()
+                {
+                    s.show_tree(tree);
+                }
+            }
+            Setting::Text => {
+                let mut text = s.text;
+                let last = s.text && !s.tree;
+                if ui
+                    .add_enabled(!last, egui::Checkbox::new(&mut text, about))
+                    .on_disabled_hover_text(lang.why_last_view())
+                    .changed()
+                {
+                    s.show_text(text);
+                }
+            }
+            Setting::Problems => {
+                ui.checkbox(&mut s.problems, about);
+            }
             Setting::CellPane => {
                 ui.add_enabled(s.grid, egui::Checkbox::new(&mut s.cell_pane, about))
                     .on_disabled_hover_text(lang.why_no_grid());
@@ -916,6 +962,9 @@ mod tests {
             expand_on_text_click: false,
             grid: false,
             cell_pane: false,
+            tree: false,
+            text: true,
+            problems: false,
             diagram: true,
             grid_behind_diagram: true,
             word_wrap: true,
@@ -967,6 +1016,12 @@ mod tests {
                 Setting::SchemaWeb,
             ];
             if lists.contains(&setting) {
+                assert!(!setting.changed(&changed, &d));
+                continue;
+            }
+            // The tree and the text are never both closed (WIN-19), so one stays at its
+            // default here: the text.
+            if setting == Setting::Text {
                 assert!(!setting.changed(&changed, &d));
                 continue;
             }

@@ -443,7 +443,25 @@ impl App {
         if let Item::Switch { key, .. } = &mut diagram {
             *key = Some(crate::diagram::TOGGLE);
         }
+        // Neither of the tree and the text can go while the other is closed (WIN-19).
+        let last = |this_one: bool| {
+            (this_one && !(settings.tree && settings.text)).then_some(lang.why_last_view())
+        };
         vec![
+            Item::switch(
+                Toggle::Tree,
+                lang.view_name_tree(),
+                settings.tree,
+                last(settings.tree),
+                "",
+            ),
+            Item::switch(
+                Toggle::Text,
+                lang.view_name_text(),
+                settings.text,
+                last(settings.text),
+                "",
+            ),
             Item::switch(
                 Toggle::Grid,
                 lang.switch_grid(),
@@ -457,6 +475,27 @@ impl App {
                 lang.switch_cell_pane(),
                 settings.cell_pane,
                 (!settings.grid).then_some(lang.why_no_grid()),
+                "",
+            ),
+            Item::switch(
+                Toggle::ReferencePreview,
+                lang.view_name_preview(),
+                settings.reference_preview,
+                (!settings.references).then_some(lang.switch_preview_why()),
+                lang.switch_preview_hint(),
+            ),
+            Item::switch(
+                Toggle::PreviewTree,
+                lang.view_name_preview_tree(),
+                settings.preview_tree,
+                (!(settings.references && settings.reference_preview)).then_some(""),
+                lang.switch_preview_tree_hint(),
+            ),
+            Item::switch(
+                Toggle::Problems,
+                lang.view_name_problems(),
+                settings.problems,
+                None,
                 "",
             ),
         ]
@@ -1011,8 +1050,11 @@ impl App {
     }
 
     /// A switch of a menu is set to `on`.
-    fn switch(&mut self, toggle: Toggle, on: bool) {
+    pub(super) fn switch(&mut self, toggle: Toggle, on: bool) {
         match toggle {
+            Toggle::Tree => self.settings.show_tree(on),
+            Toggle::Text => self.settings.show_text(on),
+            Toggle::Problems => self.settings.problems = on,
             Toggle::Attributes => {
                 // A view setting: for every tab.
                 for open in self.docs.iter_mut() {
@@ -1573,9 +1615,14 @@ mod tests {
                 "View",
                 &[
                     "Layout",
+                    "Tree",
+                    "Text",
                     "Grid",
                     "Diagram",
                     "Cell pane beside the grid (experiment)",
+                    "Preview",
+                    "Preview tree",
+                    "Problems",
                     "Attributes in the tree",
                     "Expand the tree on a click in the text",
                     "Collapse the tree",
@@ -2573,5 +2620,165 @@ mod tests {
         assert_eq!(bar.app.settings.toolbar, !toolbar);
         bar.app.sync_native_menu(&ctx);
         assert_ne!(shown(&bar), first);
+    }
+    // WIN-19: the ✕ in the corner of every view.
+
+    /// Runs one frame of the views (not the bars) with `events`, and says where each ✕ is.
+    fn views_frame(bar: &mut Bar, events: Vec<Event>) -> Vec<Rect> {
+        let input = egui::RawInput {
+            events,
+            focused: true,
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1280.0, 820.0))),
+            ..Default::default()
+        };
+        let app = &mut bar.app;
+        let mut out = bar.ctx.run_ui(input, |ui| app.views(ui));
+        out.textures_delta.clear();
+        let mut texts = Vec::new();
+        for clipped in out.shapes {
+            collect(clipped.shape, &mut texts);
+        }
+        texts
+            .into_iter()
+            .filter(|(t, _)| t == "✕")
+            .map(|(_, r)| r)
+            .collect()
+    }
+
+    fn settle_views(bar: &mut Bar) -> Vec<Rect> {
+        let mut xs = Vec::new();
+        for _ in 0..4 {
+            xs = views_frame(bar, Vec::new());
+        }
+        xs
+    }
+
+    fn click_view(bar: &mut Bar, pos: Pos2) -> Vec<Rect> {
+        let button = |pressed| Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        views_frame(bar, vec![Event::PointerMoved(pos)]);
+        views_frame(bar, vec![button(true)]);
+        views_frame(bar, vec![button(false)]);
+        settle_views(bar)
+    }
+
+    /// The views a document shows are the tree, the text, the grid and its cell pane, each
+    /// with a ✕; a click closes exactly its own view, and View brings it back.
+    #[test]
+    fn every_view_has_an_x_that_closes_it() {
+        let shown = |s: &Settings| [s.tree, s.text, s.grid, s.cell_pane];
+        let mut closed_by = Vec::new();
+        let count = settle_views(&mut with_document()).len();
+        assert_eq!(count, 4, "tree, text, grid and cell pane");
+        for i in 0..count {
+            let mut bar = with_document();
+            let xs = settle_views(&mut bar);
+            click_view(&mut bar, xs[i].center());
+            let after = shown(&bar.app.settings);
+            let gone: Vec<usize> = (0..4).filter(|&k| !after[k]).collect();
+            assert_eq!(gone.len(), 1, "✕ {i} closed {gone:?}");
+            closed_by.push(gone[0]);
+            // The view is gone from the screen, and View shows it unchecked.
+            // The grid's cell pane goes with the grid.
+            let left = if gone[0] == 2 { 2 } else { 3 };
+            assert_eq!(settle_views(&mut bar).len(), left);
+        }
+        closed_by.sort();
+        assert_eq!(closed_by, [0, 1, 2, 3], "each view has one");
+    }
+
+    /// Checking the View entry brings a closed view back, and it is remembered.
+    #[test]
+    fn a_closed_view_comes_back_from_view() {
+        use crate::menu_model::Toggle;
+        let mut bar = with_document();
+        let ctx = bar.ctx.clone();
+        bar.app
+            .run_menu_command(&ctx, Command::Switch(Toggle::Grid, false));
+        assert_eq!(settle_views(&mut bar).len(), 2, "tree and text");
+        bar.app
+            .run_menu_command(&ctx, Command::Switch(Toggle::Grid, true));
+        assert_eq!(settle_views(&mut bar).len(), 4);
+        let text = bar.app.settings.to_text();
+        bar.app
+            .run_menu_command(&ctx, Command::Switch(Toggle::Problems, false));
+        assert!(!Settings::from_text(&bar.app.settings.to_text()).problems);
+        assert!(Settings::from_text(&text).problems);
+    }
+
+    /// The tree and the text cannot both be closed: the last one's ✕ and View entry are
+    /// greyed out, with the reason.
+    #[test]
+    fn the_last_of_the_tree_and_the_text_stays() {
+        use crate::menu_model::Toggle;
+        let mut bar = with_document();
+        let ctx = bar.ctx.clone();
+        bar.app
+            .run_menu_command(&ctx, Command::Switch(Toggle::Text, false));
+        assert!(!bar.app.settings.text);
+        // The tree's ✕ is the leftmost one; it does nothing now.
+        let xs = settle_views(&mut bar);
+        let tree = xs
+            .iter()
+            .min_by(|a, b| a.left().total_cmp(&b.left()))
+            .unwrap();
+        click_view(&mut bar, tree.center());
+        assert!(bar.app.settings.tree, "the last of the two stays");
+        // Nor can a command or a settings file close it.
+        bar.app
+            .run_menu_command(&ctx, Command::Switch(Toggle::Tree, false));
+        assert!(bar.app.settings.tree);
+        let both = Settings::from_text(
+            "[view]
+tree = false
+text = false
+",
+        );
+        assert!(
+            both.tree && both.text,
+            "a file that closes both is read as open"
+        );
+        // View greys out the entry and says why.
+        let items = bar.app.menu_items(Menu::View);
+        let tree_item = items
+            .iter()
+            .find(|i| {
+                matches!(
+                    i,
+                    Item::Switch {
+                        toggle: Toggle::Tree,
+                        ..
+                    }
+                )
+            })
+            .unwrap();
+        assert!(matches!(tree_item, Item::Switch { why: Some(_), .. }));
+        // The grid takes the text's place, with the whole room.
+        assert_eq!(xs.len(), 3, "tree, grid and cell pane");
+    }
+
+    /// The problems list closes, the status bar's error opens it again, and the other
+    /// views are not disturbed.
+    #[test]
+    fn the_problems_list_has_an_x_and_comes_back() {
+        let mut bar = Bar::new();
+        bar.app
+            .add_document(Document::from_bytes(b"<a><b></a>".to_vec()));
+        bar.settle();
+        let xs = settle_views(&mut bar);
+        assert_eq!(xs.len(), 5, "tree, text, grid, cell pane and problems");
+        // Text above grid: the list lies between them, so its ✕ is the third from the top
+        // (after the tree's and the text's).
+        let mut from_top = xs.clone();
+        from_top.sort_by(|a, b| a.top().total_cmp(&b.top()));
+        click_view(&mut bar, from_top[2].center());
+        let s = &bar.app.settings;
+        assert!(!s.problems);
+        assert!(s.tree && s.text && s.grid && s.cell_pane, "the others stay");
+        assert_eq!(settle_views(&mut bar).len(), 4);
     }
 }
