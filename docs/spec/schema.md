@@ -158,10 +158,10 @@ The rules of XSD-2 to XSD-8 and XSD-10 to XSD-12 hold for RELAX NG as written, w
 meaning either kind, so that there is one list, one status bar, one problems list and one
 `validate` command. The rules below are what differs.
 
-- **RNG-0** `[planned]` Order of work: (1) `.rng` files, with the schemas' includes, the
-  XML Schema datatypes and everything RNG-1 to RNG-7 say for them; (2) `.rnc` files, a second
-  reader that gives the same schema. Until (2) is built, a `.rnc` file in the list is a
-  problem that says the compact syntax is not read yet.
+- **RNG-0** `[planned]` The validator is the `relaxng` crate (D56), used behind one engine
+  function that takes the document's text and a list of schemas and returns the problems
+  with their positions, as for XSD (`AGENTS.md` rule 4). It reads both `.rng` and `.rnc`, so
+  both come in the first build.
 - **RNG-1** `[planned]` Which schema a document is validated against, in XSD-1's order:
   1. The first schema in Settings > Schemas (XSD-2) that is switched on and whose *Use for*
      names the document. A schema is an XSD or a RELAX NG schema; the file says which: `.xsd`,
@@ -180,18 +180,20 @@ meaning either kind, so that there is one list, one status bar, one problems lis
   error is listed once, with the schema it is from.
 - **RNG-2** `[planned]` A RELAX NG schema's `include` and `externalRef` are read as an XSD's
   `include` and `import` are: relative to the schema, from disk, never from the network
-  (XSD-8). `href` of an address that Settings maps (XSD-2) loads the local copy; one that is
-  not mapped is a problem (XSD-5). `datatypeLibrary`: the built-in types and the XML Schema
-  datatypes (`http://www.w3.org/2001/XMLSchema-datatypes`), as in every RELAX NG validator;
-  another library is a problem that names it, and its `data` and `value` patterns do not
-  match.
+  (XSD-8). The validator asks us for each file, so the ban and the mappings are ours: `href`
+  of an address that Settings maps (XSD-2) loads the local copy; one that is not mapped is a
+  problem (XSD-5). `datatypeLibrary`: the built-in types and the XML Schema datatypes
+  (`http://www.w3.org/2001/XMLSchema-datatypes`), as in every RELAX NG validator. Any other
+  library is a problem that names it; the build tests what the crate does with one and
+  turns that into this problem.
 - **RNG-3** `[planned]` Each error is a problem as in XSD-4, `Line N, column C: RELAX NG:
-  message`, at the start tag of the element it is about, or at its attribute. *RELAX NG:* is
-  translated (LANG-2); the validator's message stays in English. A RELAX NG validator knows
-  an element is wrong when it meets it, not what would have been right: the message says
-  what it found and, where the validator can tell, what it expected (`element "quantity"
-  not allowed here; expected "customer"`). One error per element at most, so a missing
-  `customer` is one problem, not one for every element after it.
+  message`, at the start tag of the element it is about, or at its attribute; the validator
+  gives a byte range and the line and column are worked out from the text, as XSD-4 does.
+  *RELAX NG:* is translated (LANG-2); the validator's message stays in English. The message
+  says what was found and what the schema expected (`element not expected here; expected
+  Element customer`). The validator stops at an error it cannot recover from; the last
+  problem then says that the rest of the document was not checked, so a short list is never
+  taken for a clean document. Which errors stop it is found in the build and written here.
 - **RNG-4** `[planned]` Validation only reads (XSD-7). RELAX NG's annotations (default values
   in a `.rnc` file with `=`) are not applied to the document. A `.rnc` file is read, never
   written, and not converted to `.rng` or the other way: that is a different feature.
@@ -200,11 +202,13 @@ meaning either kind, so that there is one list, one status bar, one problems lis
   errors with the kind `schema` (XSD-11), so an agent does not need to know which language
   caught an error.
 - **RNG-6** `[planned]` Cost. As XSD-12: nothing at open, nothing for a document with no
-  schema, validation on a thread of its own, and the schema read once and kept until a file
-  changes. The validator works on the index (D35's way) and builds no tree of the document,
-  so its memory does not grow with the file and no size is refused. The build measures the
-  100 MiB fixture against a RELAX NG schema written for it, with time and memory, and reports
-  before and after.
+  schema, validation on a thread of its own, and the schema compiled once and kept until a
+  file changes. The validator reads the text through a buffer, so its memory does not grow
+  with the file. Measured in the evaluation (D56), 2026-12-06, release build on Windows,
+  `fixtures/orders.xml` (100 MiB) against a RELAX NG schema equal to `orders.xsd`: 1.77 s and
+  0.1 MB of heap, against 6.7 to 7.0 s for the XSD validator on the same file and machine.
+  The build measures again in the window and the CLI, with the time to compile and the
+  build's size, and reports before and after.
 - **RNG-7** `[planned]` Settings > Schemas (XSD-2) shows each schema's kind (*XSD*, *RELAX
   NG*, *RELAX NG compact*) next to its path; *Add…* takes `.xsd`, `.rng`, `.rnc`; the switch
   *Validate against schemas* covers both. `schemas.json` keeps the list as before: older
@@ -217,6 +221,8 @@ meaning either kind, so that there is one list, one status bar, one problems lis
   status bar says *2 schema errors*. Add the `customer` and type `3`: after the pause it says
   *Valid (orders.rng)*.
 - The same schema as `orders.rnc`: the same two errors at the same places.
+- A file the validator stops at (an error it cannot recover from): the last problem says the
+  rest was not checked.
 - The same file with a byte order mark, CRLF line endings and non-ASCII element names
   (`<Bestellung>`, `<数量>`): the same errors at the same lines and columns.
 - A document with both an `xml-model` for an `.rng` and `xsi:noNamespaceSchemaLocation` for
@@ -227,9 +233,13 @@ meaning either kind, so that there is one list, one status bar, one problems lis
 - A schema with `datatypeLibrary="http://example.com/types"`: a problem names it.
 - `xml-atlas-cli validate orders.xml --schema orders.rng` exits with 1 on the example, 0 on
   the fixed file, 2 when the schema is not valid RELAX NG.
-- The RELAX NG test suite (James Clark's and Jing's `spectest.xml`, a few hundred cases):
-  every case with a valid or invalid instance gives that answer. Reported with the number
-  that run and any that do not, as XSD does with the W3C suite.
+- The RELAX NG test suite (James Clark's and Jing's `spectest.xml`, 384 cases): the crate's
+  own run passes 384 of 386 on Windows and 386 of 386 on Linux; the two on Windows are
+  `include` of `sub/x`, which looks like path separators in its harness. Our function is run
+  over the same suite and reports the number that run and any that do not, as XSD does with
+  the W3C suite.
+- A document with a DOCTYPE that declares an entity, and an attribute value over 1 MiB: what
+  the window says is written here after the build (the crate does not support either).
 
 ### Seen in the reference programs
 
@@ -238,21 +248,21 @@ Not looked at yet: whether XML Marker or the Qt XML Atlas validates against RELA
 ### Decided
 
 - Owner's request, 2026-12-06: *XML validation with RELAX NG*. Answers the same day:
-  - **The validator is our own, on the index,** as XPath was (D35), not a crate and not
-    libxml2. The datatypes come from the `xsd-schema` crate already in use (D51), so a
-    `xs:integer` means the same in both languages.
-  - **`.rng` first, `.rnc` second** (RNG-0).
+  - **The validator is the `relaxng` crate** (D56), chosen after measuring three crates. An
+    earlier answer, our own validator on the index, was dropped when the evaluation showed
+    the crate validates the 100 MiB fixture in 1.77 s with a fixed amount of memory.
+  - **`.rng` and `.rnc` together,** as the crate reads both (RNG-0).
   - **Schematron is out of scope:** an `xml-model` for it is ignored (RNG-1).
   - **One list** in Settings > Schemas for both kinds (RNG-7).
 
 ### Questions
 
-- **Does `xsd-schema` expose its datatypes on their own?** Its public API is to be read
-  before the build; if it only validates whole documents, the datatypes RELAX NG needs
-  (the built-in ones and the XML Schema's, with facets such as `minInclusive`) are written
-  here, which is the largest part of the work. The first step of the build answers it and
-  reports before any validator code is written.
-- **How are errors named?** RELAX NG validators say what was found and what was expected
-  (RNG-3). With derivatives the expected set can be large for a big choice; the message
-  names at most a few and says "or others". The count is set in the build, from real schemas
-  (DocBook, TEI).
+- **What the crate does that we cannot yet say:** which errors stop it (RNG-3), what it does
+  with an unknown `datatypeLibrary` (RNG-2), a DOCTYPE entity and a very long attribute
+  value. The first commit of the build tests each and this page is changed to say it.
+- **The cost of the dependency** is measured in the build's pull request as for `xsd-schema`
+  (D51): the time of a clean build and the size of the window and the CLI, before and after.
+  If either is out of proportion, the owner decides again before it merges.
+- **How many expected names does a message list?** The crate lists what the schema accepts at
+  that point; for a big choice that can be long. The build sets how many are shown, from
+  real schemas (DocBook, TEI).

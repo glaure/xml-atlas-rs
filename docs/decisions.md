@@ -2820,3 +2820,62 @@ Asked later:
   `--read-root` folder refusing `save`; a schema outside. Through the protocol: started
   without a folder, the CLI exits with status 2 and names `--root`, with and without
   `--window`; with `--root`, the existing protocol test passes.
+
+## D56: Validation against RELAX NG (RNG-0 to RNG-7)
+
+- **Problem:** many document formats (DocBook, TEI, DITA, Atom, OpenDocument) are defined by a
+  RELAX NG schema, often with no XSD. The owner asked for validation with RELAX NG
+  (2026-12-06). D51 did the same for XSD and left the schema list, the status bar, the
+  problems list, the CLI and the MCP tool, which RELAX NG reuses.
+- **Decided (owner, 2026-12-06):** one list for both kinds in Settings > Schemas; Schematron
+  out of scope; the validator is a crate, chosen below. The owner first chose our own
+  validator on the index, then asked for the existing options to be evaluated first, and
+  chose from the result.
+- **Evaluated,** each on `fixtures/orders.xml` (100 MiB, from `cargo xtask gen-fixture`)
+  against a RELAX NG schema equal to `fixtures/orders.xsd`, release build, Windows, with the
+  heap counted by a counting allocator, and on a small invalid file for the messages:
+
+  | | `relaxng` 0.1.0 | `relax-ng` 0.2.6 | `oxixml-relaxng` 0.1.2 |
+  |---|---|---|---|
+  | License | MIT or Apache-2.0 | MIT | Apache-2.0 |
+  | Syntaxes | `.rng`, `.rnc` | `.rng`, `.rnc` | `.rng`, `.rnc` |
+  | Time, 100 MiB | 1.77 s (two runs) | 7.7 to 7.9 s | not run |
+  | Heap | 0.1 MB | 1.7 MB | 172 MB at 10 MiB, grows with the file |
+  | Reads the text | itself, from a reader | no: we feed it events | itself, whole text, then a tree |
+  | Errors | byte range, and what was expected | element only, no expected names | expected list wrong (mixes attributes and elements) |
+  | Test suite | 384 of 386 on Windows, 386 of 386 on Linux | its three suites pass | not run |
+
+  For the XSD validator on the same file and machine: 6.7 and 7.0 s (a third run took 65.8 s,
+  not explained, probably the machine). The time for `relax-ng` includes my driver, which
+  allocates a string per attribute, so it is an upper bound.
+- **Why `relaxng`** (github.com/dholroyd/relaxng-rust, crates.io `relaxng`): the fastest by
+  four times, flat memory, an error that says what was expected with a byte range, both
+  syntaxes, the whole official suite (the two Windows failures are `include` of a relative
+  path in its harness), and no `unsafe` in it. The validator asks us for every file of a
+  schema through a trait, so the ban on the network and the mappings of XSD-8 are ours.
+- **Not chosen:**
+  - Our own validator on the index (the owner's first answer): months of work to reach
+    what a crate already does faster, with the datatypes to write as well.
+  - `relax-ng` (casoon): its memory is flat as well, but it is four times slower, its
+    errors have no expected names, and it skips what is inside an unexpected element.
+  - `oxixml-relaxng`: builds a tree, so memory grows with the file, and its expected lists
+    were wrong on the test file.
+  - `relaxng-validator` (378 lines) and `rusty_xml-valid` (thin, five languages in one
+    crate) were read, not run. `xmloxide` is 63,000 lines with 280 uses of `unsafe`, and
+    `relax-ng`'s README lists open bugs in its RelaxNG engine.
+  - libxml2 through a crate: a C library to ship (D51 refused it).
+- **Risks:**
+  - The crate is version 0.1.0 with one author, and its repository is young, as `xsd-schema`
+    was. It is used behind one engine function so that it can be replaced.
+  - About 40 crates in its tree (`chrono`, `bigdecimal`, `nom`, `regex`, `roxmltree`), and
+    its parser, `xml-syntax-reader` 0.4, has 39 lines with `unsafe` in it. `AGENTS.md`
+    forbids `unsafe` in our workspace, not in dependencies, as for egui. The build's pull
+    request measures a clean build and the size of the window and the CLI before and after.
+  - It reads the text a second time, as the XSD driver does, on the validation thread.
+  - It stops at an error it cannot recover from (RNG-3), does not support DOCTYPE entities
+    and refuses an attribute value over 1 MiB. Its XSD datatypes are its own, so a type
+    could differ in a corner from `xsd-schema`'s.
+- **How it is built:** one engine function validates a text against a set of schemas,
+  XSD and RELAX NG, and returns the problems with positions; the window's worker, the CLI
+  and the MCP tool call it. A RELAX NG schema is compiled once with our file loader and kept
+  until a file changes.
