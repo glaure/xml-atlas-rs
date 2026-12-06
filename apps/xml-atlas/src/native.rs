@@ -404,10 +404,10 @@ mod tests {
             times.sort();
             times[times.len() / 2]
         };
-        let accent = crate::system_theme::windows_accent();
+        let accent = crate::system_theme::system_accent();
         println!("accent {accent:?}");
         let read = median(&|| {
-            std::hint::black_box(crate::system_theme::windows_accent());
+            std::hint::black_box(crate::system_theme::system_accent());
         });
         let build = median(&|| {
             std::hint::black_box(Theme::built_in_style(

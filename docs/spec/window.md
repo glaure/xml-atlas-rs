@@ -170,11 +170,11 @@ How the views are laid out, and how the window looks.
   - Linux: `accent-color` in the settings portal's `org.freedesktop.appearance`, read and
     followed by the thread that follows light and dark (WIN-2). GNOME 47 and KDE Plasma 6
     answer it; a value outside 0 to 1 is none.
-  - macOS `[planned]`: `NSColor.controlAccentColor`, converted to sRGB and read as its red,
+  - macOS `[built]`: `NSColor.controlAccentColor`, converted to sRGB and read as its red,
     green and blue, at start and when the window gets the focus back, as on Windows. It
     needs no `unsafe` (`docs/decisions.md`, D29, step 4.2). It is the colour the user chose
     in System Settings: red, orange, yellow, green, blue, purple, pink or graphite, and the
-    system's blue for Multicolor. Until it is built, macOS uses the variant's own blue.
+    system's blue for Multicolor. A component a hair outside 0 to 1 is taken as 0 or 1.
 
   Without an accent colour, the variant's own blue. The selection's text is black or white,
   whichever reads better; one of the two always has 4.5:1 (WIN-7) on any colour, so the
