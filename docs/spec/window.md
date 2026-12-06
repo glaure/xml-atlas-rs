@@ -81,7 +81,7 @@ How the views are laid out, and how the window looks.
   warning. The status bar says "Agent connected" while one is. An agent may open files as
   tabs and save, but not close a tab with unsaved changes. Tried by the owner with Claude
   Code on Linux (2026-11-17).
-- **WIN-7** `[planned]` Every colour of the window is part of the theme: panels, menus, the
+- **WIN-7** `[built]` Every colour of the window is part of the theme: panels, menus, the
   text and grid backgrounds, text and weak text, separators, buttons, the selection, links,
   warnings and errors, the syntax colours (TEXT-2), the marked element and find matches
   (TEXT-6, TEXT-12), the grid's hatching (GRID-13), tree icons (TREE-11), problem markers
@@ -92,7 +92,8 @@ How the views are laid out, and how the window looks.
   `apps/xml-atlas/src/theme.rs`, and a test checks the contrast of every built-in theme.
   Dark's weak text (2.66:1) and punctuation (4.36:1) and Classic Light's weak text (2.89:1)
   miss it and are kept as in 1.0 (owner, 2026-11-18). The signs of a comparison joined the
-  theme with WIN-10; corner rounding and spacing come with *Native* (D29 step 4).
+  theme with WIN-10; corner rounding and spacing are the theme's `Shape`, set by *Native*
+  and in a file's `[shape]` part (WIN-10, WIN-16; D29 step 4.1).
 - **WIN-8** `[built]` A softer Light: menus, toolbars and the status bar in a light grey
   (232), the tree, grid, cell pane and text a little lighter (247), darker separators (182)
   and text (45), so the views stand apart and the window glares less. It is the light variant

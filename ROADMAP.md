@@ -140,8 +140,9 @@ marked *after 1.0* (D20): all of 0.4 and the macOS package.
 - [x] Themes, step 1 and 2: every colour in one theme; a softer Light, with 1.0's Light kept
       as *Classic* (D29, WIN-8)
 - [x] Themes: an example of each in Settings > Appearance (WIN-12)
-- [ ] Themes: style next to mode, theme files the user can change and share, a native look
-      with the system's accent colour (D29, WIN-9, WIN-10)
+- [x] Themes: style next to mode, theme files the user can change and share, a native look
+      with the system's accent colour and UI font (D29, WIN-9, WIN-10, WIN-16, WIN-17). Left:
+      the owner's look at each Native variant and accent colour on Windows, macOS and Linux
 - [x] Text: split view, with Split Up, Down, Left and Right, up to 4 views of the document
       (D44, #182; TEXT-28 to TEXT-36)
 - [x] UI localization: English (default), German, French, Spanish and Japanese, a file per language, English
