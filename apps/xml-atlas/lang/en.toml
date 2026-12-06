@@ -1012,3 +1012,23 @@ why_no_document_here = "A comparison has no document of its own"
 compare_take_all_from = "Take all from {source}"
 compare_take_into_tip = "Make this difference in {target} as it is in {source}"
 compare_take_all_into_tip = "Take every difference from {source} into {target}, as one step"
+
+# JSON documents (D57, DATA-6): the tree's counts, the status bar, and what is wrong with the text
+json_members = { one = "1 member", other = "{count} members" }
+json_items = { one = "1 item", other = "{count} items" }
+status_values = { one = "1 value", other = "{count} values" }
+problem_json_expected_value = "expecting a value: an object, an array, a string, a number, true, false or null"
+problem_json_expected_key = "expecting a string as the key of the member"
+problem_json_expected_colon = "expecting a colon after the key"
+problem_json_expected_comma_or_object_end = "expecting a comma or }}"
+problem_json_expected_comma_or_array_end = "expecting a comma or ]"
+problem_json_trailing_comma = "a comma must not stand before the end of the object or array"
+problem_json_comment = "JSON has no comments"
+problem_json_bad_escape = "this is not an escape that JSON knows"
+problem_json_control_in_string = "a control character in a string must be written as an escape"
+problem_json_unterminated_string = "the string is not closed"
+problem_json_bad_number = "this is not a number of JSON"
+problem_json_extra_value = "there is more text after the value: JSON Lines is not supported"
+problem_json_key_too_long = "key longer than {max} bytes"
+problem_json_duplicate_key = "The key \"{key}\" is used twice in the object"
+why_xml_only = "Only for XML documents"

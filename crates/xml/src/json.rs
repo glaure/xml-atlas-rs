@@ -185,7 +185,7 @@ pub fn index(src: &[u8]) -> Index {
 
 impl<'s> Reader<'s> {
     fn read(&mut self, base: usize) {
-        let mut state = State::Value(None, skip_white(self.src, base));
+        let mut state = State::Value(None, self.white(base));
         loop {
             let next = match state {
                 State::Done => break,
@@ -228,10 +228,10 @@ impl<'s> Reader<'s> {
                 });
                 let depth = u16::try_from(self.open.len()).unwrap_or(u16::MAX);
                 self.max_depth = self.max_depth.max(depth);
-                let at = skip_white(src, i + 1);
+                let at = self.white(i + 1);
                 if src.get(at) == Some(&if object { b'}' } else { b']' }) {
                     self.pop(at as u64 + 1);
-                    Ok(State::After(skip_white(src, at + 1)))
+                    Ok(State::After(self.white(at + 1)))
                 } else if object {
                     let (key, at) = self.key(at)?;
                     Ok(State::Value(key, at))
@@ -242,12 +242,12 @@ impl<'s> Reader<'s> {
             Some(b'"') => {
                 let end = string(src, i, &mut self.errors)?;
                 self.add_scalar(NodeKind::String, start, end, head, name_len);
-                Ok(State::After(skip_white(src, end)))
+                Ok(State::After(self.white(end)))
             }
             Some(b'-' | b'0'..=b'9') => {
                 let end = number(src, i)?;
                 self.add_scalar(NodeKind::Number, start, end, head, name_len);
-                Ok(State::After(skip_white(src, end)))
+                Ok(State::After(self.white(end)))
             }
             Some(b't') => self.word(b"true", NodeKind::True, (start, i, head, name_len)),
             Some(b'f') => self.word(b"false", NodeKind::False, (start, i, head, name_len)),
@@ -270,7 +270,7 @@ impl<'s> Reader<'s> {
         let object = top.object;
         match src.get(i) {
             Some(b',') => {
-                let next = skip_white(src, i + 1);
+                let next = self.white(i + 1);
                 if src.get(next) == Some(&if object { b'}' } else { b']' }) {
                     return Err((i, JsonError::TrailingComma));
                 }
@@ -296,7 +296,7 @@ impl<'s> Reader<'s> {
                 } else {
                     return Err((i, JsonError::ExpectedCommaOrEnd { object }));
                 }
-                Ok(State::After(skip_white(src, i + 1)))
+                Ok(State::After(self.white(i + 1)))
             }
             Some(b'/') => Err((
                 i,
@@ -320,12 +320,12 @@ impl<'s> Reader<'s> {
         if len > MAX_NAME_LEN {
             return Err((i, JsonError::KeyTooLong { max: MAX_NAME_LEN }));
         }
-        let at = skip_white(src, end);
+        let at = self.white(end);
         if src.get(at) != Some(&b':') {
             return Err((at, JsonError::ExpectedColon));
         }
         self.note_key(&src[i + 1..end - 1], i);
-        Ok((Some(Key { start: i, len }), skip_white(src, at + 1)))
+        Ok((Some(Key { start: i, len }), self.white(at + 1)))
     }
 
     /// Remembers `text`, the key at `at`, as used in the innermost object, and warns when it
@@ -365,7 +365,7 @@ impl<'s> Reader<'s> {
         }
         if trailing {
             self.floor = Some(at);
-            return State::After(skip_white(self.src, at + 1));
+            return State::After(self.white(at + 1));
         }
         // Each recovery starts after the last one, so an error found again cannot loop.
         let from = self.floor.map_or(at, |f| at.max(f + 1));
@@ -373,6 +373,27 @@ impl<'s> Reader<'s> {
         match next_delimiter(self.src, from) {
             Some(at) => State::After(at),
             None => State::Done,
+        }
+    }
+
+    /// The first byte at or after `i` that is not white space. A comment is skipped like white
+    /// space, and is an error, once (JSON has none).
+    fn white(&mut self, mut i: usize) -> usize {
+        let src = self.src;
+        loop {
+            i = skip_white(src, i);
+            match (src.get(i), src.get(i + 1)) {
+                (Some(b'/'), Some(b'/')) => {
+                    self.error(i, JsonError::Comment);
+                    i = memchr::memchr(b'\n', &src[i..]).map_or(src.len(), |n| i + n);
+                }
+                (Some(b'/'), Some(b'*')) => {
+                    self.error(i, JsonError::Comment);
+                    i = memchr::memmem::find(&src[i + 2..], b"*/")
+                        .map_or(src.len(), |n| i + 2 + n + 2);
+                }
+                _ => return i,
+            }
         }
     }
 
@@ -398,7 +419,7 @@ impl<'s> Reader<'s> {
             return Err((at, JsonError::ExpectedValue));
         }
         self.add_scalar(kind, start, end, head, name_len);
-        Ok(State::After(skip_white(src, end)))
+        Ok(State::After(self.white(end)))
     }
 
     fn add(
@@ -757,6 +778,25 @@ mod tests {
         // A closer that belongs nowhere is skipped.
         let (lines, _) = dump(b"[1, }, 2]");
         assert_eq!(lines, ["Array", " 1", " 2"]);
+    }
+
+    #[test]
+    fn a_comment_is_one_error_and_does_not_hide_what_follows() {
+        let (lines, index) = dump(b"[1, // one\n 01, /* two\n lines */ 2, 3 /* end */]");
+        assert_eq!(lines, ["Array", " 1", " 2", " 3"]);
+        let at: Vec<u64> = index
+            .error
+            .iter()
+            .chain(&index.more_errors)
+            .map(|e| e.offset)
+            .collect();
+        // The first comment, the number after it, the second comment, the third.
+        assert_eq!(at, [4, 12, 16, 38]);
+        let (lines, index) = dump(b"{\"a\": 1 // c\n, \"b\": 2}");
+        assert_eq!(lines, ["Object", " a = 1", " b = 2"]);
+        assert_eq!(index.more_errors.len(), 0);
+        let (_, index) = dump(b"{} /* never closed");
+        assert_eq!(index.error.as_ref().map(|e| e.offset), Some(3));
     }
 
     #[test]

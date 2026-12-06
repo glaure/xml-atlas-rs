@@ -12,8 +12,8 @@ use xml_atlas_engine::diff::Side;
 use xml_atlas_engine::rules_folder::Unusable;
 use xml_atlas_engine::xml::{NodeId, NodeKind, ROOT};
 use xml_atlas_engine::{
-    DiskChange, Document, Edit, EditError, FormatError, FormatOptions, REPARSE_INLINE_BYTES,
-    Reparsed, SaveError, StepName, Unencodable,
+    DiskChange, DocKind, Document, Edit, EditError, FormatError, FormatOptions,
+    REPARSE_INLINE_BYTES, Reparsed, SaveError, StepName, Unencodable,
 };
 
 use crate::close_button;
@@ -43,6 +43,9 @@ pub type TabRules = Result<(PathBuf, Arc<Rules>), (PathBuf, Unusable)>;
 const XML_FILES: [&str; 8] = [
     "xml", "xsd", "xsl", "xslt", "svg", "config", "csproj", "plist",
 ];
+
+/// What the file dialogs offer as JSON (DATA-1).
+const JSON_FILES: [&str; 4] = ["json", "geojson", "jsonld", "webmanifest"];
 
 /// Time a frame spends looking at a long grid's rows for columns (GRID-3).
 const GRID_SCAN_TIME: Duration = Duration::from_millis(6);
@@ -1418,12 +1421,8 @@ impl App {
 
     fn pick_file(&mut self, ctx: &egui::Context) {
         let dialog = rfd::FileDialog::new()
-            .add_filter(
-                "XML",
-                &[
-                    "xml", "xsd", "xsl", "xslt", "svg", "config", "csproj", "plist",
-                ],
-            )
+            .add_filter("XML", &XML_FILES)
+            .add_filter("JSON", &JSON_FILES)
             .add_filter(self.lang().files_all(), &["*"]);
         if let Some(paths) = dialog.pick_files() {
             for path in paths {
@@ -2772,10 +2771,13 @@ impl App {
             let size = lang.decimal(s.bytes as f64 / 1048576.0, 1);
             let time = lang.decimal(s.timings.total().as_secs_f64() * 1000.0, 0);
             if !pair {
+                let (kind, count) = match open.doc.kind {
+                    DocKind::Xml => (String::new(), lang.status_elements(s.elements)),
+                    DocKind::Json => ("  ·  JSON".to_string(), lang.status_values(s.elements)),
+                };
                 ui.label(format!(
-                    "{name}{encoding}  ·  {size} MiB  ·  {}  ·  {}  ·  {}",
+                    "{name}{encoding}{kind}  ·  {size} MiB  ·  {}  ·  {count}  ·  {}",
                     lang.status_lines(s.lines),
-                    lang.status_elements(s.elements),
                     lang.status_opened_in(&time),
                 ));
             }
@@ -2814,7 +2816,7 @@ impl App {
                     self.settings.problems = true;
                 }
             }
-            if validation_status(ui, open, lang) {
+            if open.doc.kind == DocKind::Xml && validation_status(ui, open, lang) {
                 choose_schema = true;
             }
         });
@@ -3032,14 +3034,18 @@ impl eframe::App for App {
             self.rules_files.flush();
         }
         let library = self.rules_in_use();
+        // References and schemas are for XML (DATA-12).
         for open in self.docs.iter_mut() {
-            open.set_references(library.as_ref());
+            let xml = open.doc.kind == DocKind::Xml;
+            open.set_references(library.as_ref().filter(|_| xml));
         }
         let schemas = self.settings.schemas.then_some(&self.schema_files.list);
         let active = self.docs.active().map(|o| o.id);
         for open in self.docs.iter_mut() {
             let shown = Some(open.id) == active;
-            if open.validation.update(&ctx, &open.doc, schemas, shown) {
+            if open.doc.kind == DocKind::Xml
+                && open.validation.update(&ctx, &open.doc, schemas, shown)
+            {
                 open.update_problems();
             }
         }
@@ -3094,10 +3100,12 @@ impl App {
         let layout = self.settings.layout;
         let format = self.settings.format;
         let cell_pane = self.settings.cell_pane;
-        let reference_preview = self.settings.shows_preview();
-        let preview_tree = self.settings.shows_preview_tree();
-        let show_diagram = self.settings.diagram;
-        let show_grid = self.settings.grid;
+        // A JSON document has the tree and the text; the rest is for XML (DATA-12, DATA-9).
+        let json = open.doc.kind == DocKind::Json;
+        let reference_preview = self.settings.shows_preview() && !json;
+        let preview_tree = self.settings.shows_preview_tree() && !json;
+        let show_diagram = self.settings.diagram && !json;
+        let show_grid = self.settings.grid && !json;
         let show_problems = self.settings.problems;
         let wrap = open.wraps(self.settings.word_wrap);
         let expand_on_click = self.settings.expand_on_text_click;
@@ -3143,7 +3151,7 @@ impl App {
                     }
                 });
             }
-            if self.xpath.visible && crate::xpath_bar::has_results(open) {
+            if self.xpath.visible && !json && crate::xpath_bar::has_results(open) {
                 // The views' background, as tree and text have: a list to click in.
                 let frame = theme.view_frame(ui.style(), false);
                 panes.show(ui, Split::XPathResults, Some(frame), |ui, _| {
@@ -3156,7 +3164,7 @@ impl App {
             if self.find.visible {
                 egui::Panel::top("find").show(ui, |ui| self.find.show(ui, open, lang));
             }
-            if self.xpath.visible {
+            if self.xpath.visible && !json {
                 egui::Panel::top("xpath").show(ui, |ui| self.xpath.show(ui, open, lang));
             }
             if self.goto.visible {
@@ -3517,6 +3525,9 @@ impl Open {
         change: impl FnOnce(&mut Document) -> Result<bool, EditError>,
         shift: &Shift,
     ) -> Result<bool, EditError> {
+        if self.doc.kind == DocKind::Json {
+            return self.edit_json(change);
+        }
         let idx = &self.doc.index;
         let selected = self.selected.map(|id| {
             let p = idx.element_position(id);
@@ -3623,12 +3634,67 @@ impl Open {
         Ok(true)
     }
 
+    /// [`Open::edit_with`] for a JSON document, which is read again whole after a change
+    /// (DATA-13): the tree's open rows and the selection are found again by where they start
+    /// in the text, moved by what the change inserted or removed before them.
+    fn edit_json(
+        &mut self,
+        change: impl FnOnce(&mut Document) -> Result<bool, EditError>,
+    ) -> Result<bool, EditError> {
+        let idx = &self.doc.index;
+        let expanded: Vec<u64> = self
+            .tree
+            .expanded_ids()
+            .map(|id| idx.node(id).start)
+            .collect();
+        let selected = self.selected.map(|id| idx.node(id).start);
+        if !change(&mut self.doc)? {
+            return Ok(false);
+        }
+        self.views.follow(&self.doc);
+        let moved = |start: u64| match self.doc.last_change() {
+            Some(c) if start >= (c.at + c.removed) as u64 => {
+                start + c.inserted as u64 - c.removed as u64
+            }
+            _ => start,
+        };
+        let attributes = self.tree.options.attributes;
+        self.tree = tree::TreeState::new(&self.doc);
+        self.tree.set_attributes(attributes);
+        for start in expanded.into_iter().map(moved) {
+            if let Some(id) = self.element_at(start)
+                && self.doc.index.node(id).start == start
+            {
+                self.tree.expand(id);
+            }
+        }
+        let selected = selected
+            .and_then(|start| self.element_at(moved(start)))
+            .or_else(|| xml_atlas_engine::tree::root(&self.doc));
+        self.selected = selected;
+        self.focus = selected;
+        self.mark = None;
+        self.grid = None;
+        self.grid_edit = None;
+        if let Some(id) = selected {
+            self.tree.mark(xml_atlas_engine::tree::Row::Node(id));
+        }
+        self.reference_problems.clear();
+        self.update_problems();
+        Ok(true)
+    }
+
     /// Applies what a key typed, cut or pasted in the text view (D19). The index changes only
     /// around it, and tree, grid and problems list follow the replaced nodes instead of being
     /// built again, so a key costs what the change touches, not the size of the file. The
     /// selection stays; when its element was replaced, it goes to the element that starts
     /// where it started.
     pub fn type_edit(&mut self, edit: Edit) -> Result<(), EditError> {
+        if self.doc.kind == DocKind::Json {
+            return self
+                .edit_json(|doc| doc.apply_typed(edit).map(|()| true))
+                .map(|_| ());
+        }
         let selected_start = self.selected.map(|id| self.doc.index.node(id).start);
         let within_start = self.find_within.map(|id| self.doc.index.node(id).start);
         let choices = crate::ref_preview::chosen(self);
@@ -3812,7 +3878,8 @@ impl Open {
         self.selected = Some(id);
         self.focus = Some(id);
         self.mark = None;
-        self.grid = Some(Grid::start(&self.doc, id));
+        // The grid is for XML for now (DATA-9); a JSON document has the tree and the text.
+        self.grid = (self.doc.kind == DocKind::Xml).then(|| Grid::start(&self.doc, id));
         self.grid_cell = None;
         self.grid_edit = None;
         if expand {
@@ -3851,7 +3918,11 @@ impl Open {
     }
 
     pub fn element_or_parent(&self, mut id: NodeId) -> NodeId {
-        while id != ROOT && self.doc.index.node(id).kind != NodeKind::Element {
+        while id != ROOT {
+            let kind = self.doc.index.node(id).kind;
+            if kind == NodeKind::Element || kind.is_value() {
+                break;
+            }
             id = self.doc.index.node(id).parent;
         }
         id
@@ -3864,7 +3935,10 @@ impl Open {
         'descend: loop {
             for c in idx.children(cur) {
                 let n = idx.node(c);
-                if n.kind == NodeKind::Element && n.start <= offset && offset < n.end {
+                if (n.kind == NodeKind::Element || n.kind.is_value())
+                    && n.start <= offset
+                    && offset < n.end
+                {
                     cur = c;
                     continue 'descend;
                 }
@@ -4015,6 +4089,7 @@ fn follow_tabs(
 fn pick_file_on_a_thread(ctx: &egui::Context, lang: Lang) -> Receiver<Option<PathBuf>> {
     let dialog = rfd::AsyncFileDialog::new()
         .add_filter("XML", &XML_FILES)
+        .add_filter("JSON", &JSON_FILES)
         .add_filter(lang.files_all(), &["*"]);
     let picked = dialog.pick_file();
     let (tx, rx) = channel();
@@ -4031,6 +4106,7 @@ fn pick_file_on_a_thread(ctx: &egui::Context, lang: Lang) -> Receiver<Option<Pat
 fn xml_file_dialog(lang: Lang) -> rfd::FileDialog {
     rfd::FileDialog::new()
         .add_filter("XML", &XML_FILES)
+        .add_filter("JSON", &JSON_FILES)
         .add_filter(lang.files_all(), &["*"])
 }
 

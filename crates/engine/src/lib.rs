@@ -201,9 +201,14 @@ impl Document {
     /// The document of a file's bytes: converted to UTF-8 when the file is in another
     /// encoding (OPEN-8), as they are otherwise.
     pub fn from_bytes(file: Vec<u8>) -> Self {
+        Self::from_bytes_as(DocKind::Xml, file)
+    }
+
+    /// [`Document::from_bytes`] for a document of this kind.
+    pub fn from_bytes_as(kind: DocKind, file: Vec<u8>) -> Self {
         let t = Instant::now();
         let (src, opened) = encoding::decode(file);
-        Self::from_decoded(DocKind::Xml, src, opened, t.elapsed())
+        Self::from_decoded(kind, src, opened, t.elapsed())
     }
 
     /// The document of text that is UTF-8 already, such as another document's `src`: its

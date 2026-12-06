@@ -7,6 +7,7 @@
 use std::borrow::Cow;
 
 use egui::{KeyboardShortcut, RichText, Ui};
+use xml_atlas_engine::DocKind;
 use xml_atlas_engine::command::Direction;
 use xml_atlas_engine::find;
 use xml_atlas_engine::xml::{NONE, NodeId, NodeKind, ROOT};
@@ -748,6 +749,7 @@ impl App {
     fn tools_items(&self) -> Vec<Item> {
         let lang = self.lang();
         let document = self.needs_document();
+        let xml = self.needs_xml();
         // The file's history needs a file; whether git has it is told in the window that
         // lists it (DIFF-12).
         let unsaved = document.or_else(|| {
@@ -797,14 +799,14 @@ impl App {
             Item::hinted(
                 lang.menu_tools_xpath(),
                 Some(crate::xpath_bar::OPEN),
-                document,
+                xml,
                 lang.menu_tools_xpath_hint(),
                 Command::XPath,
             ),
             Item::hinted(
                 lang.menu_tools_compare(),
                 None,
-                document,
+                xml,
                 lang.menu_tools_compare_hint(),
                 Command::Compare,
             ),
@@ -819,7 +821,7 @@ impl App {
             Item::hinted(
                 lang.menu_tools_compare_revision(),
                 None,
-                unsaved,
+                unsaved.or(xml),
                 lang.menu_tools_compare_revision_hint(),
                 Command::CompareRevision,
             ),
@@ -1098,6 +1100,17 @@ impl App {
         } else {
             None
         }
+    }
+
+    /// [`needs_document`](Self::needs_document), and an XML document: XPath and the comparison
+    /// are for XML, not for JSON (DATA-12).
+    pub(super) fn needs_xml(&self) -> WhyNot {
+        self.needs_document().or_else(|| {
+            self.docs
+                .active()
+                .is_some_and(|o| o.doc.kind != DocKind::Xml)
+                .then_some(self.lang().why_xml_only())
+        })
     }
 
     fn selected_element(&self) -> Option<NodeId> {
@@ -1385,8 +1398,8 @@ mod tests {
     use crate::lang::LanguageChoice;
     use crate::settings::Settings;
     use egui::{Event, Pos2, Rect};
-    use xml_atlas_engine::Document;
     use xml_atlas_engine::Edit;
+    use xml_atlas_engine::{DocKind, Document};
 
     const SRC: &str = "\u{feff}<r>\r\n  <a>Zoë</a>\r\n  <b><c/></b>\r\n</r>\r\n";
 
@@ -2780,5 +2793,227 @@ text = false
         assert!(!s.problems);
         assert!(s.tree && s.text && s.grid && s.cell_pane, "the others stay");
         assert_eq!(settle_views(&mut bar).len(), 4);
+    }
+
+    /// Every text the views draw in one frame, after a few to settle.
+    fn view_texts(bar: &mut Bar) -> Vec<String> {
+        let app = &mut bar.app;
+        let mut texts = Vec::new();
+        for _ in 0..4 {
+            let input = egui::RawInput {
+                focused: true,
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1280.0, 820.0))),
+                ..Default::default()
+            };
+            let mut out = bar.ctx.run_ui(input, |ui| app.views(ui));
+            out.textures_delta.clear();
+            texts.clear();
+            let mut found = Vec::new();
+            for clipped in out.shapes {
+                collect(clipped.shape, &mut found);
+            }
+            texts.extend(found.into_iter().map(|(t, _)| t));
+        }
+        texts
+    }
+
+    fn json_bar(src: &str) -> Bar {
+        let mut bar = Bar::new();
+        let doc = Document::from_bytes_as(DocKind::Json, src.as_bytes().to_vec());
+        bar.app.add_document(doc);
+        bar.settle();
+        bar
+    }
+
+    /// DATA-6: a JSON document shows its values in the tree, with their names and counts, and
+    /// in the text, in the window's words.
+    #[test]
+    fn a_json_document_shows_its_tree_and_text() {
+        let mut bar = json_bar(r#"{"id": 7, "tags": ["a", true], "name": "Atlas", "e": {}}"#);
+        let texts = view_texts(&mut bar);
+        for expected in ["id", "7", "tags", "2 items", "name", "\"Atlas\""] {
+            assert!(
+                texts.iter().any(|t| t == expected),
+                "{expected:?} in {texts:?}"
+            );
+        }
+        // The top value has no name, only its size.
+        assert!(texts.iter().any(|t| t == "4 members"), "{texts:?}");
+    }
+
+    const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/json");
+
+    fn json_file_bar(name: &str) -> Bar {
+        let mut bar = Bar::new();
+        let doc = Document::open(format!("{FIXTURES}/{name}")).expect("a fixture");
+        assert_eq!(doc.kind, DocKind::Json, "{name}");
+        bar.app.add_document(doc);
+        bar.settle();
+        bar
+    }
+
+    /// Every JSON fixture opens, draws its views and answers a click on each of its first
+    /// rows without a panic, with nothing of the XML-only views on screen (DATA-12).
+    #[test]
+    fn every_json_fixture_draws_and_selects() {
+        let mut names: Vec<String> = std::fs::read_dir(FIXTURES)
+            .expect("the fixtures")
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .filter(|n| n.ends_with(".json"))
+            .collect();
+        names.sort();
+        assert!(names.len() >= 16, "{names:?}");
+        for name in names {
+            let mut bar = json_file_bar(&name);
+            view_texts(&mut bar);
+            let count = bar.app.docs.active().unwrap().doc.index.len().min(40) as u32;
+            for id in 1..count {
+                bar.app.docs.active_mut().unwrap().select(id);
+                view_texts(&mut bar);
+                let open = bar.app.docs.active().unwrap();
+                assert_eq!(open.selected, Some(id), "{name} node {id}");
+                assert!(open.grid.is_none(), "{name}: no grid for JSON");
+            }
+        }
+    }
+
+    /// The text follows a click in the tree, and the tree a click in the text (TREE-5,
+    /// TREE-6, DATA-8).
+    #[test]
+    fn the_tree_and_the_text_follow_each_other_in_json() {
+        let src = "{\n  \"a\": 1,\n  \"list\": [\n    10,\n    20\n  ]\n}\n";
+        let mut bar = json_bar(src);
+        let at = |needle: &str| src.find(needle).unwrap() as u64;
+        // Selecting the second item scrolls the text to it.
+        let doc = &bar.app.docs.active().unwrap().doc;
+        let item = (0..doc.index.len() as u32)
+            .find(|&id| doc.index.node(id).start == at("20"))
+            .unwrap();
+        bar.app.docs.active_mut().unwrap().select(item);
+        // The text view is asked to scroll to it; the next frame does.
+        assert_eq!(
+            bar.app.docs.active().unwrap().text.scroll_to,
+            Some(at("20"))
+        );
+        view_texts(&mut bar);
+        let open = bar.app.docs.active().unwrap();
+        // The node under a byte of the text: the innermost value.
+        assert_eq!(open.element_at(at("20")), Some(item));
+        assert_eq!(
+            open.element_at(at("10") + 1)
+                .map(|id| open.doc.index.node(id).start),
+            Some(at("10"))
+        );
+        let list = open.element_at(at("[")).unwrap();
+        assert_eq!(
+            open.doc.index.node(list).kind,
+            xml_atlas_engine::xml::NodeKind::Array
+        );
+        // Between two items, the array holds the byte.
+        assert_eq!(open.element_at(at("20") - 1), Some(list));
+    }
+
+    /// DATA-3, DATA-4: the problems list names what is wrong in the window's words, and a
+    /// repeated key is a warning.
+    #[test]
+    fn json_problems_are_worded_in_the_windows_language() {
+        let mut bar = json_file_bar("errors.json");
+        let open = bar.app.docs.active().unwrap();
+        let words: Vec<String> = open
+            .problems
+            .iter()
+            .map(|p| crate::engine_words::problem(Lang::En, &p.message))
+            .collect();
+        assert!(words.len() >= 8, "{words:?}");
+        assert!(
+            words.iter().any(|w| w == "JSON has no comments"),
+            "{words:?}"
+        );
+        assert!(
+            words.iter().any(|w| w == "this is not a number of JSON"),
+            "{words:?}"
+        );
+        let german = crate::engine_words::problem(Lang::De, &open.problems[0].message);
+        assert_ne!(german, words[0]);
+        bar = json_file_bar("duplicate-keys.json");
+        let open = bar.app.docs.active().unwrap();
+        let warnings: Vec<String> = open
+            .problems
+            .iter()
+            .inspect(|p| assert_eq!(p.severity, xml_atlas_engine::problems::Severity::Warning))
+            .map(|p| crate::engine_words::problem(Lang::En, &p.message))
+            .collect();
+        assert_eq!(
+            warnings,
+            [
+                "The key \"x\" is used twice in the object",
+                "The key \"a\" is used twice in the object",
+                "The key \"k\" is used twice in the object"
+            ]
+        );
+    }
+
+    /// Typing in a JSON document reads it again whole; the open rows and the selection stay
+    /// where they were in the text (DATA-13), and a broken text shows its error at once.
+    #[test]
+    fn typing_in_json_keeps_the_open_rows_and_the_selection() {
+        let src = "{\n  \"a\": [1, 2],\n  \"b\": {\"c\": true}\n}\n";
+        let mut bar = json_bar(src);
+        let start_of = |bar: &Bar, key: &str| {
+            let doc = &bar.app.docs.active().unwrap().doc;
+            (0..doc.index.len() as u32)
+                .find(|&id| {
+                    let n = doc.index.node(id);
+                    n.head_len > 0 && &doc.src[n.name_span()] == key.as_bytes()
+                })
+                .unwrap()
+        };
+        let b = start_of(&bar, "b");
+        {
+            let open = bar.app.docs.active_mut().unwrap();
+            open.tree.expand(b);
+            open.select(b);
+        }
+        assert!(view_texts(&mut bar).iter().any(|t| t == "c"));
+        let typing = |text: &str, at: usize| {
+            Edit::new(xml_atlas_engine::StepName::Typing).replace(at..at, text)
+        };
+        bar.app
+            .docs
+            .active_mut()
+            .unwrap()
+            .type_edit(typing("    ", 0))
+            .unwrap();
+        let texts = view_texts(&mut bar);
+        assert!(texts.iter().any(|t| t == "c"), "still open: {texts:?}");
+        let open = bar.app.docs.active().unwrap();
+        let selected = open.selected.unwrap();
+        assert_eq!(
+            &open.doc.src[open.doc.index.node(selected).name_span()],
+            b"b"
+        );
+        assert!(open.problems.is_empty());
+        // A comma too many is an error at once, and the rows are still there.
+        let at = open.doc.src.iter().position(|&b| b == b'2').unwrap() + 1;
+        bar.app
+            .docs
+            .active_mut()
+            .unwrap()
+            .type_edit(typing(",", at))
+            .unwrap();
+        let texts = view_texts(&mut bar);
+        assert!(texts.iter().any(|t| t == "c"), "{texts:?}");
+        let open = bar.app.docs.active().unwrap();
+        assert_eq!(open.problems.len(), 1);
+        // Undo brings the text, the rows and the problems back.
+        bar.app
+            .docs
+            .active_mut()
+            .unwrap()
+            .edit(|doc| Ok(doc.undo().is_some()))
+            .unwrap();
+        let open = bar.app.docs.active().unwrap();
+        assert!(open.problems.is_empty());
+        assert_eq!(open.doc.src.len(), src.len() + 4);
     }
 }

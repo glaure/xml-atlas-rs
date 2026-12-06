@@ -347,9 +347,21 @@ pub fn show(
                 None => text::decode(raw),
             };
             let line = line.replace('\t', &" ".repeat(TAB_WIDTH));
-            let state = carry.unwrap_or_else(|| highlight::state_at(&doc.index, &doc.src, start));
-            let (job, end) = line_job(&line, &font, &theme.syntax, state);
-            let end = if row.last { after_line_break(end) } else { end };
+            // A JSON string never spans lines: every line starts outside one (DATA-6).
+            let json = doc.kind == xml_atlas_engine::DocKind::Json;
+            let state = carry.unwrap_or_else(|| match json {
+                true => highlight::State::Text,
+                false => highlight::state_at(&doc.index, &doc.src, start),
+            });
+            let (job, end) = match json {
+                true => highlight::json_line_job(&line, &font, &theme.syntax, state),
+                false => line_job(&line, &font, &theme.syntax, state),
+            };
+            let end = match (row.last, json) {
+                (true, true) => highlight::State::Text,
+                (true, false) => after_line_break(end),
+                (false, _) => end,
+            };
             carry = (long.is_none() && pre.is_none()).then_some(end);
             let galley = painter.layout_job(job);
             let line_w = match long {

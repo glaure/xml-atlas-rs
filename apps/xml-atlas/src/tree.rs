@@ -5,13 +5,13 @@ use std::ops::Range;
 
 use egui::KeyboardShortcut;
 use egui::{Align2, Color32, FontId, Key, Rect, Sense, Shape, Ui, pos2, vec2};
-use xml_atlas_engine::Document;
 use xml_atlas_engine::command::{self, Direction};
 use xml_atlas_engine::diff::Change;
 use xml_atlas_engine::references::{self, RefKind, Rules};
-use xml_atlas_engine::tree::{self, Label, Row, TreeOptions};
+use xml_atlas_engine::tree::{self, Label, Row, RowKind, TreeOptions, ValueName, ValueShown};
 use xml_atlas_engine::tree_rows::Rows;
 use xml_atlas_engine::xml::{NONE, NodeId, NodeKind, NodeSplice, ROOT};
+use xml_atlas_engine::{DocKind, Document};
 
 use crate::app::{Note, Open, Shift, What};
 use crate::compare_view::Mark;
@@ -96,7 +96,7 @@ impl TreeState {
             kept: Rows::default(),
             rename: None,
         };
-        if let Some(root) = doc.index.root_element() {
+        if let Some(root) = tree::root(doc) {
             s.expanded[root as usize] = true;
         }
         s
@@ -125,7 +125,7 @@ impl TreeState {
     /// scrolls to the top. The selection stays; the rows are made again on the next frame.
     pub fn collapse_all(&mut self, doc: &Document) {
         self.expanded.fill(false);
-        if let Some(root) = doc.index.root_element() {
+        if let Some(root) = tree::root(doc) {
             self.expanded[root as usize] = true;
         }
         self.dirty = true;
@@ -250,7 +250,10 @@ impl TreeState {
                     return None;
                 }
                 let parent = match row {
-                    Row::Node(id) if doc.index.node(id).kind == NodeKind::Element => {
+                    Row::Node(id)
+                        if doc.index.node(id).kind == NodeKind::Element
+                            || doc.index.node(id).kind.is_value() =>
+                    {
                         doc.index.node(id).parent
                     }
                     _ => row.element(doc),
@@ -332,6 +335,8 @@ pub struct Overlay<'a> {
     /// The parts that differ from the other document, in document order, for the compare
     /// view (DIFF-10): their rows are tinted and signed.
     pub marks: &'a [Mark],
+    /// The window's language, for the counts a JSON row shows (DATA-6).
+    pub lang: Lang,
 }
 
 pub struct Clicks<C> {
@@ -351,14 +356,20 @@ pub fn show(ui: &mut Ui, open: &mut Open, font: Option<&FontId>, lang: Lang) {
     let rules = open.rules().cloned();
     let menu =
         |ui: &mut Ui, doc: &Document, row| context_menu(ui, lang, doc, rules.as_deref(), row);
+    // Only XML has commands in the tree; a JSON document is edited in the text (DATA-13).
+    let menu: Option<Menu<'_, TreeCommand>> = (open.doc.kind == DocKind::Xml).then_some(&menu);
     let clicks = draw(
         ui,
         &open.doc,
         &mut open.tree,
         font,
         "tree",
-        Overlay { stale, marks: &[] },
-        Some(&menu),
+        Overlay {
+            stale,
+            marks: &[],
+            lang,
+        },
+        menu,
     );
     if clicks.toggle.is_some() || clicks.clicked.is_some() {
         open.keys = crate::app::Pane::Tree;
@@ -389,7 +400,7 @@ pub fn draw<C>(
     overlay: Overlay<'_>,
     menu: Option<Menu<'_, C>>,
 ) -> Clicks<C> {
-    let Overlay { stale, marks } = overlay;
+    let Overlay { stale, marks, lang } = overlay;
     state.rebuild(doc);
     ui.spacing_mut().item_spacing.y = 0.0;
     let font = font.cloned().unwrap_or_else(|| FontId::proportional(13.0));
@@ -501,6 +512,24 @@ pub fn draw<C>(
                     .right()
                 }
                 Label::Text(s) => text(left, s, weak).right(),
+                Label::Value { name, shown: what } => {
+                    let name = match name {
+                        ValueName::Key(key) => key.clone(),
+                        ValueName::Item(item) => format!("[{item}]"),
+                        ValueName::Top => String::new(),
+                    };
+                    let at = if name.is_empty() {
+                        left.x
+                    } else {
+                        text(left, &name, strong).right() + 8.0
+                    };
+                    let (words, color) = match what {
+                        ValueShown::Members(n) => (lang.json_members(*n as u64), weak),
+                        ValueShown::Items(n) => (lang.json_items(*n as u64), weak),
+                        ValueShown::Text(t) => (t.clone(), value_color(shown.kind, &theme.syntax)),
+                    };
+                    text(pos2(at, left.y), &words, color).right()
+                }
             };
             // The sign says it without the colour.
             if let (Some(change), Some(color)) = (differs, diff_color) {
@@ -545,6 +574,13 @@ pub fn draw<C>(
 /// Runs `command` on `row` (TREE-9). Each edit is one undo step; the selection follows a
 /// moved element, goes to a copy, and after a delete to the element that took its place.
 pub fn run(open: &mut Open, row: Row, command: TreeCommand) {
+    // The other commands change elements: a JSON document has none (DATA-13).
+    if open.doc.kind != DocKind::Xml {
+        if matches!(command, TreeCommand::CollapseAll) {
+            open.tree.collapse_all(&open.doc);
+        }
+        return;
+    }
     let doc = &open.doc;
     let element = match row {
         Row::Node(id) if doc.index.node(id).kind == NodeKind::Element => Some(id),
@@ -807,6 +843,15 @@ pub fn select_row(open: &mut Open, row: Row) {
     open.tree.scroll_to = None;
 }
 
+/// The colour a JSON scalar is drawn in: the syntax colours of the theme (D29).
+fn value_color(kind: RowKind, syntax: &theme::Syntax) -> Color32 {
+    match kind {
+        RowKind::String => syntax.attribute_value,
+        RowKind::Number => syntax.tag,
+        _ => syntax.punctuation,
+    }
+}
+
 /// How a row differs from the other document, if it does (DIFF-10). An element is marked
 /// when it lies inside a part that is only on one side; a text, when it overlaps a part; an
 /// attribute, when a difference names it on this element. `marks` are in document order.
@@ -886,6 +931,7 @@ mod tests {
             tree::Label::Element { name, .. } => name,
             tree::Label::Attribute { name, .. } => format!("@{name}"),
             tree::Label::Text(t) => format!("'{t}'"),
+            tree::Label::Value { .. } => unreachable!("an XML test"),
         }
     }
 
@@ -937,6 +983,7 @@ mod tests {
                     Overlay {
                         stale: NONE,
                         marks: &[],
+                        lang: Lang::default(),
                     },
                     None,
                 );

@@ -15,7 +15,7 @@ use xml_atlas_engine::rules_folder::{FolderError, ListFault, Unusable};
 use xml_atlas_engine::rules_text::TextError;
 use xml_atlas_engine::schema::Fault;
 use xml_atlas_engine::text::GoToError;
-use xml_atlas_engine::xml::{IllFormedError, ParseError, ParseReason, SyntaxError};
+use xml_atlas_engine::xml::{IllFormedError, JsonError, ParseError, ParseReason, SyntaxError};
 use xml_atlas_engine::xpath::{
     EvalReason, Found, Operand, SyntaxReason, ValueKind, Wanted, XPathError,
 };
@@ -206,8 +206,7 @@ pub fn parse_error(lang: Lang, error: &ParseError) -> String {
 pub fn problem(lang: Lang, message: &Message) -> String {
     match message {
         Message::Parse(reason) => parse_reason(lang, reason),
-        // The window does not open JSON yet (D57); its words are English until it does.
-        Message::DuplicateKey { .. } => message.to_string(),
+        Message::DuplicateKey { key } => lang.problem_json_duplicate_key(&escaped(key)),
         Message::IgnoredEncoding(IgnoredEncoding::NotUtf16 { label }) => {
             lang.problem_not_utf16(label)
         }
@@ -483,8 +482,32 @@ fn parse_reason(lang: Lang, reason: &ParseReason) -> String {
         ParseReason::IllFormed(e) => lang.problem_ill_formed(&ill_formed_error(lang, e)),
         // An error XML Atlas does not know comes as the library words it (LANG-4).
         ParseReason::Library(words) => words.clone(),
-        // The window does not open JSON yet (D57); its words are English until it does.
-        ParseReason::Json(e) => e.to_string(),
+        ParseReason::Json(e) => json_error(lang, e),
+    }
+}
+
+/// What is wrong with text that is not strict JSON (DATA-4).
+fn json_error(lang: Lang, error: &JsonError) -> String {
+    match error {
+        JsonError::ExpectedValue => lang.problem_json_expected_value().into(),
+        JsonError::ExpectedKey => lang.problem_json_expected_key().into(),
+        JsonError::ExpectedColon => lang.problem_json_expected_colon().into(),
+        JsonError::ExpectedCommaOrEnd { object: true } => {
+            lang.problem_json_expected_comma_or_object_end().into()
+        }
+        JsonError::ExpectedCommaOrEnd { object: false } => {
+            lang.problem_json_expected_comma_or_array_end().into()
+        }
+        JsonError::TrailingComma => lang.problem_json_trailing_comma().into(),
+        JsonError::Comment => lang.problem_json_comment().into(),
+        JsonError::BadEscape => lang.problem_json_bad_escape().into(),
+        JsonError::ControlInString => lang.problem_json_control_in_string().into(),
+        JsonError::UnterminatedString => lang.problem_json_unterminated_string().into(),
+        JsonError::BadNumber => lang.problem_json_bad_number().into(),
+        JsonError::ExtraValue => lang.problem_json_extra_value().into(),
+        JsonError::KeyTooLong { max } => lang.problem_json_key_too_long(&max.to_string()),
+        // A warning, worded as a problem of its own (`Message::DuplicateKey`).
+        JsonError::DuplicateKey => error.to_string(),
     }
 }
 
