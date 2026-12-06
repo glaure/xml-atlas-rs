@@ -58,12 +58,25 @@ not yet by eye on a real screen. TOML, the grid on arrays and tree edits are not
   of the bytes, so that a row is one range of the file and each edit touches that range.
 - **DATA-8** `[planned]` Selecting a row selects its range in the text view, and the text
   view's cursor selects its row, as for XML (TREE-5, TREE-6, TEXT-11).
-- **DATA-9** `[planned]` **The grid.** Selecting an array of objects (JSON), or an array of
-  tables (TOML), shows one row for each item and one column for each key that any item has,
-  in order of first use. A cell shows a scalar value as in DATA-6, and a nested object or
-  array as its size. Selecting anything else shows the members of the selected object as
-  rows of name and value. The grid's sorting, column hiding and widths work as in GRID-1 to
-  GRID-20 where they make sense. Editing in the grid is DATA-14.
+- **DATA-9** `[planned]` **The grid.** Selecting an array whose items are objects (JSON), or
+  an array of tables (TOML), shows one row for each item and one column for each key that
+  any item has, in order of first use, as GRID-2 and GRID-3 do for XML: the first 1,000 rows
+  are looked at at once, the rest over the next frames, and a key met only far down gets its
+  column at the end. A column `#` holds the item's number (`0`, `1`, …). An item that is not
+  an object (a number, a string, a nested array) has its value in a column `value`, which
+  exists only when some item needs it. A cell shows a scalar as in DATA-6, and an object or
+  array as its size (`3 members`, `2 items`). A key an item lacks leaves its cell empty, which
+  is not the same as `null`, shown as `null`. An item that uses one key twice shows the
+  first; the problem list has the second (DATA-4).
+  Selecting an array of scalars shows one row for each item (`#`, `value`). Selecting an
+  object shows its members as rows of name and value (`#`, `key`, `value`). Selecting a
+  scalar shows it as one row. Clicking a row or a cell selects its range in the text, and
+  double-clicking a cell that holds an object or an array selects that value in the tree, so
+  the grid then shows it (GRID-6, GRID-7). Sorting a column puts `null`, `false`, `true`,
+  numbers (by value, as written), strings (by text), objects and arrays (by size) in that
+  order; column hiding, widths, the cell pane and the row count work as in GRID-1 to
+  GRID-20 where they make sense. Per frame only the rows and columns in sight cost
+  something (rule 2). Editing in the grid is DATA-14; in step 1 it is off (DATA-13).
 - **DATA-10** `[planned]` Find and Find in all tabs search the text as for XML, and a hit selects its row
   in the tree (DATA-8).
 - **DATA-11** `[built]` **Format and Indent** work on JSON: they change the white space
@@ -72,9 +85,9 @@ not yet by eye on a real screen. TOML, the grid on arrays and tree edits are not
   has neither, so that every comment and every blank line stays where it is; the commands
   are off for it, with the reason in their tooltip.
 - **DATA-12** `[planned]` **Where the XML-only parts do not apply.** XPath, the diagram,
-  References, the preview, schema validation and the compare view are off for these kinds,
-  and their menu entries and tabs say why in a tooltip. Bookmarks, split view, Go to line,
-  Find, undo and redo, and the tabs work as for XML.
+  References, the preview and schema validation are off for these kinds, and their menu
+  entries and tabs say why in a tooltip. The comparison works (DATA-18 to DATA-22). Bookmarks,
+  split view, Go to line, Find, undo and redo, and the tabs work as for XML.
 - **DATA-13** `[planned]` **Step 1 edits only the text.** The tree and the grid show the data
   and select, but their commands that change the document (rename, delete, move, insert,
   edit a cell) are off, with the reason in their tooltip. Typing, paste, undo, redo and Save
@@ -110,6 +123,41 @@ not yet by eye on a real screen. TOML, the grid on arrays and tree edits are not
   TOML is set when its reader is built. Opening such a file still shows the window at once
   (OPEN-2, OPEN-21), and a frame costs what is on screen, not the file (TREE-7).
 
+- **DATA-18** `[planned]` **Comparing JSON.** *Tools > Compare with…*, *Compare with
+  revision…* and *Compare tabs* work for two JSON documents, and `xml-atlas-cli diff` and
+  the MCP tools with them (DIFF-6, DIFF-8, DIFF-12, DIFF-13, DIFF-42 to DIFF-44). A JSON
+  document against an XML one is refused, saying that the two are of different kinds. The
+  comparison is `diff::compare`, one implementation, which looks at the kind of the two
+  documents.
+- **DATA-19** `[planned]` **What is compared.** The two files are compared as trees of
+  values. The differences are: a member only on one side; an item only on one side; a scalar
+  whose value differs; a value whose kind differs (`1` against `"1"`, an object against an
+  array), which is one difference and is not looked into. Not differences (as DIFF-2): white
+  space, line endings, a byte order mark, the order of an object's keys, and how a string is
+  written (`"\u00e9"` equals `"é"`). Numbers are compared as written, so `1` and `1.0`
+  differ: the file's number is not turned into another (D57). Strings are compared by their
+  decoded text. A repeated key (DATA-4) is paired with the same key's occurrences on the
+  other side in order of appearance.
+- **DATA-20** `[planned]` **Pairing.** The members of two objects are paired by key. The
+  items of two arrays are paired as DIFF-3 pairs children: first the equal items by a
+  longest common subsequence of their hashes, so an item inserted among equal ones is one
+  addition; then, within a stretch between those, the items of the same kind, in order, so a
+  changed item shows what changed inside it and not a removal and an addition. A moved item
+  is a removal and an addition (DIFF-1). It is symmetric, and its cost is linear in the two
+  files plus the bounded table of DIFF-3.
+- **DATA-21** `[planned]` **The compare view.** As DIFF-9 and DIFF-10: each side is a JSON
+  tree above its text, with a list of differences, F8 and Shift+F8, marks in the gutter and
+  on the tree rows (`+`, `-`, `~`). The list names a difference by its path, written
+  `$.orders[3].price`, with the old and the new value. A tree row of an object or array that
+  holds a difference is marked too, so a closed branch shows that it has one. A member or an
+  item only on one side has nothing to show on the other, which says so and goes to where it
+  would be, as DIFF-9 says.
+- **DATA-22** `[planned]` **Reading only, in step 1.** Taking a difference over to the other
+  side (DIFF-15 to DIFF-22), the three-way merge (DIFF-26 to DIFF-41) and `merge` and
+  `merge3` are XML only until the second step; their entries say so in a tooltip. Both
+  sides of a comparison with an open document are still editable as text, and the view
+  compares again after a change (DIFF-19).
+
 ## Acceptance tests
 
 - Open `{"id":7,"tags":["a","b"],"price":1.50,"note":null}`: the root has four rows; `id`
@@ -127,6 +175,14 @@ not yet by eye on a real screen. TOML, the grid on arrays and tree edits are not
 - Open a file called `data.json` that holds XML: it is a JSON file with an error at the `<`.
 - Step 2: rename a key to one used in the same object: refused, the document unchanged.
   Delete the last item of an array: the comma before it goes too, and Ctrl+Z restores it.
+
+- Compare `{"a":1,"b":[1,2,3]}` with `{"b":[1,2,3],"a":1}`: equal. With `{"a":"1","b":[1,3]}`:
+  `$.a` differs in kind (`1` against `"1"`) and `$.b[1]` (`2`) is only on the left.
+- Compare a file with its Format: equal. Compare `1.0` with `1`: one difference.
+- Open an array of 1,000 objects of which one has an extra key: the grid has that key as its
+  last column, and the cell is empty in the other rows.
+- Select an object with members of every kind: the grid has the rows `#`, `key`, `value`; a
+  double-click on a nested object selects it in the tree.
 
 ## Seen in the reference programs
 
