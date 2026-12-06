@@ -35,6 +35,7 @@ mod lang_generate;
 #[cfg(target_os = "macos")]
 mod macos_open;
 mod menu_keys;
+mod menu_model;
 mod merge_view;
 mod native;
 mod nav;

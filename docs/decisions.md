@@ -2683,6 +2683,25 @@ Asked later:
     languages, the key text a menu entry gets, and the command that an event id gives. What
     CI's macOS job does is compile the rest. The owner looks at it on a Mac (WIN-18, step 3).
 
+- **Built, step 1 (2026-12-06):** `menu_model.rs` holds the data: `Item` (an entry, a switch,
+  a choice, a list entry that closes its menu, a submenu, an indented group, a separator),
+  `Command` (what each asks for), and `Menu`. In `app/menus.rs`, `menu_items` builds the
+  items of a menu from the state of the app, `show` draws them with egui, and
+  `run_menu_command` does what was chosen; the old functions that drew each menu with its
+  logic inline are gone. Only an open menu is built, as before. The drawing calls the same
+  egui widgets as before, so the menus look the same, and the existing menu tests pass
+  unchanged. `ref_preview::switches` and `menu_keys::choose` had no other user and went.
+  - A switch can be greyed out with a reason that is empty, which says nothing on hover:
+    the references' preview tree had no reason of its own, and still has none.
+  - Not moved: the text's right-click menu (`text_menu`), which has its own few entries, and
+    the keys, which the windows' key handling still takes itself.
+
+  Measured (release, Windows), a frame of the menu test in a window, medians of 200 frames
+  in three runs each, before and after: menus closed 46 to 86 µs and 42 to 91 µs; View open
+  94 to 151 µs and 64 to 115 µs. The runs vary by about a factor of two, more than any
+  difference between before and after. Building the items of all six menus takes 6.6 µs,
+  which the system's menu will do when something changes (step 2).
+
 ## D54: Folders an agent may read and write (MCP)
 
 - **Problem:** the MCP tools (D27, D28) open, save and save as any path the agent names, and

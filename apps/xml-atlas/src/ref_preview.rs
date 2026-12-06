@@ -9,7 +9,6 @@
 use crate::lang::Lang;
 use std::ops::Range;
 
-use crate::menu_keys::flip;
 use egui::{Color32, FontId, Label, RichText, Sense, Ui, vec2};
 use xml_atlas_engine::Document;
 use xml_atlas_engine::references::{self, Choice, Preview, RefKind, Resolution, Rules};
@@ -19,7 +18,6 @@ use xml_atlas_engine::xml::{NONE, NodeId};
 
 use crate::app::{Note, Open};
 use crate::highlight::{self, State, after_line_break, line_job};
-use crate::settings::Settings;
 use crate::theme;
 use crate::tree::{self, TreeState};
 
@@ -70,32 +68,6 @@ pub struct Cached {
     marked: Option<Range<usize>>,
     /// Line to show at the top of the text on the next frame.
     scroll_to: Option<usize>,
-}
-
-/// The switch for references (REF-12) and, under it, the preview's two panes, as View and
-/// Settings > Views show them.
-pub fn switches(ui: &mut Ui, lang: Lang, settings: &mut Settings) {
-    let resolve = ui
-        .checkbox(&mut settings.references, lang.switch_references())
-        .on_hover_text(lang.switch_references_hint());
-    flip(&resolve, &mut settings.references);
-    ui.indent("reference-switches", |ui| {
-        let preview = ui
-            .add_enabled(
-                settings.references,
-                egui::Checkbox::new(&mut settings.reference_preview, lang.switch_preview()),
-            )
-            .on_hover_text(lang.switch_preview_hint())
-            .on_disabled_hover_text(lang.switch_preview_why());
-        flip(&preview, &mut settings.reference_preview);
-        let tree = ui
-            .add_enabled(
-                settings.references && settings.reference_preview,
-                egui::Checkbox::new(&mut settings.preview_tree, lang.switch_preview_tree()),
-            )
-            .on_hover_text(lang.switch_preview_tree_hint());
-        flip(&tree, &mut settings.preview_tree);
-    });
 }
 
 /// Draws the pane. `font` is the text view's.
@@ -639,50 +611,6 @@ mod tests {
         std::fs::write(&file, src).unwrap();
         let doc = Document::open(&file).unwrap();
         (resolving(doc, name, &library), dir)
-    }
-
-    /// A click on Resolve references turns references on; until then a click on the preview's
-    /// own switch under it does nothing (REF-12).
-    #[test]
-    fn the_preview_switch_waits_for_resolve_references() {
-        let ctx = egui::Context::default();
-        let mut settings = Settings::default();
-        let click = |settings: &mut Settings, label: &str| {
-            let mut at = None;
-            let mut frame = |events| {
-                let input = egui::RawInput {
-                    events,
-                    ..Default::default()
-                };
-                let mut out = ctx.run_ui(input, |ui| switches(ui, crate::lang::Lang::En, settings));
-                out.textures_delta.clear();
-                for s in &out.shapes {
-                    if let egui::Shape::Text(t) = &s.shape
-                        && t.galley.text() == label
-                    {
-                        at = Some(t.pos + t.galley.rect.center().to_vec2());
-                    }
-                }
-                at
-            };
-            frame(Vec::new());
-            let pos = frame(Vec::new()).expect("the switch is drawn");
-            for pressed in [true, false] {
-                let button = egui::Event::PointerButton {
-                    pos,
-                    button: egui::PointerButton::Primary,
-                    pressed,
-                    modifiers: egui::Modifiers::NONE,
-                };
-                frame(vec![egui::Event::PointerMoved(pos), button]);
-            }
-        };
-        click(&mut settings, "Preview with references resolved");
-        assert!(!settings.reference_preview);
-        click(&mut settings, "Resolve references");
-        assert!(settings.references && !settings.shows_preview());
-        click(&mut settings, "Preview with references resolved");
-        assert!(settings.shows_preview());
     }
 
     /// LANG-2 and LANG-3: why Go to reference target finds nothing is German, while the

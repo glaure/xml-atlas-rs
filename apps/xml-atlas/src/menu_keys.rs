@@ -90,15 +90,6 @@ pub fn flip(response: &egui::Response, value: &mut bool) -> bool {
     hit
 }
 
-/// A radio entry, as [`flip`] is for check boxes.
-pub fn choose<T: PartialEq>(response: &egui::Response, current: &mut T, value: T) -> bool {
-    let hit = response.released_over() && *current != value;
-    if hit {
-        *current = value;
-    }
-    hit
-}
-
 /// The menu bar's keyboard state.
 #[derive(Debug, Default)]
 pub struct MenuKeys {
