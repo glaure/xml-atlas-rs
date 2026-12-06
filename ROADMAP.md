@@ -81,6 +81,10 @@ marked *after 1.0* (D20): all of 0.4 and the macOS package.
 - [x] Schema (XSD) validation: the schema the document names or one from Settings, checked by
       itself after each pause, errors in the problems list, `xml-atlas-cli validate` (D51,
       XSD-1 to XSD-12)
+- [ ] RELAX NG validation: the `relaxng` crate behind one engine function, `.rng` first and
+      `.rnc` in a second step, one problems list with a kind column (D56, RNG-0 to RNG-7).
+      Spec and evaluation merged; the build is not started, and its first commit tests the
+      crate at its limits
 - [ ] Import other XML files: follow XInclude references (`docs/spec/open.md`)
 - [x] References a rules file defines: go to target (F12), the ones that find nothing as
       problems, a preview with them resolved, and the CLI's `references` and `preview` (D32)
@@ -149,6 +153,10 @@ Decided 2026-11-22 (D37 to D41 in `docs/decisions.md`):
 - [x] Bug: window and pane sizes were lost on exit; now remembered, with Reset layout
       (D38, WIN-3; #146)
 - [x] Menus: aligned keys, Navigate and Tools menus, a shorter View (D37, WIN-13, WIN-14)
+- [ ] macOS menu bar: the window's menus shown in the system's bar with `muda`, About,
+      Settings and Quit in the application menu (D55, WIN-18). Steps 1 and 2 are built and
+      tested; the AppKit code is only compiled, never run. Left: the owner's look on a Mac,
+      in each language (step 3), then WIN-18 is marked built
 - [ ] Layout: the preview's position, Text/Tree/Both in its header, folding problems, close
       buttons on panes (D38)
 - [ ] Layout, later: the cell pane's position, maximize a pane and F6, pictures of the
