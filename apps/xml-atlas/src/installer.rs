@@ -51,6 +51,14 @@ enum Kind {
     Dmg,
 }
 
+/// The part of the MSI's name that says what it is built for: the program updates itself with
+/// the package of its own build, so an x64 build running on Windows on ARM takes the x64 one.
+const MSI_ARCH: &str = if cfg!(target_arch = "aarch64") {
+    "arm64"
+} else {
+    "x64"
+};
+
 /// What finding out how the program was installed looks at.
 struct Place<'a> {
     os: &'a str,
@@ -151,7 +159,7 @@ impl Kind {
                     None
                 }
             }
-            ("windows", "x86_64") => {
+            ("windows", "x86_64" | "aarch64") => {
                 let folder = exe.parent()?;
                 let per_user = place.local_app_data?.join("Programs").join("XML Atlas");
                 // As Windows compares paths: without case, and either separator.
@@ -176,7 +184,7 @@ impl Kind {
         match self {
             Kind::Deb => format!("xml-atlas_{version}-1_amd64.deb"),
             Kind::Rpm => format!("xml-atlas-{version}-1.x86_64.rpm"),
-            Kind::Msi => format!("xml-atlas-{version}-x64.msi"),
+            Kind::Msi => format!("xml-atlas-{version}-{MSI_ARCH}.msi"),
             Kind::Dmg => format!("xml-atlas-{version}-macos-universal.dmg"),
         }
     }
@@ -796,6 +804,11 @@ mod tests {
             Some(Kind::Msi)
         );
         assert_eq!(
+            of("windows", "aarch64", &user_exe, &[&user_ico]),
+            Some(Kind::Msi),
+            "Windows on ARM"
+        );
+        assert_eq!(
             of("windows", "x86_64", &user_exe, &[]),
             None,
             "the zip unpacked there"
@@ -842,10 +855,11 @@ mod tests {
     /// The names are those of the 1.3.0 release.
     #[test]
     fn the_package_of_the_kind_installed_is_taken() {
+        let msi = format!("xml-atlas-1.3.0-{MSI_ARCH}.msi");
         let names = [
             (Kind::Deb, "xml-atlas_1.3.0-1_amd64.deb"),
             (Kind::Rpm, "xml-atlas-1.3.0-1.x86_64.rpm"),
-            (Kind::Msi, "xml-atlas-1.3.0-x64.msi"),
+            (Kind::Msi, msi.as_str()),
             (Kind::Dmg, "xml-atlas-1.3.0-macos-universal.dmg"),
         ];
         let mut release = Release {
