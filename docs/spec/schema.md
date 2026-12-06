@@ -142,7 +142,7 @@ Not looked at yet: whether XML Marker or the Qt XML Atlas validates against a sc
 The same check against a RELAX NG schema (ISO/IEC 19757-2), in its XML syntax (`.rng`) and its
 compact syntax (`.rnc`). Many document formats are defined this way (DocBook, TEI, DITA,
 Atom, OpenDocument), often with no XSD. A feature request of the owner (2026-12-06);
-nothing here is built, and the choice of validator is open (Questions).
+nothing here is built.
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
@@ -158,6 +158,10 @@ The rules of XSD-2 to XSD-8 and XSD-10 to XSD-12 hold for RELAX NG as written, w
 meaning either kind, so that there is one list, one status bar, one problems list and one
 `validate` command. The rules below are what differs.
 
+- **RNG-0** `[planned]` Order of work: (1) `.rng` files, with the schemas' includes, the
+  XML Schema datatypes and everything RNG-1 to RNG-7 say for them; (2) `.rnc` files, a second
+  reader that gives the same schema. Until (2) is built, a `.rnc` file in the list is a
+  problem that says the compact syntax is not read yet.
 - **RNG-1** `[planned]` Which schema a document is validated against, in XSD-1's order:
   1. The first schema in Settings > Schemas (XSD-2) that is switched on and whose *Use for*
      names the document. A schema is an XSD or a RELAX NG schema; the file says which: `.xsd`,
@@ -197,11 +201,10 @@ meaning either kind, so that there is one list, one status bar, one problems lis
   caught an error.
 - **RNG-6** `[planned]` Cost. As XSD-12: nothing at open, nothing for a document with no
   schema, validation on a thread of its own, and the schema read once and kept until a file
-  changes. The build measures the 100 MiB fixture against a RELAX NG schema written for it,
-  and memory against the document's size, and reports before and after. If the validator
-  needs the whole document as a tree, the window validates documents up to a size the build
-  measures, and for a bigger one the status bar says *Not validated: too large for RELAX
-  NG* (OPEN-13), instead of slowing the window or growing without bound.
+  changes. The validator works on the index (D35's way) and builds no tree of the document,
+  so its memory does not grow with the file and no size is refused. The build measures the
+  100 MiB fixture against a RELAX NG schema written for it, with time and memory, and reports
+  before and after.
 - **RNG-7** `[planned]` Settings > Schemas (XSD-2) shows each schema's kind (*XSD*, *RELAX
   NG*, *RELAX NG compact*) next to its path; *Add…* takes `.xsd`, `.rng`, `.rnc`; the switch
   *Validate against schemas* covers both. `schemas.json` keeps the list as before: older
@@ -234,27 +237,22 @@ Not looked at yet: whether XML Marker or the Qt XML Atlas validates against RELA
 
 ### Decided
 
-- Nothing yet. Owner's request, 2026-12-06: *XML validation with RELAX NG*.
+- Owner's request, 2026-12-06: *XML validation with RELAX NG*. Answers the same day:
+  - **The validator is our own, on the index,** as XPath was (D35), not a crate and not
+    libxml2. The datatypes come from the `xsd-schema` crate already in use (D51), so a
+    `xs:integer` means the same in both languages.
+  - **`.rng` first, `.rnc` second** (RNG-0).
+  - **Schematron is out of scope:** an `xml-model` for it is ignored (RNG-1).
+  - **One list** in Settings > Schemas for both kinds (RNG-7).
 
 ### Questions
 
-- **The validator.** Three ways, none chosen:
-  1. The `relax-ng` crate (MIT, 0.2.6, pure Rust, parser and validator, four dependencies:
-     `regex`, `roxmltree`, `unicode-ident`). It reads a tree, so RNG-6's size limit would
-     apply. Young, one author; its conformance has to be measured against the test suite
-     before the owner decides, as `xsd-schema` was (D51).
-  2. Our own validator on the index, as XPath was (D35): derivatives over the index with no
-     tree, so the 100 MiB fixture needs no more memory than the window already uses. RELAX NG
-     is a small language (about 30 patterns, the datatype library from `xsd-schema` for the
-     types); the compact syntax is a second parser. Most work, best fit with *Speed is the
-     product*.
-  3. libxml2 through a crate: a C library to ship (D51 refused it for XSD).
-  Recommendation: measure option 1 first, on the test suite and on the 100 MiB fixture,
-  before choosing; take 2 only if it does not stream.
-- **Compact syntax now or later?** `.rnc` is what people write by hand; `.rng` is what tools
-  produce. The spec asks for both. Shipping `.rng` first and `.rnc` next is cheaper if the
-  validator reads only one of them.
-- **Schematron?** `xml-model` also names Schematron rules, often next to a RELAX NG schema
-  (DITA, TEI). Out of scope here: RNG-1 ignores it. Say if it should be a feature of its own.
-- **One list or two?** Settings > Schemas holds both kinds (RNG-7), because *Use for* works
-  the same. Say if RELAX NG should have a list of its own.
+- **Does `xsd-schema` expose its datatypes on their own?** Its public API is to be read
+  before the build; if it only validates whole documents, the datatypes RELAX NG needs
+  (the built-in ones and the XML Schema's, with facets such as `minInclusive`) are written
+  here, which is the largest part of the work. The first step of the build answers it and
+  reports before any validator code is written.
+- **How are errors named?** RELAX NG validators say what was found and what was expected
+  (RNG-3). With derivatives the expected set can be large for a big choice; the message
+  names at most a few and says "or others". The count is set in the build, from real schemas
+  (DocBook, TEI).
