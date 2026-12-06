@@ -251,6 +251,8 @@ impl Item {
                 NodeKind::ProcessingInstruction => ItemKind::ProcessingInstruction,
                 // The XML declaration and the DOCTYPE are never in a result.
                 NodeKind::Comment | NodeKind::Declaration | NodeKind::DocType => ItemKind::Comment,
+                // XPath is off for JSON (DATA-12): no query reaches these.
+                _ => ItemKind::Element,
             },
         }
     }

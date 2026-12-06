@@ -110,7 +110,15 @@ pub fn state_at(index: &Index, src: &[u8], at: usize) -> State {
             _ => State::Text,
         },
         NodeKind::ProcessingInstruction | NodeKind::Declaration | NodeKind::DocType => markup(at),
+        // JSON has its own highlighting, when the window opens it (D57).
         NodeKind::Text | NodeKind::Document => State::Text,
+        NodeKind::Object
+        | NodeKind::Array
+        | NodeKind::String
+        | NodeKind::Number
+        | NodeKind::True
+        | NodeKind::False
+        | NodeKind::Null => State::Text,
     }
 }
 

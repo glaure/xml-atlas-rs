@@ -481,6 +481,8 @@ fn parse_reason(lang: Lang, reason: &ParseReason) -> String {
         ParseReason::IllFormed(e) => lang.problem_ill_formed(&ill_formed_error(lang, e)),
         // An error XML Atlas does not know comes as the library words it (LANG-4).
         ParseReason::Library(words) => words.clone(),
+        // The window does not open JSON yet (D57); its words are English until it does.
+        ParseReason::Json(e) => e.to_string(),
     }
 }
 

@@ -93,11 +93,13 @@ hosts = ["a", "b"]
 - **DATA-16** `[planned]` **One implementation per command** (AGENTS.md rule 4): the readers
   and the edits are in `crates/engine` and the index crate, and the CLI's `stats` and `format` work on
   these files with the same code the window uses.
-- **DATA-17** `[planned]` **Speed** (AGENTS.md rule 1). The XML scanners, and so the
-  benchmark, do not change. Before the tree is built, the first commit measures each reader
-  on a 100 MiB JSON file and a large TOML file, and the numbers are written into this rule
-  as its limit. Opening such a file still shows the window at once (OPEN-2, OPEN-21), and a
-  frame costs what is on screen, not the file (TREE-7).
+- **DATA-17** `[built]` **Speed** (AGENTS.md rule 1). The XML scanners, and so the
+  benchmark, do not change. The JSON reader indexes a 100 MiB file (245,884 orders, 5.4
+  million values, 7 runs, release build, Windows, one thread) in 212 ms, the median, 472
+  MiB/s, and holds 5.4 million nodes, 173 MB. Its limit is 300 ms for that file. XML's
+  100 MiB fixture takes 49 ms on several threads, with 2.3 million nodes. The limit for TOML
+  is set when its reader is built. Opening such a file still shows the window at once
+  (OPEN-2, OPEN-21), and a frame costs what is on screen, not the file (TREE-7).
 
 ## Acceptance tests
 
