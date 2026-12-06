@@ -1455,7 +1455,7 @@ impl App {
         let right = (file_name(&path), Input::File(path));
         self.compare = Some(start(
             ctx,
-            (name, Input::Bytes(Arc::clone(&open.doc.src))),
+            (name, Input::Bytes(Arc::clone(&open.doc.src), open.doc.kind)),
             right,
             target_of(open, Side::Left),
             None,
@@ -1468,7 +1468,10 @@ impl App {
         let active = self.docs.active()?;
         let chosen = self.chosen?;
         let other = self.docs.iter().find(|o| o.id == chosen)?;
-        (chosen != active.id && comparable(active) && comparable(other))
+        (chosen != active.id
+            && comparable(active)
+            && comparable(other)
+            && active.doc.kind == other.doc.kind)
             .then_some((active.id, chosen))
     }
 
@@ -1477,6 +1480,12 @@ impl App {
         let lang = self.lang();
         if self.docs.active().is_some_and(|o| !comparable(o)) {
             Some(lang.why_not_comparable_tab())
+        } else if self.docs.active().zip(self.chosen).is_some_and(|(a, id)| {
+            self.docs
+                .iter()
+                .any(|o| o.id == id && o.doc.kind != a.doc.kind)
+        }) {
+            Some(lang.why_kinds_differ())
         } else if self.tabs_to_compare().is_none() {
             Some(lang.why_choose_two_tabs())
         } else {
@@ -1520,8 +1529,8 @@ impl App {
         use crate::compare_view::{Input, start};
         let state = start(
             ctx,
-            (name(l), Input::Bytes(Arc::clone(&l.doc.src))),
-            (name(r), Input::Bytes(Arc::clone(&r.doc.src))),
+            (name(l), Input::Bytes(Arc::clone(&l.doc.src), l.doc.kind)),
+            (name(r), Input::Bytes(Arc::clone(&r.doc.src), r.doc.kind)),
             target_of(l, Side::Left),
             Some(target_of(r, Side::Right)),
         );
@@ -5418,6 +5427,74 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    /// DATA-21: the compare view of two JSON documents draws the difference list with its
+    /// paths, and the trees and texts of both sides, with nothing missing in a narrow window.
+    #[test]
+    fn the_compare_view_draws_json() {
+        use crate::compare_view::{Input, State, Target, show, start};
+        let ctx = egui::Context::default();
+        let bytes = |text: &str| Input::Bytes(Arc::new(text.as_bytes().to_vec()), DocKind::Json);
+        let mut state = start(
+            &ctx,
+            (
+                "a.json".into(),
+                bytes(r#"{"list": [{"id": 1}, {"id": 2}], "gone": true}"#),
+            ),
+            (
+                "b.json".into(),
+                bytes(r#"{"list": [{"id": 1}, {"id": 9}], "new": null}"#),
+            ),
+            Target {
+                tab: egui::Id::unique("tab"),
+                side: Side::Left,
+                revision: 0,
+            },
+            None,
+        );
+        for _ in 0..500 {
+            state.poll(&ctx);
+            if matches!(state, State::Shown(_)) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let State::Shown(c) = &mut state else {
+            panic!("not compared");
+        };
+        c.step(1);
+        for width in [1280.0, 700.0] {
+            let mut texts = Vec::new();
+            for _ in 0..4 {
+                let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, 700.0));
+                let input = egui::RawInput {
+                    screen_rect: Some(screen),
+                    ..Default::default()
+                };
+                let mut out = ctx.run_ui(input, |ui| {
+                    let font = egui::FontId::monospace(13.0);
+                    show(
+                        ui,
+                        &mut state,
+                        Lang::En,
+                        &FormatOptions::default(),
+                        false,
+                        &font,
+                        &mut true,
+                    );
+                });
+                out.textures_delta.clear();
+                texts = drawn_texts(out.shapes);
+            }
+            for expected in ["$.list[1].id", "$.gone", "$.new", "list", "gone", "new"] {
+                assert!(
+                    texts.iter().any(|(t, _)| t.contains(expected)),
+                    "{expected:?} at {width} in {:?}",
+                    texts.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>()
+                );
+            }
+        }
+    }
+
     /// DIFF-22, LANG-15: in German the buttons are German, a long name is shortened, and the
     /// bar cuts nothing off, in a window 900 wide too.
     #[test]
@@ -5425,7 +5502,7 @@ mod tests {
         use crate::compare_view::{Input, State, Target, show, start};
         let ctx = egui::Context::default();
         let long = "ein-sehr-langer-Dateiname-mit-Größe-und-Maß-2026.xml";
-        let bytes = |text: &str| Input::Bytes(Arc::new(text.as_bytes().to_vec()));
+        let bytes = |text: &str| Input::Bytes(Arc::new(text.as_bytes().to_vec()), DocKind::Xml);
         let mut state = start(
             &ctx,
             ("a.xml".into(), bytes("<r a='1'/>")),

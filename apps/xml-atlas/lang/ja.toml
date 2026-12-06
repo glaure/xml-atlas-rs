@@ -1007,6 +1007,7 @@ tool_compare_tabs = "タブを比較"
 tab_compare_with = "比較する相手"
 why_choose_two_tabs = "Ctrl+クリックで 2 つ目のタブを選んでください"
 why_not_comparable_tab = "比較やマージは比較できません"
+why_kinds_differ = "2 つのタブの種類が異なります。XML と JSON は比較できません"
 why_no_other_tab = "ほかに開いているドキュメントがありません"
 why_no_document_here = "比較には独自のドキュメントがありません"
 

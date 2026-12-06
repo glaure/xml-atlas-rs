@@ -87,7 +87,7 @@ not yet by eye on a real screen. TOML, the grid on arrays and tree edits are not
   such as `é` stay as written. The indent step is the one of Settings (format.md). TOML
   has neither, so that every comment and every blank line stays where it is; the commands
   are off for it, with the reason in their tooltip.
-- **DATA-12** `[planned]` **Where the XML-only parts do not apply.** XPath, the diagram,
+- **DATA-12** `[built]` for JSON **Where the XML-only parts do not apply.** XPath, the diagram,
   References, the preview and schema validation are off for these kinds, and their menu
   entries and tabs say why in a tooltip. The comparison works (DATA-18 to DATA-22). Bookmarks,
   split view, Go to line, Find, undo and redo, and the tabs work as for XML.
@@ -126,13 +126,13 @@ not yet by eye on a real screen. TOML, the grid on arrays and tree edits are not
   TOML is set when its reader is built. Opening such a file still shows the window at once
   (OPEN-2, OPEN-21), and a frame costs what is on screen, not the file (TREE-7).
 
-- **DATA-18** `[planned]` **Comparing JSON.** *Tools > Compare with…*, *Compare with
+- **DATA-18** `[built]` **Comparing JSON.** *Tools > Compare with…*, *Compare with
   revision…* and *Compare tabs* work for two JSON documents, and `xml-atlas-cli diff` and
   the MCP tools with them (DIFF-6, DIFF-8, DIFF-12, DIFF-13, DIFF-42 to DIFF-44). A JSON
   document against an XML one is refused, saying that the two are of different kinds. The
   comparison is `diff::compare`, one implementation, which looks at the kind of the two
   documents.
-- **DATA-19** `[planned]` **What is compared.** The two files are compared as trees of
+- **DATA-19** `[built]` **What is compared.** The two files are compared as trees of
   values. The differences are: a member only on one side; an item only on one side; a scalar
   whose value differs; a value whose kind differs (`1` against `"1"`, an object against an
   array), which is one difference and is not looked into. Not differences (as DIFF-2): white
@@ -141,21 +141,29 @@ not yet by eye on a real screen. TOML, the grid on arrays and tree edits are not
   differ: the file's number is not turned into another (D57). Strings are compared by their
   decoded text. A repeated key (DATA-4) is paired with the same key's occurrences on the
   other side in order of appearance.
-- **DATA-20** `[planned]` **Pairing.** The members of two objects are paired by key. The
+- **DATA-20** `[built]` **Pairing.** The members of two objects are paired by key. The
   items of two arrays are paired as DIFF-3 pairs children: first the equal items by a
   longest common subsequence of their hashes, so an item inserted among equal ones is one
   addition; then, within a stretch between those, the items of the same kind, in order, so a
   changed item shows what changed inside it and not a removal and an addition. A moved item
   is a removal and an addition (DIFF-1). It is symmetric, and its cost is linear in the two
-  files plus the bounded table of DIFF-3.
-- **DATA-21** `[planned]` **The compare view.** As DIFF-9 and DIFF-10: each side is a JSON
+  files plus the bounded table of DIFF-3. `true` and `false` count as one kind, so
+  `[true]` against `[false]` is one change. The differences are listed in the order of the
+  left document; a part only on the right stands where it would go there.
+  Measured on the 100 MiB file of DATA-17 against a copy with two changes (245,884 items each,
+  release build, Windows, both sides hashed on a thread each): 370 ms the best of 5, 422 ms the
+  median, without the reading of the two files.
+- **DATA-21** `[built]` **The compare view.** As DIFF-9 and DIFF-10: each side is a JSON
   tree above its text, with a list of differences, F8 and Shift+F8, marks in the gutter and
   on the tree rows (`+`, `-`, `~`). The list names a difference by its path, written
   `$.orders[3].price`, with the old and the new value. A tree row of an object or array that
   holds a difference is marked too, so a closed branch shows that it has one. A member or an
   item only on one side has nothing to show on the other, which says so and goes to where it
-  would be, as DIFF-9 says.
-- **DATA-22** `[planned]` **Reading only, in step 1.** Taking a difference over to the other
+  would be, as DIFF-9 says. Selecting a value in one tree selects its match in the other
+  (DIFF-46). A document of the other kind is refused when the comparison starts, saying that
+  the two are of different kinds; the reason is the engine's, in English, in every language
+  of the window.
+- **DATA-22** `[built]` **Reading only, in step 1.** Taking a difference over to the other
   side (DIFF-15 to DIFF-22), the three-way merge (DIFF-26 to DIFF-41) and `merge` and
   `merge3` are XML only until the second step; their entries say so in a tooltip. Both
   sides of a comparison with an open document are still editable as text, and the view

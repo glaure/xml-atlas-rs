@@ -867,7 +867,17 @@ fn diff_of(marks: &[Mark], doc: &Document, row: Row, attribute: Option<&str>) ->
     match row {
         Row::Node(id) => {
             let n = doc.index.node(id);
-            if n.kind == NodeKind::Element {
+            if n.kind.is_value() {
+                // A JSON value: marked as its part is; an object or an array that holds a
+                // difference is marked as changed (DATA-21).
+                let first = marks.partition_point(|m| m.range.end <= n.start);
+                let within = marks[first..]
+                    .iter()
+                    .take_while(|m| m.range.start <= n.start)
+                    .find(|m| m.attribute.is_none() && n.end <= m.range.end)
+                    .map(|m| m.change);
+                within.or_else(|| overlapping(n.start, n.end).map(|_| Change::Changed))
+            } else if n.kind == NodeKind::Element {
                 let first = marks.partition_point(|m| m.range.end <= n.start);
                 marks[first..]
                     .iter()

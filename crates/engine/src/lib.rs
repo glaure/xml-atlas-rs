@@ -25,6 +25,7 @@ pub use xml_atlas_xml as xml;
 pub mod bookmarks;
 pub mod command;
 pub mod diff;
+mod diff_json;
 pub mod disk;
 pub mod edit;
 pub mod encoding;
@@ -217,12 +218,12 @@ impl Document {
     /// would take UTF-8 text that says `encoding="ISO-8859-1"` for Latin-1 and convert it a
     /// second time.
     pub fn from_utf8(src: Vec<u8>) -> Self {
-        Self::from_decoded(
-            DocKind::Xml,
-            src,
-            encoding::Opened::default(),
-            Duration::ZERO,
-        )
+        Self::from_utf8_as(DocKind::Xml, src)
+    }
+
+    /// [`Document::from_utf8`] for a document of this kind.
+    pub fn from_utf8_as(kind: DocKind, src: Vec<u8>) -> Self {
+        Self::from_decoded(kind, src, encoding::Opened::default(), Duration::ZERO)
     }
 
     fn from_decoded(

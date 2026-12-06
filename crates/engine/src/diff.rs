@@ -15,7 +15,7 @@ use std::ops::Range;
 
 use xml_atlas_xml::{Index, NodeId, NodeKind, ParseError, ROOT, unescape};
 
-use crate::Document;
+use crate::{DocKind, Document};
 
 /// Differences kept by default; more are counted as [`Comparison::truncated`].
 pub const DEFAULT_MAX_DIFFERENCES: usize = 10_000;
@@ -92,6 +92,8 @@ pub enum Part {
     ProcessingInstruction,
     /// An attribute of the element at the difference's path, by name.
     Attribute(String),
+    /// A JSON member, item or top value (DATA-19).
+    Value,
 }
 
 /// One difference between the two documents.
@@ -206,8 +208,34 @@ impl fmt::Display for Difference {
 }
 
 /// Compares two documents (DIFF-1 to DIFF-5). Layout is ignored (DIFF-2).
+///
+/// Two JSON documents are compared as trees of values (DATA-19). The two must be of one kind
+/// ([`comparable`]); XML is compared when they are not.
 pub fn compare(left: &Document, right: &Document, options: &DiffOptions) -> Comparison {
+    if left.kind == DocKind::Json && right.kind == DocKind::Json {
+        return crate::diff_json::compare(left, right, options);
+    }
     compare_indexed(&left.src, &left.index, &right.src, &right.index, options)
+}
+
+/// Two documents of different kinds are not compared (DATA-18).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("The two documents are of different kinds ({left} and {right}): they cannot be compared")]
+pub struct KindMismatch {
+    pub left: DocKind,
+    pub right: DocKind,
+}
+
+/// Whether two documents can be compared: they are of one kind (DATA-18).
+pub fn comparable(left: &Document, right: &Document) -> Result<(), KindMismatch> {
+    if left.kind == right.kind {
+        Ok(())
+    } else {
+        Err(KindMismatch {
+            left: left.kind,
+            right: right.kind,
+        })
+    }
 }
 
 /// The element on the other side that the comparison paired with the element `node` on side
@@ -276,6 +304,21 @@ pub fn counterpart(
         here = c;
     }
     (there != ROOT).then_some(there)
+}
+
+/// [`counterpart`] for two documents, of either kind.
+pub fn counterpart_in(
+    result: &Comparison,
+    left: &Document,
+    right: &Document,
+    from: Side,
+    node: NodeId,
+) -> Option<NodeId> {
+    if left.kind == DocKind::Json && right.kind == DocKind::Json {
+        crate::diff_json::counterpart(result, left, right, from, node)
+    } else {
+        counterpart(result, &left.index, &right.index, from, node)
+    }
 }
 
 /// [`compare`] for sources that are indexed already.
@@ -584,7 +627,7 @@ fn line_feeds(s: &str) -> std::borrow::Cow<'_, str> {
 }
 
 /// `s` shortened for a [`Difference`].
-fn shorten(s: &str) -> String {
+pub(crate) fn shorten(s: &str) -> String {
     crate::truncate(s, VALUE_CHARS)
 }
 
@@ -865,7 +908,7 @@ pub(crate) fn pair_items_by(
 /// What the two begin and end with is paired first, then a table is filled for the rest while
 /// it has at most [`MAX_TABLE`] cells; a wider stretch is paired by position when
 /// `by_position`, and not at all otherwise.
-fn lcs<T>(
+pub(crate) fn lcs<T>(
     a: &[T],
     b: &[T],
     same: impl Fn(&T, &T) -> bool,

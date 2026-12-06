@@ -17,6 +17,15 @@ pub enum DocKind {
     Json,
 }
 
+impl std::fmt::Display for DocKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Xml => "XML",
+            Self::Json => "JSON",
+        })
+    }
+}
+
 impl DocKind {
     /// The kind a file of this name opens as: JSON for the names of DATA-1, XML for all others.
     pub fn of_path(path: &Path) -> Self {
