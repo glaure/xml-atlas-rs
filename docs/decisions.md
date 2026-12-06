@@ -2643,6 +2643,46 @@ Asked later:
   which cannot list tabs).
 - **Rules:** DIFF-42 to DIFF-47 in `docs/spec/diff.md`.
 
+## D55: The macOS menu bar at the top of the screen (WIN-18)
+
+- **Problem:** on macOS the menus are in the window, as on Windows and Linux. A Mac program's
+  menus are at the top of the screen, with an application menu, and the system's own keys
+  work on them. The owner wanted it later (2026-11-17, D29); D29 is built, so it is next.
+- **Chosen:** the `muda` crate (0.22.2; Apache-2.0 or MIT; from the Tauri project), on macOS
+  only, without its default `gtk3` feature. It builds an `NSMenu` from items with ids, keys
+  and states, and reports a click as an event with the id.
+  - Checked here: a small crate with `muda` compiles for `aarch64-apple-darwin`, with
+    `Menu`, `Submenu`, `MenuItem`, `CheckMenuItem`, `PredefinedMenuItem`, `MenuEvent` and
+    `init_for_nsapp`. It uses `objc2` 0.6.5 and `objc2-app-kit` 0.3.2, which are already in
+    `Cargo.lock`; the new crates are `crossbeam-channel` and `keyboard-types`, `png` and
+    `dpi` being there. `crossbeam-utils` is there too.
+  - There is no `unsafe` in our code: it is in `muda`, as it is in `objc2-app-kit`
+    (`AGENTS.md` forbids it in ours).
+- **Not chosen:**
+  - `NSMenu` by hand with `objc2-app-kit`: a click needs an Objective-C class of our own for
+    the target and action, which is `unsafe` code, and `macos_open.rs` is the one place
+    allowed (D26).
+  - The menu in the window on macOS too: the status quo, with no application menu.
+  - `muda` on Windows and Linux: egui's menus there are the look of the window, and on Linux
+    `muda` needs GTK 3.
+- **The design, in WIN-18:** the entries as data, drawn by egui or by `muda`, so that the two
+  cannot differ, and a test that checks it. `menus.rs` draws them with their logic inline
+  today (1600 lines, tests included), so step 1 is a change of its own, with no visible
+  change, and the existing menu tests must pass as they are.
+- **Risks, known before building:**
+  - eframe and winit make a default menu at start; `muda`'s `init_for_nsapp` replaces it,
+    after the window exists. To check on a Mac.
+  - A key that the system's menu takes no longer reaches egui. Keys the menu has go through
+    the command; the others (Ctrl+Tab and the like) stay egui's. A text field's own keys
+    (Cmd+C, V, X, A, Z) must still work in the view: they go through egui's
+    `RequestCopy`, `RequestCut` and `RequestPaste` and the editor's own undo.
+  - Menu events arrive on the main thread through a handler; the handler queues them and
+    wakes the window, as the portal thread does (`system_theme.rs`).
+  - Nothing here can be run: the development machine is Windows, and `muda` does nothing
+    there. What can be tested here is the data, the menus drawn from it, the labels in five
+    languages, the key text a menu entry gets, and the command that an event id gives. What
+    CI's macOS job does is compile the rest. The owner looks at it on a Mac (WIN-18, step 3).
+
 ## D54: Folders an agent may read and write (MCP)
 
 - **Problem:** the MCP tools (D27, D28) open, save and save as any path the agent names, and
