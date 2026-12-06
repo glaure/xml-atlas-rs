@@ -1827,6 +1827,9 @@ TEXT-10, TEXT-16 to TEXT-22 in `docs/spec/text.md`.
 - **Built, item 1 (2026-11-22, #146):** `apps/xml-atlas/src/sizes.rs`, WIN-3: the window's
   size and maximized state and each pane's share, with View > Reset layout. Tested headless;
   maximize at the start not yet seen on Wayland, X11 or Windows. Items 2 to 8 are not built.
+- **Item 6 changed (owner, 2026-12-06, WIN-19):** every view has the close button, the problems
+  list too (its status bar error opens it again), and the text and the tree cannot both be
+  closed.
 
 ## D39: Help with editing the rules file
 
