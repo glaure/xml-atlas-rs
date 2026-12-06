@@ -1008,6 +1008,7 @@ tool_compare_tabs = "Tabs vergleichen"
 tab_compare_with = "Vergleichen mit"
 why_choose_two_tabs = "Einen zweiten Tab mit Strg+Klick dazu wählen"
 why_not_comparable_tab = "Ein Vergleich oder eine Zusammenführung kann nicht verglichen werden"
+why_kinds_differ = "Die beiden Tabs sind von verschiedener Art: XML und JSON werden nicht verglichen"
 why_no_other_tab = "Kein anderes Dokument ist geöffnet"
 why_no_document_here = "Ein Vergleich hat kein eigenes Dokument"
 

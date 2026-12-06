@@ -875,6 +875,7 @@ fn diff(
     options: &xml_atlas_engine::diff::DiffOptions,
 ) -> anyhow::Result<()> {
     let ((left, left_label), (right, right_label)) = diff_sides(files, revs)?;
+    xml_atlas_engine::diff::comparable(&left, &right)?;
     let started = Instant::now();
     let result = xml_atlas_engine::diff::compare(&left, &right, options);
     for (label, error) in [
@@ -914,6 +915,11 @@ fn merge(
     let open =
         |file: &Path| Document::open(file).with_context(|| format!("opening {}", file.display()));
     let (mut target_doc, source_doc) = (open(target)?, open(source)?);
+    anyhow::ensure!(
+        target_doc.kind == xml_atlas_engine::DocKind::Xml
+            && source_doc.kind == xml_atlas_engine::DocKind::Xml,
+        "merge is for XML files; JSON files can be compared with diff (DATA-22)"
+    );
     // Every difference listed: a merge of some of them would be a merge of the wrong ones.
     let options = DiffOptions {
         max_differences: usize::MAX,
@@ -956,6 +962,12 @@ fn merge3(files: [&Path; 3], output: Option<&Path>) -> anyhow::Result<()> {
         |file: &Path| Document::open(file).with_context(|| format!("opening {}", file.display()));
     let [base, mine, theirs] = files;
     let (base, mut mine, theirs) = (open(base)?, open(mine)?, open(theirs)?);
+    anyhow::ensure!(
+        [&base, &mine, &theirs]
+            .iter()
+            .all(|d| d.kind == xml_atlas_engine::DocKind::Xml),
+        "merge3 is for XML files (DATA-22)"
+    );
     let started = Instant::now();
     let merged = merge3::merge3(&base, &mine, &theirs)?;
     log::info!("compared in {:?}", started.elapsed());
@@ -1006,7 +1018,7 @@ fn diff_sides(
             .at(rev, None)
             .with_context(|| format!("{} at {rev}", in_git.path()))?;
         Ok((
-            Document::from_bytes(bytes),
+            Document::from_bytes_as(xml_atlas_engine::DocKind::of_path(file), bytes),
             format!("{}@{rev}", file.display()),
         ))
     };

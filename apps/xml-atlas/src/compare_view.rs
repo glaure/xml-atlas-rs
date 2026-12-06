@@ -13,6 +13,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use egui::{Key, KeyboardShortcut, Modifiers, RichText, ScrollArea, Ui};
+use xml_atlas_engine::DocKind;
 use xml_atlas_engine::diff::{
     self, Change, Comparison, DiffOptions, Part, Side, compare, compare_indexed,
 };
@@ -214,7 +215,7 @@ pub enum Request {
 /// Where one side's text comes from.
 pub enum Input {
     /// A document's text as it is now.
-    Bytes(Arc<Vec<u8>>),
+    Bytes(Arc<Vec<u8>>, DocKind),
     File(PathBuf),
     /// The file at a git revision, as stored (DIFF-12).
     Revision {
@@ -232,15 +233,22 @@ impl Input {
         let git = |e: xml_atlas_engine::git::GitError| e.to_string();
         match self {
             // Text that is UTF-8 already: a tab's, whatever its file's encoding was.
-            Input::Bytes(bytes) => Ok(Document::from_utf8(bytes.as_ref().clone())),
+            Input::Bytes(bytes, kind) => Ok(Document::from_utf8_as(kind, bytes.as_ref().clone())),
             Input::File(path) => {
                 Document::open(&path).map_err(|e| format!("{}: {e}", path.display()))
             }
-            Input::Revision { file, id, path } => file
-                .at(&id, Some(&path))
-                .map(Document::from_bytes)
-                .map_err(git),
-            Input::Staged(file) => file.staged().map(Document::from_bytes).map_err(git),
+            Input::Revision { file, id, path } => {
+                let kind = DocKind::of_path(std::path::Path::new(&path));
+                file.at(&id, Some(&path))
+                    .map(|bytes| Document::from_bytes_as(kind, bytes))
+                    .map_err(git)
+            }
+            Input::Staged(file) => {
+                let kind = DocKind::of_path(std::path::Path::new(file.path()));
+                file.staged()
+                    .map(|bytes| Document::from_bytes_as(kind, bytes))
+                    .map_err(git)
+            }
         }
     }
 }
@@ -264,13 +272,15 @@ pub fn start(
             (left.load(), r.join().expect("reading the right side"))
         });
         let built = l.and_then(|left| {
-            r.map(|right| {
+            r.and_then(|right| {
+                // Two documents of different kinds are not compared (DATA-18).
+                xml_atlas_engine::diff::comparable(&left, &right).map_err(|e| e.to_string())?;
                 let result = compare(&left, &right, &DiffOptions::default());
-                Built {
+                Ok(Built {
                     left,
                     right,
                     result,
-                }
+                })
             })
         });
         let _ = tx.send(built);
@@ -455,7 +465,10 @@ impl Compare {
     /// language; `None` when the button is on.
     fn why_not(&self, lang: Lang, all: bool) -> Option<String> {
         let error = |e: MergeError| crate::engine_words::merge_error(lang, &e);
-        if self.pending.is_some() {
+        if self.left.doc.kind == DocKind::Json {
+            // Taking a difference and merging are for XML in step 1 (DATA-22).
+            Some(lang.why_xml_only().to_owned())
+        } else if self.pending.is_some() {
             Some(lang.compare_again().to_owned())
         } else if self.result.left_error.is_some() {
             Some(error(MergeError::NotWellFormed(Side::Left)))
@@ -494,11 +507,14 @@ impl Compare {
             Arc::clone(&self.right.doc.index),
         );
         let (options, ctx) = (self.options, ctx.clone());
+        let kind = self.left.doc.kind;
+        let json = (kind == DocKind::Json)
+            .then(|| (self.left.doc.copy_unnamed(), self.right.doc.copy_unnamed()));
         std::thread::spawn(move || {
             let documents: Vec<_> = texts
                 .into_iter()
                 .map(|(side, text, revision)| {
-                    let doc = Document::from_utf8(text.as_ref().clone());
+                    let doc = Document::from_utf8_as(kind, text.as_ref().clone());
                     (side, Box::new(doc), revision)
                 })
                 .collect();
@@ -510,7 +526,27 @@ impl Compare {
             };
             let (ls, li) = new(Side::Left).unwrap_or((&ls, &li));
             let (rs, ri) = new(Side::Right).unwrap_or((&rs, &ri));
-            let result = compare_indexed(ls, li, rs, ri, &options);
+            let result = match &json {
+                // The values are compared from the documents themselves (DATA-19).
+                Some((l, r)) => {
+                    fn pick<'a>(
+                        documents: &'a [(Side, Box<Document>, u64)],
+                        side: Side,
+                        old: &'a Document,
+                    ) -> &'a Document {
+                        documents
+                            .iter()
+                            .find(|(s, ..)| *s == side)
+                            .map_or(old, |(_, d, _)| &**d)
+                    }
+                    compare(
+                        pick(&documents, Side::Left, l),
+                        pick(&documents, Side::Right, r),
+                        &options,
+                    )
+                }
+                None => compare_indexed(ls, li, rs, ri, &options),
+            };
             let _ = tx.send(Again { result, documents });
             ctx.request_repaint();
         });
@@ -621,7 +657,7 @@ fn shortened(name: &str) -> String {
 
 /// The parts of one side that differ, for the text view and the tree (DIFF-10).
 pub(crate) fn marks(result: &Comparison, left: bool) -> Vec<Mark> {
-    result
+    let mut marks: Vec<Mark> = result
         .differences
         .iter()
         .filter_map(|d| {
@@ -635,7 +671,11 @@ pub(crate) fn marks(result: &Comparison, left: bool) -> Vec<Mark> {
                 },
             })
         })
-        .collect()
+        .collect();
+    // The tree looks for a row's marks by where they start; the differences of JSON are in
+    // the order of the left document, so the right side's can be out of order.
+    marks.sort_by_key(|m| (m.range.start, std::cmp::Reverse(m.range.end)));
+    marks
 }
 
 /// Opens the tree up to the element that holds the byte `at` and scrolls to it.
@@ -645,7 +685,8 @@ fn reveal_in_tree(open: &mut Open, at: u64) {
     if node == ROOT || node == NONE {
         return;
     }
-    let element = if index.node(node).kind == NodeKind::Element {
+    let kind = index.node(node).kind;
+    let element = if kind == NodeKind::Element || kind.is_value() {
         node
     } else {
         index.node(node).parent
@@ -931,8 +972,8 @@ impl Compare {
         let Some(selected) = this.selected else {
             return;
         };
-        let (l, r) = (&self.left.doc.index, &self.right.doc.index);
-        let Some(found) = diff::counterpart(&self.result, l, r, side, selected) else {
+        let (l, r) = (&self.left.doc, &self.right.doc);
+        let Some(found) = diff::counterpart_in(&self.result, l, r, side, selected) else {
             return;
         };
         match side {
@@ -998,6 +1039,147 @@ mod tests {
             right,
             result,
         }
+    }
+
+    fn json_compared(left: &str, right: &str) -> Compare {
+        let side = |s: &str| Document::from_bytes_as(DocKind::Json, s.as_bytes().to_vec());
+        let (left, right) = (side(left), side(right));
+        let result = compare(&left, &right, &DiffOptions::default());
+        Compare::new(
+            Built {
+                left,
+                right,
+                result,
+            },
+            "a.json".into(),
+            "b.json".into(),
+            target(),
+        )
+    }
+
+    /// DATA-21: F8 steps through the differences of two JSON documents, each side marks its
+    /// own part, the trees open up to it and mark their rows, and a container that holds a
+    /// difference is marked as changed.
+    #[test]
+    fn stepping_through_json_marks_texts_and_trees() {
+        let left = r#"{"a": 1, "list": [{"id": 1}, {"id": 2}], "gone": true}"#;
+        let right = r#"{"a": 1, "list": [{"id": 1}, {"id": 9}], "new": null}"#;
+        let mut c = json_compared(left, right);
+        let lines: Vec<_> = c.result.differences.iter().map(|d| d.to_string()).collect();
+        assert_eq!(
+            lines,
+            [
+                r#"~ $.list[1].id: "2" -> "9""#,
+                r#"+ $.new: "null""#,
+                r#"- $.gone: "true""#
+            ]
+        );
+        c.step(1);
+        let d = &c.result.differences[0];
+        let (l, r) = (d.left.clone().unwrap(), d.right.clone().unwrap());
+        assert_eq!(c.left.mark, Some(l.start as u64..l.end as u64));
+        assert_eq!(c.right.mark, Some(r.start as u64..r.end as u64));
+        // The tree is open up to the changed member, on both sides.
+        for open in [&c.left, &c.right] {
+            let at = open
+                .doc
+                .index
+                .innermost_at(open.mark.clone().unwrap().start);
+            assert!(open.tree.expanded_ids().count() >= 2, "{at}");
+        }
+        // The marks are in order for the tree to look them up, on each side.
+        for open in [&c.left, &c.right] {
+            let starts: Vec<_> = open.diff_marks.iter().map(|m| m.range.start).collect();
+            assert!(starts.windows(2).all(|w| w[0] <= w[1]), "{starts:?}");
+        }
+        let (lm, rm) = (&c.left.diff_marks, &c.right.diff_marks);
+        assert_eq!(
+            lm.iter().map(|m| m.change).collect::<Vec<_>>(),
+            [Change::Changed, Change::Removed]
+        );
+        assert_eq!(
+            rm.iter().map(|m| m.change).collect::<Vec<_>>(),
+            [Change::Changed, Change::Added]
+        );
+    }
+
+    /// DIFF-46 for JSON: selecting a value on one side selects its match on the other.
+    #[test]
+    fn a_json_selection_follows_to_the_other_tree() {
+        let mut c = json_compared(r#"{"p": [1, 2, 3]}"#, r#"{"p": [0, 1, 2, 3]}"#);
+        let three = |open: &Open| {
+            let at = open.doc.src.iter().position(|&b| b == b'3').unwrap() as u64;
+            open.doc.index.innermost_at(at)
+        };
+        let left_three = three(&c.left);
+        c.left.select(left_three);
+        c.follow_tree(Side::Left);
+        assert_eq!(c.right.selected, Some(three(&c.right)));
+    }
+
+    /// DATA-22: taking a difference is for XML; the reason says so, and the buttons are off.
+    #[test]
+    fn taking_is_off_for_json() {
+        let mut c = json_compared("[1]", "[2]");
+        c.step(1);
+        for all in [false, true] {
+            assert_eq!(
+                c.why_not(Lang::En, all).as_deref(),
+                Some(Lang::En.why_xml_only())
+            );
+        }
+    }
+
+    /// DATA-19, DIFF-19: typing in a side compares again, from the values.
+    #[test]
+    fn json_is_compared_again_after_typing() {
+        let mut c = json_compared(r#"{"a": 1}"#, r#"{"a": 2}"#);
+        assert_eq!(c.result.differences.len(), 1);
+        let ctx = egui::Context::default();
+        c.compare_again(
+            &ctx,
+            vec![(Side::Right, Arc::new(br#"{"a": 1}"#.to_vec()), 1)],
+        );
+        for _ in 0..500 {
+            c.poll_again(&ctx);
+            if c.pending.is_none() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(c.pending.is_none());
+        assert!(c.result.is_equal());
+        assert!(c.right.diff_marks.is_empty());
+    }
+
+    /// DATA-18: a JSON document and an XML one are not compared.
+    #[test]
+    fn a_json_and_an_xml_document_are_refused() {
+        let ctx = egui::Context::default();
+        let mut state = start(
+            &ctx,
+            (
+                "a.json".into(),
+                Input::Bytes(Arc::new(b"{}".to_vec()), DocKind::Json),
+            ),
+            (
+                "b.xml".into(),
+                Input::Bytes(Arc::new(b"<b/>".to_vec()), DocKind::Xml),
+            ),
+            target(),
+            None,
+        );
+        for _ in 0..500 {
+            state.poll(&ctx);
+            if !matches!(state, State::Running(_)) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let State::Failed { why, .. } = &state else {
+            panic!("compared");
+        };
+        assert!(why.contains("different kinds"), "{why}");
     }
 
     /// The left side is a tab's document, as for Compare with….
@@ -1116,7 +1298,10 @@ mod tests {
         let missing = std::env::temp_dir().join("xml-atlas-no-such-file.xml");
         let mut state = start(
             &ctx,
-            ("a.xml".into(), Input::Bytes(Arc::new(b"<a/>".to_vec()))),
+            (
+                "a.xml".into(),
+                Input::Bytes(Arc::new(b"<a/>".to_vec()), DocKind::Xml),
+            ),
             ("b.xml".into(), Input::File(missing)),
             target(),
             None,
@@ -1146,7 +1331,7 @@ mod tests {
         let left = Arc::new(b"\xEF\xBB\xBF<r><a y=\"2\" x=\"1\">t</a></r>".to_vec());
         let mut state = start(
             &ctx,
-            ("a.xml".into(), Input::Bytes(left)),
+            ("a.xml".into(), Input::Bytes(left, DocKind::Xml)),
             ("b.xml".into(), Input::File(path)),
             target(),
             None,
@@ -1315,7 +1500,10 @@ mod tests {
         let ctx = egui::Context::default();
         let mut state = start(
             &ctx,
-            ("a.xml".into(), Input::Bytes(Arc::new(tab.src.to_vec()))),
+            (
+                "a.xml".into(),
+                Input::Bytes(Arc::new(tab.src.to_vec()), DocKind::Xml),
+            ),
             ("b.xml".into(), Input::File(path)),
             target(),
             None,

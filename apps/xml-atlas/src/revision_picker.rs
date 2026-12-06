@@ -25,6 +25,8 @@ pub struct Picker {
     name: String,
     /// The document's text, the right side.
     document: Arc<Vec<u8>>,
+    /// XML or JSON, from the file's name.
+    kind: xml_atlas_engine::DocKind,
     state: State,
 }
 
@@ -56,6 +58,7 @@ impl Picker {
             path: path.to_path_buf(),
             name,
             document,
+            kind: xml_atlas_engine::DocKind::of_path(path),
             state: State::Reading(rx),
         }
     }
@@ -105,7 +108,10 @@ impl Picker {
 
     /// The index, the file on disk, then the commits; a click chooses one.
     fn list(&self, ui: &mut Ui, lang: Lang, git: &GitFile, history: &[Revision]) -> Request {
-        let document = (self.name.clone(), Input::Bytes(Arc::clone(&self.document)));
+        let document = (
+            self.name.clone(),
+            Input::Bytes(Arc::clone(&self.document), self.kind),
+        );
         let mut chosen = None;
         let row_h = ui.text_style_height(&egui::TextStyle::Body) + 6.0;
         // Two rows that are not commits, then the commits.
@@ -310,7 +316,10 @@ mod tests {
             ),
             (
                 "doc.xml".into(),
-                Input::Bytes(Arc::new(std::fs::read(&file).unwrap())),
+                Input::Bytes(
+                    Arc::new(std::fs::read(&file).unwrap()),
+                    xml_atlas_engine::DocKind::Xml,
+                ),
             ),
             target,
             None,

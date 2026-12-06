@@ -128,3 +128,58 @@ fn diff_compares_git_revisions() {
     assert_eq!(git(&["status", "--porcelain"]), status);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// DATA-18, DATA-19: JSON files are compared as values, a JSON file and an XML one are
+/// refused, and `merge` says it is for XML.
+#[test]
+fn diff_compares_json_files() {
+    let dir = std::env::temp_dir().join(format!("xml-atlas-cli-diff-json-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (a, same, other, xml) = (
+        dir.join("a.json"),
+        dir.join("same.json"),
+        dir.join("other.json"),
+        dir.join("x.xml"),
+    );
+    // A byte order mark, CRLF and non-ASCII text on the left; the right is laid out
+    // differently, with its keys in another order and a string written with an escape.
+    std::fs::write(
+        &a,
+        "\u{feff}{\r\n  \"name\": \"Größe\",\r\n  \"n\": [1, 2]\r\n}\r\n",
+    )
+    .unwrap();
+    std::fs::write(&same, r#"{"n":[1,2],"name":"Größe"}"#).unwrap();
+    std::fs::write(&other, r#"{"name":"Grösse","n":[1,2,3]}"#).unwrap();
+    std::fs::write(&xml, "<r/>").unwrap();
+    let run = |left: &std::path::Path, right: &std::path::Path, command: &str| {
+        let out = Command::new(env!("CARGO_BIN_EXE_xml-atlas-cli"))
+            .arg(command)
+            .arg(left)
+            .arg(right)
+            .output()
+            .unwrap();
+        (
+            out.status.code(),
+            String::from_utf8(out.stdout).unwrap(),
+            String::from_utf8(out.stderr).unwrap(),
+        )
+    };
+    let (code, out, _) = run(&a, &same, "diff");
+    assert_eq!((code, out.as_str()), (Some(0), ""));
+    let (code, out, _) = run(&a, &other, "diff");
+    assert_eq!(code, Some(1));
+    assert_eq!(
+        out.lines().collect::<Vec<_>>(),
+        [
+            r#"~ $.name: "\"Größe\"" -> "\"Grösse\"""#,
+            r#"+ $.n[2]: "3""#
+        ]
+    );
+    let (code, _, err) = run(&a, &xml, "diff");
+    assert_ne!(code, Some(0));
+    assert!(err.contains("different kinds"), "{err}");
+    let (code, _, err) = run(&a, &other, "merge");
+    assert_ne!(code, Some(0));
+    assert!(err.contains("XML"), "{err}");
+    std::fs::remove_dir_all(dir).unwrap();
+}

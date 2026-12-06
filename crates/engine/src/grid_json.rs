@@ -279,7 +279,7 @@ fn children(doc: &Document, parent: NodeId) -> Vec<NodeId> {
 }
 
 /// The text of a key, with its escapes read when it has any.
-fn key_text(raw: &[u8]) -> std::borrow::Cow<'_, str> {
+pub(crate) fn key_text(raw: &[u8]) -> std::borrow::Cow<'_, str> {
     if raw.contains(&b'\\') {
         json_unescape(raw).into()
     } else {
@@ -313,15 +313,7 @@ pub fn path(doc: &Document, id: NodeId) -> String {
     while idx.node(at).parent != ROOT && at != ROOT {
         let n = idx.node(at);
         if n.head_len > 0 {
-            let key = json_unescape(&doc.src[n.name_span()]);
-            let plain = !key.is_empty()
-                && key.chars().all(|c| c.is_alphanumeric() || c == '_')
-                && !key.starts_with(|c: char| c.is_ascii_digit());
-            parts.push(if plain {
-                format!(".{key}")
-            } else {
-                format!("[{key:?}]")
-            });
+            parts.push(segment(&json_unescape(&doc.src[n.name_span()])));
         } else {
             parts.push(format!("[{}]", item_index(doc, at)));
         }
@@ -330,6 +322,18 @@ pub fn path(doc: &Document, id: NodeId) -> String {
     parts.push("$".into());
     parts.reverse();
     parts.concat()
+}
+
+/// The step of a path to a member: `.key`, or `["a b"]` when the key is not a plain name.
+pub(crate) fn segment(key: &str) -> String {
+    let plain = !key.is_empty()
+        && key.chars().all(|c| c.is_alphanumeric() || c == '_')
+        && !key.starts_with(|c: char| c.is_ascii_digit());
+    if plain {
+        format!(".{key}")
+    } else {
+        format!("[{key:?}]")
+    }
 }
 
 /// What a column of a row sorts by: `null`, `false`, `true`, numbers, strings, then

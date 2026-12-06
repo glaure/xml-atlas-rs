@@ -807,7 +807,7 @@ impl App {
             Item::hinted(
                 lang.menu_tools_compare(),
                 None,
-                xml,
+                document,
                 lang.menu_tools_compare_hint(),
                 Command::Compare,
             ),
@@ -822,7 +822,7 @@ impl App {
             Item::hinted(
                 lang.menu_tools_compare_revision(),
                 None,
-                unsaved.or(xml),
+                unsaved,
                 lang.menu_tools_compare_revision_hint(),
                 Command::CompareRevision,
             ),
@@ -2832,7 +2832,7 @@ text = false
     }
 
     /// DATA-15: File > New JSON opens an empty object in a tab called `Untitled.json`, and
-    /// XPath and Compare are greyed for it (DATA-12).
+    /// XPath is greyed for it and the comparison is not (DATA-12, DATA-18).
     #[test]
     fn new_json_opens_an_untitled_json_tab() {
         let mut bar = Bar::new();
@@ -2852,7 +2852,8 @@ text = false
                 matches!(i, Item::Entry { why: Some(w), .. } if *w == bar.app.lang().why_xml_only())
             })
             .count();
-        assert!(greyed >= 2, "XPath and Compare are off for JSON");
+        // XPath only: the comparison works for JSON (DATA-18).
+        assert_eq!(greyed, 1, "XPath is off for JSON");
     }
 
     /// DATA-6: a JSON document shows its values in the tree, with their names and counts, and
