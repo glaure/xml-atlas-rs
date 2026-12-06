@@ -1,0 +1,195 @@
+{
+  "people": [
+    {
+      "id": 1,
+      "name": "Ben 1",
+      "age": 33,
+      "active": true
+    },
+    {
+      "id": 2,
+      "name": "Chloé 2",
+      "age": 55,
+      "active": true
+    },
+    {
+      "id": 3,
+      "name": "Dmitri 3",
+      "age": 52,
+      "active": false
+    },
+    {
+      "id": 4,
+      "name": "Eun-ji 4",
+      "age": 26,
+      "active": true,
+      "email": "user4@example.com"
+    },
+    {
+      "id": 5,
+      "name": "Fatima 5",
+      "age": 41,
+      "active": true,
+      "score": 91.59
+    },
+    {
+      "id": 6,
+      "name": "Gunnar 6",
+      "age": 48,
+      "active": false,
+      "address": {
+        "city": "Berlin",
+        "zip": "10006"
+      }
+    },
+    {
+      "id": 7,
+      "name": "Hana 7",
+      "age": 58,
+      "active": true,
+      "tags": [
+        "a",
+        "b"
+      ]
+    },
+    {
+      "id": 8,
+      "name": "Ivan 8",
+      "age": 55,
+      "active": true,
+      "email": "user8@example.com"
+    },
+    {
+      "id": 9,
+      "name": "Jun 9",
+      "age": 22,
+      "active": false,
+      "note": null
+    },
+    {
+      "id": 10,
+      "name": "Anna 10",
+      "age": 56,
+      "active": true,
+      "score": 1.32
+    },
+    {
+      "id": 11,
+      "name": "Ben 11",
+      "age": 71,
+      "active": true
+    },
+    {
+      "id": 12,
+      "name": "Chloé 12",
+      "age": 48,
+      "active": false,
+      "email": "user12@example.com",
+      "address": {
+        "city": "Berlin",
+        "zip": "10012"
+      }
+    },
+    {
+      "id": 13,
+      "name": "Dmitri 13",
+      "age": 34,
+      "active": true
+    },
+    {
+      "id": 14,
+      "name": "Eun-ji 14",
+      "age": 53,
+      "active": true,
+      "tags": [
+        "a",
+        "b"
+      ]
+    },
+    {
+      "id": 15,
+      "name": "Fatima 15",
+      "age": 32,
+      "active": false,
+      "score": 19.17
+    },
+    {
+      "id": 16,
+      "name": "Gunnar 16",
+      "age": 63,
+      "active": true,
+      "email": "user16@example.com"
+    },
+    {
+      "id": 17,
+      "name": "Hana 17",
+      "age": 48,
+      "active": true
+    },
+    {
+      "id": 18,
+      "name": "Ivan 18",
+      "age": 52,
+      "active": false,
+      "address": {
+        "city": "Berlin",
+        "zip": "10018"
+      },
+      "note": null
+    },
+    {
+      "id": 19,
+      "name": "Jun 19",
+      "age": 71,
+      "active": true
+    },
+    {
+      "id": 20,
+      "name": "Anna 20",
+      "age": 53,
+      "active": true,
+      "email": "user20@example.com",
+      "score": 47.64
+    },
+    {
+      "id": 21,
+      "name": "Ben 21",
+      "age": 58,
+      "active": false,
+      "tags": [
+        "a",
+        "b"
+      ]
+    },
+    {
+      "id": 22,
+      "name": "Chloé 22",
+      "age": 73,
+      "active": true
+    },
+    {
+      "id": 23,
+      "name": "Dmitri 23",
+      "age": 27,
+      "active": true
+    },
+    {
+      "id": 24,
+      "name": "Eun-ji 24",
+      "age": 32,
+      "active": false,
+      "email": "user24@example.com",
+      "address": {
+        "city": "Berlin",
+        "zip": "10024"
+      }
+    },
+    {
+      "id": 25,
+      "name": "Fatima 25",
+      "age": 58,
+      "active": true,
+      "score": 15.16
+    }
+  ]
+}

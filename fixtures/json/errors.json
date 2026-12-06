@@ -1,0 +1,13 @@
+{
+  "ok": 1,
+  "trailing": [1, 2, 3,],
+  "missing colon" 5,
+  // a comment
+  "bad number": 01,
+  "single quotes": 'x',
+  unquoted: 2,
+  "control": "tab here:	end",
+  "bad escape": "a\qb",
+  "after": "this member is still read",
+  "last": [1 2 3]
+}

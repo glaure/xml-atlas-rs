@@ -16,7 +16,11 @@ hosts = ["a", "b"]
 
 ## Rules
 
-- **DATA-1** `[planned]` A file opens as JSON when its name ends in `.json`, `.geojson`,
+Built so far: the reader and the engine's open, edit, problems and Format, and the CLI that
+calls them. The window does not open these files yet, so what is marked `[built]` is known
+from tests and the CLI, not from the screen.
+
+- **DATA-1** `[built]` A file opens as JSON when its name ends in `.json`, `.geojson`,
   `.jsonld` or `.webmanifest`, and as TOML when it ends in `.toml` or is named `Cargo.lock`,
   in any letter case. These are all strict JSON and TOML 1.0. The content is not sniffed.
   Every other name opens as XML, as before (OPEN-1); so does `.jsonc`, which needs
@@ -24,11 +28,11 @@ hosts = ["a", "b"]
 - **DATA-2** `[planned]` Files are read and saved as for XML: a byte order mark, the line
   endings and the encoding are kept (OPEN-7, OPEN-8). A file that is not UTF-8 opens, with
   a problem that says JSON and TOML want UTF-8.
-- **DATA-3** `[planned]` A file with a syntax error still opens (OPEN-9, OPEN-10). Everything
+- **DATA-3** `[built]` A file with a syntax error still opens (OPEN-9, OPEN-10). Everything
   before the first error is shown, and the rest as far as it can be told apart. Each error
   is in the problems list (OPEN-13) with its line and column, and marked in the text. The
   list is updated after each pause in typing, as for XML.
-- **DATA-4** `[planned]` **Strict JSON.** What RFC 8259 allows and nothing more. A comment or a
+- **DATA-4** `[built]` **Strict JSON.** What RFC 8259 allows and nothing more. A comment or a
   trailing comma is an error with a position. A key used twice in one object is a problem,
   not an error, and both members are shown. Several values one after another (JSON Lines)
   are an error after the first. A number is kept as it is written: `1.50` stays `1.50`,
@@ -62,7 +66,7 @@ hosts = ["a", "b"]
   GRID-20 where they make sense. Editing in the grid is DATA-14.
 - **DATA-10** `[planned]` Find and Find in all tabs search the text as for XML, and a hit selects its row
   in the tree (DATA-8).
-- **DATA-11** `[planned]` **Format and Indent** work on JSON: they change the white space
+- **DATA-11** `[built]` **Format and Indent** work on JSON: they change the white space
   between tokens and nothing else. Key order, the text of strings and numbers, and escapes
   such as `é` stay as written. The indent step is the one of Settings (format.md). TOML
   has neither, so that every comment and every blank line stays where it is; the commands
@@ -94,11 +98,15 @@ hosts = ["a", "b"]
   and the edits are in `crates/engine` and the index crate, and the CLI's `stats` and `format` work on
   these files with the same code the window uses.
 - **DATA-17** `[built]` **Speed** (AGENTS.md rule 1). The XML scanners, and so the
-  benchmark, do not change. The JSON reader indexes a 100 MiB file (245,884 orders, 5.4
-  million values, 7 runs, release build, Windows, one thread) in 212 ms, the median, 472
-  MiB/s, and holds 5.4 million nodes, 173 MB. Its limit is 300 ms for that file. XML's
-  100 MiB fixture takes 49 ms on several threads, with 2.3 million nodes. The limit for TOML
-  is set when its reader is built. Opening such a file still shows the window at once
+  benchmark, do not change. The JSON reader, with its recovery after an error and its check
+  for repeated keys, indexes a 100 MiB file (245,884 orders, 5.4 million values, 7 runs,
+  release build, Windows, one thread) in 274 ms, the median, 365 MiB/s, and holds 5.4 million
+  nodes, 173 MB. Its limit is 300 ms for that file. The first version, without recovery and
+  repeated keys, took 212 ms; the repeated-key check costs about 30 ms of the 274. XML's
+  100 MiB fixture takes 49 ms on several threads, with 2.3 million nodes. After an edit a
+  JSON document is read again whole, as there is no update in place for it yet: at 100 MiB
+  that is 274 ms after each change, and in a small file nothing you can see. The limit for
+  TOML is set when its reader is built. Opening such a file still shows the window at once
   (OPEN-2, OPEN-21), and a frame costs what is on screen, not the file (TREE-7).
 
 ## Acceptance tests

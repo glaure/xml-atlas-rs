@@ -206,6 +206,8 @@ pub fn parse_error(lang: Lang, error: &ParseError) -> String {
 pub fn problem(lang: Lang, message: &Message) -> String {
     match message {
         Message::Parse(reason) => parse_reason(lang, reason),
+        // The window does not open JSON yet (D57); its words are English until it does.
+        Message::DuplicateKey { .. } => message.to_string(),
         Message::IgnoredEncoding(IgnoredEncoding::NotUtf16 { label }) => {
             lang.problem_not_utf16(label)
         }

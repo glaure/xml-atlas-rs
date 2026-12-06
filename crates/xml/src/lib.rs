@@ -240,6 +240,8 @@ pub struct Index {
     pub error: Option<ParseError>,
     /// The errors after the first, in document order, up to [`MAX_ERRORS`] in all.
     pub more_errors: Vec<ParseError>,
+    /// What is not wrong but probably not meant (JSON: a key used twice), in document order.
+    pub warnings: Vec<ParseError>,
     pub element_count: u32,
     /// Deepest element nesting; the root element is 1. After [`Index::update`] it can be
     /// higher than the document now has (an upper bound), until the next full index.
@@ -1307,6 +1309,7 @@ impl<'s> Builder<'s> {
             nodes: self.nodes,
             error: errors.next(),
             more_errors: errors.collect(),
+            warnings: Vec::new(),
             element_count: self.element_count,
             max_depth: self.max_depth,
             last_splice: None,

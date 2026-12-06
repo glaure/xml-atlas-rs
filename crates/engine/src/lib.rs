@@ -19,6 +19,7 @@ pub use encoding::{FileEncoding, IgnoredEncoding, Unencodable};
 pub use format::{
     DocumentOptions, FormatError, FormatOptions, compact, compact_indexed, format, format_indexed,
 };
+pub use kind::DocKind;
 pub use xml_atlas_xml as xml;
 
 pub mod bookmarks;
@@ -29,10 +30,12 @@ pub mod edit;
 pub mod encoding;
 pub mod find;
 pub mod format;
+mod format_json;
 pub mod formatted;
 pub mod git;
 pub mod grid;
 pub mod grid_cells;
+mod kind;
 pub mod merge;
 pub mod merge3;
 pub mod problems;
@@ -66,6 +69,7 @@ pub const MINIFIED_TAGS: usize = 10;
 /// A document read again off the UI thread: run it anywhere, then hand the result to
 /// [`Document::finish_reparse`].
 pub struct ReparseJob {
+    kind: DocKind,
     revision: u64,
     src: Arc<Vec<u8>>,
 }
@@ -92,6 +96,8 @@ struct Stale {
 /// An open XML document: the source bytes, its node index and a line index.
 pub struct Document {
     pub path: Option<PathBuf>,
+    /// XML or JSON, from the file's name (DATA-1).
+    pub kind: DocKind,
     pub src: Arc<Vec<u8>>,
     pub index: Arc<Index>,
     /// Byte offset where each line starts. Always contains at least `0`.
@@ -149,7 +155,7 @@ impl ReparseJob {
     /// Indexes the copied source; the slow part, safe on any thread.
     pub fn run(self) -> Reparsed {
         let t = Instant::now();
-        let index = xml_atlas_xml::index(&self.src);
+        let index = self.kind.index(&self.src);
         Reparsed {
             revision: self.revision,
             index,
@@ -181,7 +187,10 @@ impl Document {
         let mut src = Vec::with_capacity(usize::try_from(meta.len()).unwrap_or(0));
         file.read_to_end(&mut src)?;
         let read = t.elapsed();
-        let mut doc = Self::from_bytes(src);
+        let kind = DocKind::of_path(path);
+        let t = Instant::now();
+        let (src, opened) = encoding::decode(src);
+        let mut doc = Self::from_decoded(kind, src, opened, t.elapsed());
         doc.timings.read = read;
         doc.path = Some(path.to_path_buf());
         doc.disk = Some(FileStamp::from_metadata(&meta));
@@ -194,7 +203,7 @@ impl Document {
     pub fn from_bytes(file: Vec<u8>) -> Self {
         let t = Instant::now();
         let (src, opened) = encoding::decode(file);
-        Self::from_decoded(src, opened, t.elapsed())
+        Self::from_decoded(DocKind::Xml, src, opened, t.elapsed())
     }
 
     /// The document of text that is UTF-8 already, such as another document's `src`: its
@@ -202,10 +211,20 @@ impl Document {
     /// would take UTF-8 text that says `encoding="ISO-8859-1"` for Latin-1 and convert it a
     /// second time.
     pub fn from_utf8(src: Vec<u8>) -> Self {
-        Self::from_decoded(src, encoding::Opened::default(), Duration::ZERO)
+        Self::from_decoded(
+            DocKind::Xml,
+            src,
+            encoding::Opened::default(),
+            Duration::ZERO,
+        )
     }
 
-    fn from_decoded(src: Vec<u8>, opened: encoding::Opened, decode_time: Duration) -> Self {
+    fn from_decoded(
+        kind: DocKind,
+        src: Vec<u8>,
+        opened: encoding::Opened,
+        decode_time: Duration,
+    ) -> Self {
         // The line starts are found on a thread of their own while the index is built; both
         // only read the source (D25).
         let t = Instant::now();
@@ -215,13 +234,14 @@ impl Document {
                 (line_starts(&src), t.elapsed())
             });
             let t = Instant::now();
-            let index = (xml_atlas_xml::index(&src), t.elapsed());
+            let index = (kind.index(&src), t.elapsed());
             (index, lines.join().expect("finding line starts"))
         });
         let together = t.elapsed();
         let newline = newline_style(&src);
         Self {
             path: None,
+            kind,
             src: Arc::new(src),
             index: Arc::new(index),
             line_starts,
@@ -288,6 +308,7 @@ impl Document {
     pub fn copy_unnamed(&self) -> Document {
         Document {
             path: None,
+            kind: self.kind,
             src: Arc::clone(&self.src),
             index: Arc::clone(&self.index),
             line_starts: self.line_starts.clone(),
@@ -379,6 +400,7 @@ impl Document {
     pub fn reparse_job(&self) -> Option<ReparseJob> {
         self.stale?.typed?;
         Some(ReparseJob {
+            kind: self.kind,
             revision: self.revision,
             src: Arc::clone(&self.src),
         })
@@ -478,6 +500,7 @@ impl Document {
         // marked elements are found again by their position (TREE-15). Any other change moves
         // the marks with the text.
         let whole = !typed
+            && self.kind.updates_in_place()
             && !self.bookmarks.is_empty()
             && matches!(self.history.landed(), [c] if c.at == 0 && c.inserted == self.src.len());
         let marked: Vec<Vec<u32>> = if whole {
@@ -491,15 +514,20 @@ impl Document {
             Vec::new()
         };
         let t = Instant::now();
-        let stale = if typed { self.stale } else { self.stale.take() };
+        let stale = if typed && self.kind.updates_in_place() {
+            self.stale
+        } else {
+            self.stale.take()
+        };
         // Copies the index only while a query on another thread still holds it (D35).
         let index = Arc::make_mut(&mut self.index);
         index.last_splice = None;
         let updated = stale.is_none()
+            && self.kind.updates_in_place()
             && splice.is_some_and(|s| index.update(&self.src, s.at, s.removed, s.inserted));
         match splice {
             _ if updated => {}
-            Some(s) if typed => {
+            Some(s) if typed && self.kind.updates_in_place() => {
                 let good = stale.map_or(index.error.is_none(), |st| st.good);
                 let before = stale.map(|st| st.element);
                 let element = index.keep_stale(&self.src, s.at, s.removed, s.inserted, before);
@@ -510,7 +538,7 @@ impl Document {
                 });
             }
             _ => {
-                self.index = Arc::new(xml_atlas_xml::index(&self.src));
+                self.index = Arc::new(self.kind.index(&self.src));
                 self.stale = None;
             }
         }
@@ -539,19 +567,32 @@ impl Document {
 
     /// Re-indented copy of the source. See [`format`] for what is and is not changed.
     pub fn format(&self, options: &FormatOptions) -> Result<Vec<u8>, FormatError> {
-        format_indexed(&self.src, &self.index, options)
+        match self.kind {
+            DocKind::Xml => format_indexed(&self.src, &self.index, options),
+            DocKind::Json => format_json::write(&self.src, &self.index, options, false),
+        }
     }
 
     /// One-line copy of the source; the opposite of [`format`](Self::format). See
     /// [`compact`].
     pub fn compact(&self, options: &FormatOptions) -> Result<Vec<u8>, FormatError> {
-        compact_indexed(&self.src, &self.index, options)
+        match self.kind {
+            DocKind::Xml => compact_indexed(&self.src, &self.index, options),
+            DocKind::Json => format_json::write(&self.src, &self.index, options, true),
+        }
     }
 
     /// The options Format uses for this document: `base`, overridden by the document's own
     /// settings comment if it has one (`docs/spec/format.md`, FMT-15).
     pub fn format_options(&self, base: FormatOptions) -> DocumentOptions {
-        format::options_for(&self.src, &self.index, base)
+        match self.kind {
+            DocKind::Xml => format::options_for(&self.src, &self.index, base),
+            // JSON has no comment to hold settings in.
+            DocKind::Json => DocumentOptions {
+                options: base,
+                from_document: Vec::new(),
+            },
+        }
     }
 
     /// Writes the source to `path` with [`save_atomic`], in the file's encoding, and makes

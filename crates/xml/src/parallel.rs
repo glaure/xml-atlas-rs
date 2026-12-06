@@ -317,6 +317,7 @@ fn stitch(
         nodes,
         error: None,
         more_errors: Vec::new(),
+        warnings: Vec::new(),
         element_count: elements,
         max_depth,
         last_splice: None,
