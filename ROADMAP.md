@@ -205,7 +205,8 @@ latest release, 2013) on 2026-11-21; the entries it adds to 1.x are below:
 - [ ] JSON and TOML: browse and edit them as document kinds, on the same index with a reader
       for each (D57). Decided: strict JSON, JSON first, text edits first and tree edits
       second. Next: a spec in `docs/spec/`. XML Marker shows every JSON value as a string and
-      has one root (XM-70). Spec merged (`docs/spec/data.md`, DATA-1 to DATA-17)
+      has one root (XM-70). Spec merged (`docs/spec/data.md`, DATA-1 to DATA-17). Built: the JSON
+      reader in `crates/xml`; not yet in the window
 - [ ] JSON Schema check: validate a JSON file against a schema, and give the rules file of
       D39 (step 4) one. Later, as its own spec (owner, 2026-12-06)
 - [ ] Plain text mode: the editor without highlighting or navigation (low priority; XM-69:

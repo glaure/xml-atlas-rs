@@ -22,10 +22,12 @@ pub use quick_xml::errors::{IllFormedError, SyntaxError};
 use quick_xml::events::{BytesStart, Event};
 
 mod decode;
+mod json;
 mod parallel;
 mod scan;
 
 pub use decode::{AttributeParts, Decoded};
+pub use json::{JsonError, index as index_json};
 
 /// Index of a node in [`Index::nodes`].
 pub type NodeId = u32;
@@ -49,6 +51,15 @@ pub enum NodeKind {
     ProcessingInstruction,
     Declaration,
     DocType,
+    /// JSON (D57): an object or an array; its members and items are the nodes below it.
+    Object,
+    Array,
+    /// The JSON values that have no nodes below them. A member's key is in its node.
+    String,
+    Number,
+    True,
+    False,
+    Null,
 }
 
 /// Text or CDATA kept inside its element instead of in a node of its own (D11).
@@ -145,6 +156,8 @@ pub enum ParseReason {
     IllFormed(IllFormedError),
     /// Any other error of the XML parser library, in its own words.
     Library(String),
+    /// Text that is not strict JSON (DATA-4).
+    Json(JsonError),
 }
 
 impl fmt::Display for ParseReason {
@@ -159,6 +172,7 @@ impl fmt::Display for ParseReason {
                 return write!(f, "element name longer than {max} bytes");
             }
             Self::Library(message) => return f.write_str(message),
+            Self::Json(e) => return e.fmt(f),
             Self::NotUtf8(e) => quick_xml::Error::Encoding(EncodingError::Utf8(*e)),
             Self::Syntax(e) => quick_xml::Error::Syntax(*e),
             Self::IllFormed(e) => quick_xml::Error::IllFormed(e.clone()),
