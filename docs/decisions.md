@@ -2882,3 +2882,44 @@ Asked later:
   XSD and RELAX NG, and returns the problems with positions; the window's worker, the CLI
   and the MCP tool call it. A RELAX NG schema is compiled once with our file loader and kept
   until a file changes.
+
+## D57: JSON and TOML as document kinds
+
+- **Problem:** the roadmap lists JSON (XM-70) and TOML as second and third kinds of document
+  next to XML. D39 turned down "the rules file as a normal tab" because tabs, tree and grid
+  were for XML, and said a JSON document kind needs its own decision. XML Marker 2.2 shows a
+  tree of `name = value` with every value as a string (XM-70). The owner asked for the
+  decision for both formats together (2026-12-06).
+- **Decided (owner, 2026-12-06):**
+  1. **The index:** the existing `Index` and its 32-byte `Node`, filled by a reader for each
+     format (`json.rs`, `toml.rs` in `crates/xml`, or a crate beside it, to be settled in the
+     spec). New node kinds say object, array, member, table and value, and a value's type
+     (string, number, true, false, null; for TOML also integer, float, date-time). Names and
+     values stay byte ranges into the source. Tree, grid, Find, bookmarks, undo, split view,
+     the diff and Save then work on the bytes as they do for XML, and the XML scanners are not
+     touched, so the benchmark stays as it is.
+  2. **Order:** one spec for both, JSON built first, TOML second.
+  3. **Editing:** step 1 is browsing, Find, editing in the text with errors shown as you
+     type, and Format and Indent. Step 2 is edits in the tree and grid (rename a key, change
+     a value, insert and delete members) as engine edits that touch only the bytes involved
+     and mend the commas; the spec says how a TOML table is edited.
+  4. **JSON accepted:** strict JSON. A comment or a trailing comma is an error with a
+     position, not silently accepted. A key twice in one object is allowed and shown as a
+     problem. A number keeps its text, so no digit is lost. Several roots (JSON Lines) are
+     not supported.
+- **Not chosen:**
+  - A separate index and tree code per format: every view written twice or made generic.
+  - Converting to XML in memory: edits cannot map back to the original bytes (AGENTS.md
+    rule 7), and TOML's comments would be lost.
+  - Read-only browsing, and full structural editing at once.
+  - JSONC and JSON5: files other tools reject; JSONC can be added later as a mode per file
+    if the owner wants `tsconfig.json`-style files.
+- **Left for the spec** (`docs/spec/`, one new file, before any code): how the tree names
+  an array's items and shows a value's type; whether the grid works on an array of objects;
+  whether XPath, the diagram, References and Schema validation apply (none of them is
+  assumed); which file extensions open as which kind; File > New Json (XM-69); whether a
+  JSON Schema check comes with it (D39 step 4 wants one for the rules file).
+- **Risks:** `Node` has room for kind and flags but not for a value's type beyond the
+  kinds listed, which is checked when the readers are written; the readers must reach the
+  speed of the XML scanner per byte, to be measured on a large JSON file before the tree is
+  built (AGENTS.md rule 1). Nothing here is built or tested.
