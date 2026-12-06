@@ -206,6 +206,39 @@ How the views are laid out, and how the window looks.
     until then the window shows egui's font. The result is kept for the rest of the run.
     Per frame it costs nothing. Measured in the build: the lookup, the change of font, and
     the start-up time with Native chosen before and after.
+- **WIN-18** `[planned]` On macOS the menus are the system's, at the top of the screen, not
+  in the window (owner, 2026-11-17; `docs/decisions.md`, D55). Windows and Linux keep the
+  menu bar in the window (WIN-14).
+  - **The same menus:** the six menus of WIN-14 hold the same entries in the same order, in
+    the window's language (LANG-1), with the same keys, greyed out where they do not apply,
+    and checked where they are switches. A command done from a menu, from its key or from
+    the toolbar takes the same path.
+  - **What macOS adds,** as its guidelines ask: an application menu, *XML Atlas*, first on
+    the left, with *About XML Atlas*, *Settings…* (Cmd+,), *Services*, *Hide XML Atlas*
+    (Cmd+H), *Hide Others*, *Show All* and *Quit XML Atlas* (Cmd+Q). *About*, *Settings…*
+    and *Quit* leave Help and File there, and nothing else moves. A *Window* menu with the
+    system's *Minimize*, *Zoom* and *Bring All to Front* comes before Help, and Help is the
+    system's, with its search field.
+  - **One definition.** The entries are defined once, as data: the command, its label in
+    each language, its key, and its state (applies, greyed out with a reason, checked). The
+    window's menus draw them on Windows and Linux, the system's on macOS. A test checks
+    that every entry of the data is in the window's menus and the other way round, in
+    each of the five languages, so the two cannot differ.
+  - **State.** The system's menu is built once, at start. A change of language, of what
+    applies, of a check mark, of the recent files, and an entry that comes and goes (*Save
+    as UTF-8*) is handed over when it happens: each frame compares the data with what was
+    handed over last, and nothing else costs anything.
+  - **Keys.** The system takes the keys of the menu's entries and answers with the same
+    command. The clipboard entries go to the field or view that has the focus, as the keys
+    do. The window has no menu bar of its own on macOS, so the toolbar is right under the
+    title bar, and the keys that open a window menu (`menu_keys.rs`) do nothing there.
+  - **What a system menu cannot do:** show a reason on hover. A greyed-out entry on macOS
+    is greyed out without it; the Help says where the reasons are (WIN-14's table).
+  - **Order of work:** (1) the entries as data, and the window's menus drawn from them, on
+    every system, with no visible change; (2) the system's menu on macOS, with the
+    application menu and the Window menu, and the events; (3) the owner looks at it on a
+    Mac, with every menu open, in each language.
+
 - **WIN-11** `[built]` *File > Settings…* (Ctrl+,; Cmd+, on macOS) opens a window with
   every remembered setting (WIN-3), in sections: *Appearance* (theme mode, style, the
   font of text, tree and grid, the toolbar), *Localization* (the language, LANG-6),
