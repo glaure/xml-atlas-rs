@@ -34,6 +34,8 @@ pub struct Problem {
 pub enum Message {
     /// Text that is not well-formed (OPEN-10).
     Parse(ParseReason),
+    /// A key used twice in one JSON object (DATA-4). Both members are read.
+    DuplicateKey { key: String },
     /// The encoding the file declares is not used.
     IgnoredEncoding(IgnoredEncoding),
     /// The file has bytes its encoding does not allow.
@@ -55,6 +57,9 @@ impl fmt::Display for Message {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Parse(reason) => reason.fmt(f),
+            Self::DuplicateKey { key } => {
+                write!(f, "The key {key:?} is used twice in the object")
+            }
             Self::IgnoredEncoding(why) => why.fmt(f),
             Self::InvalidBytes { encoding } => write!(
                 f,
@@ -86,9 +91,34 @@ impl Document {
                 message: Message::Parse(e.reason.clone()),
             });
         }
+        for w in &self.index.warnings {
+            out.push(Problem {
+                severity: Severity::Warning,
+                offset: w.offset,
+                message: match &w.reason {
+                    // The key is the text at the warning's offset: a string.
+                    ParseReason::Json(e) if e.is_warning() => Message::DuplicateKey {
+                        key: key_at(&self.src, w.offset as usize),
+                    },
+                    reason => Message::Parse(reason.clone()),
+                },
+            });
+        }
         out.sort_by_key(|p| p.offset);
         out
     }
+}
+
+/// The text of the JSON key whose opening quote is at `at`, as written.
+fn key_at(src: &[u8], at: usize) -> String {
+    let Some(rest) = src.get(at + 1..) else {
+        return String::new();
+    };
+    let mut end = 0;
+    while end < rest.len() && rest[end] != b'"' {
+        end += if rest[end] == b'\\' { 2 } else { 1 };
+    }
+    String::from_utf8_lossy(&rest[..end.min(rest.len())]).into_owned()
 }
 
 /// What is wrong with the file's encoding: a declaration that is not used, bytes that do

@@ -991,6 +991,7 @@ fn save(d: &mut Document, path: &Path) -> Result<Value, ToolError> {
 fn kind(message: &Message) -> &'static str {
     match message {
         Message::Parse(_) => "parse",
+        Message::DuplicateKey { .. } => "duplicate-key",
         Message::IgnoredEncoding(_)
         | Message::InvalidBytes { .. }
         | Message::SavedAsUtf8 { .. } => "encoding",
