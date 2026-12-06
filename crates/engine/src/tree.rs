@@ -430,19 +430,23 @@ fn value_label(doc: &Document, id: NodeId) -> Label {
     let shown = match n.kind {
         NodeKind::Object => ValueShown::Members(child_count(doc, id)),
         NodeKind::Array => ValueShown::Items(child_count(doc, id)),
-        _ => {
-            // As much as a row shows, not the whole value: a string can be megabytes.
-            let value = n.start as usize + n.head_len as usize;
-            let end = (value + 4 * VALUE_CHARS + 4).min(n.end as usize);
-            let text = String::from_utf8_lossy(&doc.src[value..end]).into_owned();
-            ValueShown::Text(truncate_chars(text.chars(), VALUE_CHARS))
-        }
+        _ => ValueShown::Text(scalar_text(doc, id, VALUE_CHARS)),
     };
     Label::Value { name, shown }
 }
 
+/// A JSON scalar as written (a string with its quotes), cut at `chars` characters. Reads as
+/// much as that needs, not the whole value: a string can be megabytes.
+pub(crate) fn scalar_text(doc: &Document, id: NodeId, chars: usize) -> String {
+    let n = doc.index.node(id);
+    let value = n.start as usize + n.head_len as usize;
+    let end = (value + 4 * chars + 4).min(n.end as usize);
+    let text = String::from_utf8_lossy(&doc.src[value..end]).into_owned();
+    truncate_chars(text.chars(), chars)
+}
+
 /// How many members or items a JSON container has.
-fn child_count(doc: &Document, id: NodeId) -> usize {
+pub(crate) fn child_count(doc: &Document, id: NodeId) -> usize {
     match doc.index.child_elements(&doc.src, id) {
         Some(list) => list.ids.len(),
         None => doc.index.child_count(id),
@@ -451,7 +455,7 @@ fn child_count(doc: &Document, id: NodeId) -> usize {
 
 /// Where item `id` stands among the items of its array. A wide array keeps a list of its
 /// items (D24), so this costs a search, not a walk along them.
-fn item_index(doc: &Document, id: NodeId) -> usize {
+pub(crate) fn item_index(doc: &Document, id: NodeId) -> usize {
     let idx = &doc.index;
     let parent = idx.node(id).parent;
     match idx.child_elements(&doc.src, parent) {

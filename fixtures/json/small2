@@ -1,0 +1,13 @@
+{
+  "name": "XML Atlas",
+  "version": 1.5,
+  "stable": true,
+  "released": null,
+  "tags": ["xml", "json", "viewer"],
+  "author": { "name": "Test2", "email": "test@example.com", "active": false },
+  "numbers": [0, -1, 2.50, 1e10, 1E-3, 123456789012345678901234567890],
+  "escapes": "line1\nline2 \"quoted\" back\\slash tab\t",
+  "empty_object": {},
+  "empty_array": [],
+  "nested": [[1, 2], [3, [4, [5]]], {"deep": {"deeper": {"deepest": "here"}}}]
+}

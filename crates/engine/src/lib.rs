@@ -35,6 +35,7 @@ pub mod formatted;
 pub mod git;
 pub mod grid;
 pub mod grid_cells;
+pub mod grid_json;
 mod kind;
 pub mod merge;
 pub mod merge3;

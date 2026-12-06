@@ -160,7 +160,7 @@ pub fn add_tab(
     open.number = *next_id;
     open.tree.set_attributes(tree_attributes);
     open.set_references(references);
-    if let Some(root) = open.doc.index.root_element() {
+    if let Some(root) = xml_atlas_engine::tree::root(&open.doc) {
         open.select(root);
     }
     docs.push(open);

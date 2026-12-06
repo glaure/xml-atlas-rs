@@ -298,6 +298,8 @@ pub struct Open {
     pub diagram: crate::diagram::Diagram,
     pub tree: tree::TreeState,
     pub grid: Option<Grid>,
+    /// The grid of a JSON document's selected value (DATA-9); `grid` is for XML.
+    pub json_grid: Option<xml_atlas_engine::grid_json::JsonGrid>,
     /// The cells of the grid's rows on screen, kept from frame to frame (GRID-9).
     pub grid_cells: xml_atlas_engine::grid_cells::Cells,
     /// Warnings and errors, in document order (OPEN-13), with the references that find
@@ -3105,7 +3107,7 @@ impl App {
         let reference_preview = self.settings.shows_preview() && !json;
         let preview_tree = self.settings.shows_preview_tree() && !json;
         let show_diagram = self.settings.diagram && !json;
-        let show_grid = self.settings.grid && !json;
+        let show_grid = self.settings.grid;
         let show_problems = self.settings.problems;
         let wrap = open.wraps(self.settings.word_wrap);
         let expand_on_click = self.settings.expand_on_text_click;
@@ -3323,6 +3325,7 @@ impl Open {
             xpath: None,
             diagram: Default::default(),
             grid: None,
+            json_grid: None,
             grid_cells: Default::default(),
             problems: Vec::new(),
             resolve_references: false,
@@ -3676,6 +3679,11 @@ impl Open {
         self.mark = None;
         self.grid = None;
         self.grid_edit = None;
+        self.grid_cell = None;
+        match selected {
+            Some(id) => self.select_json_grid(id),
+            None => self.json_grid = None,
+        }
         if let Some(id) = selected {
             self.tree.mark(xml_atlas_engine::tree::Row::Node(id));
         }
@@ -3820,6 +3828,16 @@ impl Open {
     /// Looks at more of the grid's rows for columns (GRID-3), for at most [`GRID_SCAN_TIME`]
     /// a frame, until all have been. Call once per frame for the document shown.
     pub fn scan_grid(&mut self, ctx: &egui::Context) {
+        if let Some(grid) = &mut self.json_grid {
+            let t = Instant::now();
+            while !grid.scan(&self.doc, GRID_SCAN_CHILDREN) {
+                if t.elapsed() >= GRID_SCAN_TIME {
+                    ctx.request_repaint();
+                    return;
+                }
+            }
+            return;
+        }
         let Some(grid) = &mut self.grid else { return };
         if grid.scanned() {
             return;
@@ -3878,8 +3896,11 @@ impl Open {
         self.selected = Some(id);
         self.focus = Some(id);
         self.mark = None;
-        // The grid is for XML for now (DATA-9); a JSON document has the tree and the text.
-        self.grid = (self.doc.kind == DocKind::Xml).then(|| Grid::start(&self.doc, id));
+        if self.doc.kind == DocKind::Json {
+            self.select_json_grid(id);
+        } else {
+            self.grid = Some(Grid::start(&self.doc, id));
+        }
         self.grid_cell = None;
         self.grid_edit = None;
         if expand {
@@ -3888,6 +3909,22 @@ impl Open {
             self.tree.select_visible(&self.doc, id);
         }
         self.text.scroll_to = Some(self.doc.index.node(id).start);
+    }
+
+    /// The JSON grid of `id`. The sort and hidden columns stay when it shows the same value
+    /// again (DATA-9).
+    fn select_json_grid(&mut self, id: NodeId) {
+        let view = self
+            .json_grid
+            .as_ref()
+            .map(|g| (g.path.clone(), g.view().clone()));
+        let mut grid = xml_atlas_engine::grid_json::JsonGrid::start(&self.doc, id);
+        if let Some((path, view)) = view
+            && grid.path == path
+        {
+            grid.set_view(&self.doc, view);
+        }
+        self.json_grid = Some(grid);
     }
 
     /// Marks `id` in the grid and tree and highlights it in the text view, without changing the
