@@ -2702,6 +2702,36 @@ Asked later:
   difference between before and after. Building the items of all six menus takes 6.6 µs,
   which the system's menu will do when something changes (step 2).
 
+- **Built, step 2 (2026-12-06):** `native_menu.rs` turns the menus' items into a `Shape` (menus,
+  entries, key text, states, an id per entry) and a list of the commands the ids stand for;
+  `native_menu/appkit.rs` shows a shape with `muda` 0.22 (`default-features = false`, so no
+  GTK) and is built on macOS only. Elsewhere `Native` is a stub that keeps the shape, so that
+  the rest is tested on every system. `App::sync_native_menu` replaces the window's menu bar on
+  macOS: each frame it builds the items, compares them with what it handed over last, and
+  hands over a new shape only when they differ; an entry chosen in the system's menu comes
+  back as an id, wakes the window, and runs through `run_menu_command` like a click.
+  - The application menu holds *About*, *Settings…*, *Services*, *Hide*, *Hide Others*,
+    *Show All* and *Quit*; the Window menu has *Minimize*, *Zoom* and *Bring All to Front*;
+    Help is last and the system's. A switch asks to be turned the other way, a choice marks
+    the one chosen. The system's own entries have labels in five languages (eight new keys).
+  - winit makes a menu of its own at launch, so ours is made at the first frame and handed to
+    the system again in the first three frames, and again after each change.
+  - Dependencies: `muda`, with `keyboard-types` and `crossbeam-channel`. `muda` is also a
+    dev-dependency on Windows, so that a test can check that every key text parses.
+  - An edge, accepted: the system's menu takes Cmd+Z, Cmd+C and the like before the view, so
+    Cmd+Z in a text field undoes the document. The clipboard entries go through egui's
+    `RequestCut`, `RequestCopy` and `RequestPaste`.
+  - Tested here: the shape of the six menus and the Mac ones, every entry in five languages
+    with and without a document, the command an id gives, that nothing is handed over while
+    nothing changes, and that every key parses. Mutation-checked: the switch's direction and
+    the entries that move.
+  - Measured (release, Windows): building the items of all six menus, which each frame now
+    does on macOS only, took 12.4 µs in one run (6.6 µs in step 1; runs vary by about a factor
+    of two). Comparing them with the last frame's costs less. The open path and the index are
+    not touched, so the benchmark was not run.
+  - Not run: the AppKit code. It was compiled for `aarch64-apple-darwin` in a scratch crate
+    here and is compiled by CI's macOS job; the owner looks at it on a Mac (step 3).
+
 ## D54: Folders an agent may read and write (MCP)
 
 - **Problem:** the MCP tools (D27, D28) open, save and save as any path the agent names, and

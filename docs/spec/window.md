@@ -235,7 +235,7 @@ How the views are laid out, and how the window looks.
   - **What a system menu cannot do:** show a reason on hover. A greyed-out entry on macOS
     is greyed out without it; the Help says where the reasons are (WIN-14's table).
   - **Order of work:** (1, built) the entries as data, and the window's menus drawn from
-    them, on every system, with no visible change; (2) the system's menu on macOS, with the
+    them, on every system, with no visible change; (2, built) the system's menu on macOS, with the
     application menu and the Window menu, and the events; (3) the owner looks at it on a
     Mac, with every menu open, in each language.
 

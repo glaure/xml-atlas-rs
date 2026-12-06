@@ -51,6 +51,39 @@ impl App {
         });
     }
 
+    /// The system's menu bar (WIN-18): made at the first frame, as winit makes a menu of its
+    /// own when the program starts; handed what the menus hold when that changes, and does
+    /// what was chosen in it. Each frame builds the items and compares them with the last.
+    pub(super) fn sync_native_menu(&mut self, ctx: &egui::Context) {
+        use crate::native_menu::{Native, plan};
+        let lang = self.lang();
+        let menus: Vec<(Menu, Vec<Item>)> = Menu::ALL
+            .into_iter()
+            .map(|menu| (menu, self.menu_items(menu)))
+            .collect();
+        let native = self.native_menu.get_or_insert_with(|| {
+            let ctx = ctx.clone();
+            Native::new(move || ctx.request_repaint())
+        });
+        let current = matches!(&self.native_shown, Some((l, m, _)) if *l == lang && *m == menus);
+        if !current {
+            let plan = plan(lang, &menus);
+            native.set(&plan.shape);
+            self.native_shown = Some((lang, menus, plan));
+        }
+        native.keep();
+        for id in native.events() {
+            let command = self
+                .native_shown
+                .as_ref()
+                .and_then(|(_, _, plan)| plan.commands.get(id))
+                .cloned();
+            if let Some(command) = command {
+                self.run_menu_command(ctx, command);
+            }
+        }
+    }
+
     /// Draws one open menu and does what was chosen in it. Only an open menu is built.
     fn show_menu(&mut self, ui: &mut Ui, menu: Menu, sub: &mut bool) {
         let items = self.menu_items(menu);
@@ -2197,5 +2230,348 @@ mod tests {
             .collect();
         times.sort();
         println!("all six menus built: {:?}", times[times.len() / 2]);
+    }
+
+    /// The items of every menu of `bar`'s app, as the system's menu is made from them.
+    fn all_menus(bar: &Bar) -> Vec<(Menu, Vec<Item>)> {
+        Menu::ALL
+            .into_iter()
+            .map(|m| (m, bar.app.menu_items(m)))
+            .collect()
+    }
+
+    /// Every entry and submenu of a shape, in order.
+    fn walk(nodes: &[crate::native_menu::Node], out: &mut Vec<crate::native_menu::Node>) {
+        for node in nodes {
+            out.push(node.clone());
+            if let crate::native_menu::Node::Submenu { items, .. } = node {
+                walk(items, out);
+            }
+        }
+    }
+
+    fn nodes_of(shape: &crate::native_menu::Shape) -> Vec<crate::native_menu::Node> {
+        let mut out = Vec::new();
+        for top in shape {
+            walk(&top.items, &mut out);
+        }
+        out
+    }
+
+    fn no_stray_separators(nodes: &[crate::native_menu::Node], what: &str) {
+        use crate::native_menu::Node;
+        assert!(
+            !matches!(nodes.first(), Some(Node::Separator)),
+            "{what}: starts with a separator"
+        );
+        assert!(
+            !matches!(nodes.last(), Some(Node::Separator)),
+            "{what}: ends with a separator"
+        );
+        for pair in nodes.windows(2) {
+            assert!(
+                !(pair[0] == Node::Separator && pair[1] == Node::Separator),
+                "{what}: two separators"
+            );
+        }
+        for node in nodes {
+            if let Node::Submenu { text, items, .. } = node {
+                no_stray_separators(items, text);
+            }
+        }
+    }
+
+    /// WIN-18: the bar has the application menu first, the six menus, Window and Help; About,
+    /// Settings and Quit are in the application menu and no longer in Help and File.
+    #[test]
+    fn the_system_menu_has_the_six_menus_and_the_mac_ones() {
+        use crate::native_menu::{Node, Role, Standard, plan};
+        let bar = with_document();
+        let plan = plan(bar.app.lang(), &all_menus(&bar));
+        let titles: Vec<(&str, Role)> = plan
+            .shape
+            .iter()
+            .map(|t| (t.text.as_str(), t.role))
+            .collect();
+        assert_eq!(
+            titles,
+            [
+                ("XML Atlas", Role::Application),
+                ("File", Role::Plain),
+                ("Edit", Role::Plain),
+                ("View", Role::Plain),
+                ("Navigate", Role::Plain),
+                ("Tools", Role::Plain),
+                ("Window", Role::Window),
+                ("Help", Role::Help),
+            ]
+        );
+        let commands_in = |top: usize| -> Vec<&Command> {
+            let mut nodes = Vec::new();
+            walk(&plan.shape[top].items, &mut nodes);
+            nodes
+                .iter()
+                .filter_map(|n| match n {
+                    Node::Action { id, .. } => Some(&plan.commands[*id]),
+                    _ => None,
+                })
+                .collect()
+        };
+        let application = commands_in(0);
+        for command in [Command::About, Command::Settings, Command::Quit] {
+            assert!(application.contains(&&command), "{command:?}");
+            for top in 1..plan.shape.len() {
+                assert!(
+                    !commands_in(top).contains(&&command),
+                    "{command:?} in {top}"
+                );
+            }
+        }
+        // The application menu: About, Settings, then the system's own, then Quit.
+        let kinds: Vec<Option<Standard>> = plan.shape[0]
+            .items
+            .iter()
+            .filter(|n| !matches!(n, Node::Separator))
+            .map(|n| match n {
+                Node::Standard { kind, .. } => Some(*kind),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                None,
+                None,
+                Some(Standard::Services),
+                Some(Standard::Hide),
+                Some(Standard::HideOthers),
+                Some(Standard::ShowAll),
+                None,
+            ]
+        );
+        for top in &plan.shape {
+            no_stray_separators(&top.items, &top.text);
+        }
+    }
+
+    /// The name, whether it applies and how it stands, of every item that is not a separator.
+    fn described(items: &[Item], out: &mut Vec<(String, bool, Option<bool>)>) {
+        for item in items {
+            match item {
+                Item::Entry { label, why, .. } => {
+                    out.push((label.to_string(), why.is_none(), None))
+                }
+                Item::Switch { label, on, why, .. } => {
+                    out.push((label.to_string(), why.is_none(), Some(*on)))
+                }
+                Item::Choice {
+                    label, selected, ..
+                } => out.push((label.to_string(), true, Some(*selected))),
+                Item::Pick { label, detail, .. } => {
+                    let text = match detail {
+                        Some(d) => format!("{label}  {}", d.trim()),
+                        None => label.clone(),
+                    };
+                    out.push((text, true, None))
+                }
+                Item::Submenu { label, why, items } => {
+                    out.push((label.to_string(), why.is_none(), None));
+                    described(items, out);
+                }
+                Item::Indented(items) => described(items, out),
+                Item::Separator => {}
+            }
+        }
+    }
+
+    /// WIN-18: every entry of the data is in the system's menu with its name, whether it
+    /// applies and how it stands, in each language, with and without a document.
+    #[test]
+    fn the_system_menu_holds_what_the_data_holds() {
+        use crate::native_menu::{Node, plan};
+        let languages = [
+            LanguageChoice::English,
+            LanguageChoice::German,
+            LanguageChoice::French,
+            LanguageChoice::Spanish,
+            LanguageChoice::Japanese,
+        ];
+        for language in languages {
+            for document in [false, true] {
+                let mut bar = if document {
+                    with_document()
+                } else {
+                    Bar::new()
+                };
+                bar.app.settings.language = language;
+                let menus = all_menus(&bar);
+                let plan = plan(bar.app.lang(), &menus);
+                let mut expected = Vec::new();
+                for (_, items) in &menus {
+                    described(items, &mut expected);
+                }
+                let nodes = nodes_of(&plan.shape);
+                let texts: Vec<(String, bool, Option<bool>)> = nodes
+                    .iter()
+                    .filter_map(|n| match n {
+                        Node::Action {
+                            text,
+                            enabled,
+                            checked,
+                            ..
+                        } => Some((text.clone(), *enabled, *checked)),
+                        Node::Submenu { text, enabled, .. } => Some((text.clone(), *enabled, None)),
+                        _ => None,
+                    })
+                    .collect();
+                for want in &expected {
+                    assert!(
+                        texts.contains(want),
+                        "{language:?}, document {document}: {want:?} is missing"
+                    );
+                }
+                // Nothing but the system's own entries is added.
+                let standard = nodes
+                    .iter()
+                    .filter(|n| matches!(n, Node::Standard { .. }))
+                    .count();
+                assert_eq!(standard, 7);
+                assert_eq!(
+                    texts.len(),
+                    expected.len(),
+                    "{language:?}, document {document}"
+                );
+            }
+        }
+    }
+
+    /// WIN-18: a choice in the system's menu asks for the command of its entry, and a switch
+    /// asks to be turned the other way; the plan then shows the new state.
+    #[test]
+    fn an_entry_chosen_in_the_system_menu_does_its_command() {
+        use crate::menu_model::Toggle;
+        use crate::native_menu::{Node, Plan, plan};
+        let mut bar = with_document();
+        let ctx = bar.ctx.clone();
+        let id_of = |plan: &Plan, wanted: &Command| {
+            plan.commands
+                .iter()
+                .position(|c| c == wanted)
+                .unwrap_or_else(|| panic!("{wanted:?} is not in the plan"))
+        };
+        let checked = |plan: &Plan, id: usize| {
+            nodes_of(&plan.shape).into_iter().find_map(|n| match n {
+                Node::Action { id: i, checked, .. } if i == id => checked,
+                _ => None,
+            })
+        };
+        let toolbar = bar.app.settings.toolbar;
+        let before = plan(bar.app.lang(), &all_menus(&bar));
+        // The switch's own command is the one that turns it the other way.
+        let id = id_of(&before, &Command::Switch(Toggle::Toolbar, !toolbar));
+        assert_eq!(checked(&before, id), Some(toolbar));
+        bar.app.run_menu_command(&ctx, before.commands[id].clone());
+        assert_eq!(bar.app.settings.toolbar, !toolbar);
+        let after = plan(bar.app.lang(), &all_menus(&bar));
+        let id = id_of(&after, &Command::Switch(Toggle::Toolbar, toolbar));
+        assert_eq!(checked(&after, id), Some(!toolbar));
+        assert_ne!(before, after);
+        // A choice marks the one chosen.
+        let classic = Command::Choose(Choice::Style(Style::Classic));
+        let id = id_of(&after, &classic);
+        bar.app.run_menu_command(&ctx, after.commands[id].clone());
+        let chosen = plan(bar.app.lang(), &all_menus(&bar));
+        assert_eq!(checked(&chosen, id_of(&chosen, &classic)), Some(true));
+        let native = Command::Choose(Choice::Style(Style::Native));
+        assert_eq!(checked(&chosen, id_of(&chosen, &native)), Some(false));
+    }
+
+    /// WIN-18: the plan is the same while nothing changes, so the system's menu is not handed
+    /// anything new, and it changes with the language.
+    #[test]
+    fn the_plan_stays_while_nothing_changes() {
+        use crate::native_menu::plan;
+        let mut bar = with_document();
+        let first = plan(bar.app.lang(), &all_menus(&bar));
+        assert_eq!(first, plan(bar.app.lang(), &all_menus(&bar)));
+        bar.app.settings.language = LanguageChoice::German;
+        let german = plan(bar.app.lang(), &all_menus(&bar));
+        assert_ne!(first.shape, german.shape);
+    }
+
+    /// WIN-18: every key a menu shows is a key the system's menu parses.
+    #[test]
+    fn the_keys_of_the_menus_are_keys_the_system_parses() {
+        use crate::native_menu::accelerator;
+        use std::str::FromStr;
+        let bar = with_document();
+        let mut seen = 0;
+        for (_, items) in all_menus(&bar) {
+            let mut stack: Vec<&Item> = items.iter().collect();
+            while let Some(item) = stack.pop() {
+                stack.extend(item.children());
+                if let Some(key) = item.key() {
+                    let text = accelerator(&key);
+                    assert!(
+                        muda::accelerator::Accelerator::from_str(&text).is_ok(),
+                        "{text} for {:?}",
+                        item.label()
+                    );
+                    seen += 1;
+                }
+            }
+        }
+        assert!(seen > 30, "{seen} keys");
+        assert_eq!(accelerator(&keys::NEW), "cmd+N");
+        assert_eq!(accelerator(&keys::SAVE_AS), "cmd+shift+S");
+        assert_eq!(accelerator(&keys::SETTINGS), "cmd+Comma");
+        assert_eq!(accelerator(&keys::QUIT), "cmd+Q");
+    }
+
+    /// Where `muda` is not built (it is a dependency on macOS and a dev-dependency on Windows)
+    /// the test above only checks that the keys are written.
+    #[cfg(not(any(windows, target_os = "macos")))]
+    mod muda {
+        pub mod accelerator {
+            pub struct Accelerator;
+            impl std::str::FromStr for Accelerator {
+                type Err = ();
+                fn from_str(_: &str) -> Result<Self, ()> {
+                    Ok(Accelerator)
+                }
+            }
+        }
+    }
+
+    /// WIN-18: the app makes the system's menu once, hands it what the menus hold, shows it
+    /// again only when that changed, and does the command of an entry chosen in it.
+    #[test]
+    fn the_app_hands_the_menus_to_the_system_and_does_what_is_chosen() {
+        use crate::menu_model::Toggle;
+        let mut bar = with_document();
+        let ctx = bar.ctx.clone();
+        bar.app.sync_native_menu(&ctx);
+        let shown = |bar: &Bar| bar.app.native_menu.as_ref().unwrap().shown.clone().unwrap();
+        let first = shown(&bar);
+        assert_eq!(first.len(), 8);
+        bar.app.sync_native_menu(&ctx);
+        assert_eq!(shown(&bar), first, "nothing changed");
+        // An entry chosen in the system's menu: the app does its command and shows the result.
+        let toolbar = bar.app.settings.toolbar;
+        let id = bar
+            .app
+            .native_shown
+            .as_ref()
+            .unwrap()
+            .2
+            .commands
+            .iter()
+            .position(|c| *c == Command::Switch(Toggle::Toolbar, !toolbar))
+            .unwrap();
+        bar.app.native_menu.as_mut().unwrap().choose(id);
+        bar.app.sync_native_menu(&ctx);
+        assert_eq!(bar.app.settings.toolbar, !toolbar);
+        bar.app.sync_native_menu(&ctx);
+        assert_ne!(shown(&bar), first);
     }
 }

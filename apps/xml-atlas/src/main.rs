@@ -38,6 +38,7 @@ mod menu_keys;
 mod menu_model;
 mod merge_view;
 mod native;
+mod native_menu;
 mod nav;
 mod problems_panel;
 mod ref_preview;
