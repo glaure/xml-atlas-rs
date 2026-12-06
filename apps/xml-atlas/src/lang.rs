@@ -345,7 +345,7 @@ mod tests {
 
         let ctx = egui::Context::default();
         let mut font = crate::fonts::TextFont::default();
-        crate::fonts::apply(&ctx, &mut font, Lang::Ja).unwrap();
+        crate::fonts::apply(&ctx, &mut font, Lang::Ja, None).unwrap();
         let mut out = ctx.run_ui(Default::default(), |ui| {
             let probe = egui::FontId::proportional(14.0);
             if !ui.fonts_mut(|f| f.has_glyph(&probe, '日')) {

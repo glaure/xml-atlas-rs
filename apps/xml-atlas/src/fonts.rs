@@ -1,6 +1,6 @@
 //! The font of the views (TEXT-25): View > Font… chooses a monospaced font installed on the
 //! system, its face and its size, for the text, the tree and the grid; menus and dialogs
-//! keep egui's font.
+//! keep egui's font, except in Native, which uses the system's UI font (WIN-17).
 //!
 //! Only monospaced fonts can be chosen: the text view places every character at a multiple of
 //! one character's width. The system's fonts are listed with `fontique` and checked with
@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 
 use egui::{FontData, FontDefinitions, FontFamily, FontId, RichText, Ui};
-use fontique::{Collection, CollectionOptions, FontInfo, FontStyle, SourceKind};
+use fontique::{Collection, CollectionOptions, FontInfo, FontStyle, GenericFamily, SourceKind};
 use skrifa::MetadataProvider;
 use skrifa::instance::{LocationRef, Size};
 use skrifa::string::StringId;
@@ -26,6 +26,12 @@ pub const SIZES: std::ops::RangeInclusive<u8> = 8..=40;
 
 /// The name of the chosen font in egui's font definitions, and of the family that holds it.
 const FAMILY: &str = "xml-atlas-text";
+
+/// The name of the system's UI font in egui's font definitions (WIN-17).
+const UI_KEY: &str = "xml-atlas-ui";
+
+/// Characters a UI font must have to be used: a font without them would draw boxes.
+const UI_PROBE: [char; 4] = ['A', 'g', '0', ' '];
 
 /// The characters whose widths must all be the same for a font to be monospaced.
 const PROBE: [char; 6] = ['i', 'M', '0', '<', '"', 'W'];
@@ -180,15 +186,98 @@ impl TextFont {
     }
 }
 
+/// The system's UI font, read from its file (WIN-17): for menus, buttons and labels in Native.
+#[derive(Clone)]
+pub struct UiFont {
+    pub name: String,
+    data: Arc<FontData>,
+}
+
+impl UiFont {
+    /// `data` at `index`, if it has the letters, digits and space a UI needs.
+    pub(crate) fn new(name: String, data: Vec<u8>, index: u32) -> Option<Self> {
+        let font = skrifa::FontRef::from_index(&data, index).ok()?;
+        let charmap = font.charmap();
+        UI_PROBE.iter().all(|&c| charmap.map(c).is_some()).then(|| {
+            let mut data = FontData::from_owned(data);
+            data.index = index;
+            Self {
+                name,
+                data: Arc::new(data),
+            }
+        })
+    }
+}
+
+/// Looks up the system's UI font, `system-ui` for `fontique`, and reads its file. It looks
+/// among every font of the system, which takes about 50 ms: it runs on a thread of its own.
+pub fn find_ui_font() -> Option<UiFont> {
+    let started = std::time::Instant::now();
+    let mut collection = Collection::new(CollectionOptions {
+        shared: false,
+        system_fonts: true,
+    });
+    let ids: Vec<_> = collection
+        .generic_families(GenericFamily::SystemUi)
+        .collect();
+    let found = ids.into_iter().find_map(|id| {
+        let family = collection.family(id)?;
+        let font = closest(family.fonts(), Face::Regular)?;
+        let data = font.load(None)?;
+        UiFont::new(
+            family.name().to_owned(),
+            data.as_ref().to_vec(),
+            font.index(),
+        )
+    });
+    match &found {
+        Some(font) => log::debug!("UI font {} found in {:?}", font.name, started.elapsed()),
+        None => log::warn!("no system UI font found; Native keeps egui's font"),
+    }
+    found
+}
+
+/// Starts [`find_ui_font`] on a thread; the receiver gets its answer, and `ctx` is woken.
+pub fn find_ui_font_later(ctx: egui::Context) -> Option<Receiver<Option<UiFont>>> {
+    let (tx, rx) = channel();
+    std::thread::Builder::new()
+        .name("ui-font".into())
+        .spawn(move || {
+            let _ = tx.send(find_ui_font());
+            ctx.request_repaint();
+        })
+        .ok()
+        .map(|_| rx)
+}
+
+/// Puts the UI font first in egui's proportional family, which menus, buttons and labels use;
+/// the monospaced families, and so the text view, are left as they are.
+fn with_ui_font(defs: &mut FontDefinitions, ui: Option<&UiFont>) {
+    let Some(ui) = ui else {
+        return;
+    };
+    defs.font_data.insert(UI_KEY.into(), ui.data.clone());
+    if let Some(chain) = defs.families.get_mut(&FontFamily::Proportional) {
+        chain.insert(0, UI_KEY.into());
+    }
+}
+
 /// Gives egui the chosen font, behind egui's own monospaced fonts for characters it lacks,
 /// and notes where it was found in `font.file`. A font that cannot be found or read leaves
-/// egui's fonts as they are and says why.
+/// egui's fonts as they are and says why. `ui` is the system's UI font for Native, if it is
+/// in use (WIN-17).
 ///
 /// In a language whose characters egui's fonts lack, a system font that has them comes last in
 /// every family (LANG-19).
-pub fn apply(ctx: &egui::Context, font: &mut TextFont, lang: Lang) -> Result<(), FontError> {
+pub fn apply(
+    ctx: &egui::Context,
+    font: &mut TextFont,
+    lang: Lang,
+    ui: Option<&UiFont>,
+) -> Result<(), FontError> {
     let Some(name) = font.family.clone() else {
         let mut defs = FontDefinitions::default();
+        with_ui_font(&mut defs, ui);
         add_script_fallback(&mut defs, lang);
         ctx.set_fonts(defs);
         font.file = None;
@@ -218,6 +307,7 @@ pub fn apply(ctx: &egui::Context, font: &mut TextFont, lang: Lang) -> Result<(),
     let mut chain = vec![FAMILY.to_string()];
     chain.extend(defs.families[&FontFamily::Monospace].iter().cloned());
     defs.families.insert(FontFamily::Name(FAMILY.into()), chain);
+    with_ui_font(&mut defs, ui);
     add_script_fallback(&mut defs, lang);
     ctx.set_fonts(defs);
     log::debug!("text font {name} loaded in {:?}", started.elapsed());
@@ -449,18 +539,23 @@ fn load(family: &str, face: Face) -> Option<(Vec<u8>, u32, Option<PathBuf>)> {
         system_fonts: true,
     });
     let info = collection.family_by_name(family)?;
-    let font = info.fonts().iter().min_by_key(|f| {
-        let weight = f.weight().value();
-        let want = if face.bold() { 700.0 } else { 400.0 };
-        let slant = (!matches!(f.style(), FontStyle::Normal)) != face.italic();
-        (slant as u32) * 10_000 + (weight - want).abs() as u32
-    })?;
+    let font = closest(info.fonts(), face)?;
     let data = font.load(None)?;
     let path = match font.source().kind() {
         SourceKind::Path(path) => Some(path.to_path_buf()),
         SourceKind::Memory(_) => None,
     };
     Some((data.as_ref().to_vec(), font.index(), path))
+}
+
+/// The font of a family nearest to `face`: the slant first, then the weight.
+fn closest(fonts: &[FontInfo], face: Face) -> Option<&FontInfo> {
+    fonts.iter().min_by_key(|f| {
+        let weight = f.weight().value();
+        let want = if face.bold() { 700.0 } else { 400.0 };
+        let slant = (!matches!(f.style(), FontStyle::Normal)) != face.italic();
+        (slant as u32) * 10_000 + (weight - want).abs() as u32
+    })
 }
 
 /// Whether the font at `index` in `data` belongs to `family`, by any of its names.
@@ -502,6 +597,99 @@ mod tests {
         assert!(is_monospace(epaint_default_fonts::HACK_REGULAR, 0));
         assert!(!is_monospace(epaint_default_fonts::UBUNTU_LIGHT, 0));
         assert!(!is_monospace(b"not a font", 0));
+    }
+
+    /// The widths of `i` and `M` in the proportional family and in the monospaced one, as egui
+    /// lays them out after the last `set_fonts`.
+    fn widths(ctx: &egui::Context) -> [(f32, f32); 2] {
+        let mut out = [(0.0, 0.0); 2];
+        let mut pass = ctx.run_ui(Default::default(), |ui| {
+            for (slot, id) in out
+                .iter_mut()
+                .zip([FontId::proportional(14.0), FontId::monospace(14.0)])
+            {
+                *slot = ui.fonts_mut(|f| (f.glyph_width(&id, 'i'), f.glyph_width(&id, 'M')));
+            }
+        });
+        pass.textures_delta.clear();
+        out
+    }
+
+    /// WIN-17: the UI font is the proportional family's first, the text view's monospaced
+    /// families are not touched, and without it egui's fonts are back.
+    #[test]
+    fn the_ui_font_is_for_menus_and_labels() {
+        // Hack is monospaced, so `i` and `M` are as wide as each other only where it is used.
+        let ui = UiFont::new(
+            "Hack".into(),
+            epaint_default_fonts::HACK_REGULAR.to_vec(),
+            0,
+        )
+        .expect("Hack has letters");
+        let ctx = egui::Context::default();
+        let mut font = TextFont::default();
+        apply(&ctx, &mut font, Lang::En, None).unwrap();
+        let [(pi, pm), (mi, mm)] = widths(&ctx);
+        assert!(
+            pm > pi * 1.2,
+            "egui's proportional font tells i and M apart"
+        );
+        assert_eq!(mi, mm);
+
+        apply(&ctx, &mut font, Lang::En, Some(&ui)).unwrap();
+        let [(pi2, pm2), (mi2, mm2)] = widths(&ctx);
+        assert_eq!(pi2, pm2, "the UI font draws the proportional family");
+        assert_eq!((mi2, mm2), (mi, mm), "the monospaced family keeps its font");
+
+        apply(&ctx, &mut font, Lang::En, None).unwrap();
+        assert_eq!(widths(&ctx)[0], (pi, pm));
+    }
+
+    /// WIN-17: a font without letters, or no font at all, is not a UI font.
+    #[test]
+    fn a_ui_font_needs_letters() {
+        assert!(UiFont::new("x".into(), b"not a font".to_vec(), 0).is_none());
+        assert!(UiFont::new("x".into(), epaint_default_fonts::UBUNTU_LIGHT.to_vec(), 0).is_some());
+        // egui's symbol font has no Latin letters.
+        let defs = FontDefinitions::default();
+        let symbols = defs.font_data.get("egui-icons").expect("egui's icon font");
+        assert!(UiFont::new("x".into(), symbols.font.as_ref().as_ref().to_vec(), 0).is_none());
+    }
+
+    /// `cargo test --release -p xml-atlas ui_font_cost -- --ignored --nocapture`
+    #[test]
+    #[ignore = "measures"]
+    #[allow(clippy::print_stdout)]
+    fn ui_font_cost() {
+        let mut times = Vec::new();
+        let mut name = None;
+        for _ in 0..5 {
+            let started = std::time::Instant::now();
+            let found = find_ui_font();
+            times.push(started.elapsed());
+            name = found.map(|f| f.name);
+        }
+        times.sort();
+        println!("system UI font {name:?}: lookup median {:?}", times[2]);
+
+        // Handing it to egui, and the first frame after, against egui's fonts alone.
+        let ui = find_ui_font().expect("a system UI font");
+        let ctx = egui::Context::default();
+        let mut font = TextFont::default();
+        for (label, ui) in [("egui's fonts", None), ("with the UI font", Some(&ui))] {
+            let mut took = Vec::new();
+            for _ in 0..5 {
+                let started = std::time::Instant::now();
+                apply(&ctx, &mut font, Lang::En, ui).unwrap();
+                let mut pass = ctx.run_ui(Default::default(), |ui| {
+                    ui.label("File Edit View Navigate Tools Help");
+                });
+                pass.textures_delta.clear();
+                took.push(started.elapsed());
+            }
+            took.sort();
+            println!("apply + first frame, {label}: median {:?}", took[2]);
+        }
     }
 
     #[test]

@@ -1199,6 +1199,22 @@ TEXT-10, TEXT-16 to TEXT-22 in `docs/spec/text.md`.
   whole app cannot be built for macOS here, as a dependency compiles C). Not done: running
   it on a Mac, and the owner's look at each accent colour (WIN-16).
 
+- **Built, step 4.3 (2026-12-06):** `fonts.rs` finds the system's UI font (`find_ui_font`,
+  `fontique`'s `system-ui`), checks it has letters, digits and a space, and puts it first in
+  egui's proportional family (`with_ui_font`); `apply` takes it as a fourth argument, as
+  egui's `set_fonts` takes all font definitions at once. `App::sync_ui_font` starts the
+  lookup on a thread the first time Native is in use, hands the font over when it arrives,
+  and takes it away when the style is no longer Native; per frame it compares two flags.
+  The lookup is asked once per run, also when it finds nothing.
+
+  Measured (release, Windows): the lookup, Segoe UI, a median of 3.7 ms on its own thread;
+  handing it to egui and drawing the first frame, 99 µs against 54 µs with egui's fonts. The
+  same lookup on Linux may be the 50 ms TEXT-25 measured, which is why it is not on the
+  window's thread. Not measured: start-up time as a whole (the lookup is off the window's
+  thread, and Native is not the default). Not done: seeing it in the running program, on
+  Windows, macOS and Linux; whether `fontique` reads the macOS system font from a file is
+  unknown, and the fallback keeps egui's fonts if it cannot.
+
 ## D30: Telling the user about a newer version (PKG-7)
 
 - **Problem:** PKG-7 is planned but not built. Users do not learn that a newer version

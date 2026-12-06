@@ -183,7 +183,7 @@ How the views are laid out, and how the window looks.
   on it. Native's example in Settings (WIN-12)
   shows this system's variant with the current accent. The system's UI font is WIN-17
   (owner, 2026-12-05: a step of its own).
-- **WIN-17** `[planned]` Native (WIN-16) uses the system's UI font for menus, toolbars,
+- **WIN-17** `[built]` Native (WIN-16) uses the system's UI font for menus, toolbars,
   buttons, labels, dialogs and the status bar, as far as egui allows (`docs/decisions.md`,
   D29, step 4.3). The font of the text, the tree and the grid stays the user's (TEXT-25).
   - **Which font:** the one the system names as its UI font, found with `fontique`'s

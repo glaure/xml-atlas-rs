@@ -280,7 +280,7 @@ the system's language.
 A theme is a mode and a style. The mode, Follow system, Light or Dark, picks light or dark;
 the style picks how each looks: XML Atlas (the default), Classic as in 1.0, Native, or a
 theme file of your own. Native looks like your system: Windows 11, macOS, KDE's Breeze or
-GNOME's Adwaita, and takes the system's accent colour for the selection on Windows, macOS and Linux.
+GNOME's Adwaita, and takes the system's accent colour for the selection on Windows, macOS and Linux. It also uses the system's own font for menus, buttons and labels; the text, the tree and the grid keep the font chosen in View > Font.
 Both are in View > Theme and in Settings > Appearance.
 
 View > Theme > Save a copy of this theme writes the theme shown to a file in the themes
