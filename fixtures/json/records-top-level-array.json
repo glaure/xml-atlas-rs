@@ -1,0 +1,61 @@
+[
+  {
+    "id": 1,
+    "name": "Ben 1",
+    "age": 33,
+    "active": true
+  },
+  {
+    "id": 2,
+    "name": "Chloé 2",
+    "age": 55,
+    "active": true
+  },
+  {
+    "id": 3,
+    "name": "Dmitri 3",
+    "age": 52,
+    "active": false
+  },
+  {
+    "id": 4,
+    "name": "Eun-ji 4",
+    "age": 26,
+    "active": true,
+    "email": "user4@example.com"
+  },
+  {
+    "id": 5,
+    "name": "Fatima 5",
+    "age": 41,
+    "active": true,
+    "score": 91.59
+  },
+  {
+    "id": 6,
+    "name": "Gunnar 6",
+    "age": 48,
+    "active": false,
+    "address": {
+      "city": "Berlin",
+      "zip": "10006"
+    }
+  },
+  {
+    "id": 7,
+    "name": "Hana 7",
+    "age": 58,
+    "active": true,
+    "tags": [
+      "a",
+      "b"
+    ]
+  },
+  {
+    "id": 8,
+    "name": "Ivan 8",
+    "age": 55,
+    "active": true,
+    "email": "user8@example.com"
+  }
+]

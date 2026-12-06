@@ -1,0 +1,8 @@
+﻿{
+  "greeting": "Grüße aus Köln",
+  "日本語": "テキスト",
+  "emoji": "😀 🎉",
+  "escaped": "\u00e9\u00fc\u65e5\ud83d\ude00",
+  "key \"with\" escapes": "ok",
+  "": "empty key"
+}
