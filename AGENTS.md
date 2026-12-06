@@ -44,5 +44,5 @@ built, where each feature lives, and step-by-step recipes.
 - Hand simple work to a smaller model where the tool allows it: searching, reading and
   summarising files, mechanical edits. Keep design, debugging and changes to the index,
   the edit path or the views on the main model.
-- No co-author attribution: commit messages carry no `Co-Authored-By` line for an agent
-  or model.
+- No attribution to an agent or model: commit messages carry no `Co-Authored-By` line, and
+  pull request descriptions carry no "Generated with" line.
