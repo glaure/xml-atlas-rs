@@ -1028,6 +1028,18 @@ TEXT-10, TEXT-16 to TEXT-22 in `docs/spec/text.md`.
   - macOS: `NSColor.controlAccentColor` (`objc2-app-kit`, safe to call). Reading its red,
     green and blue may need `unsafe`; if so, it goes into the module D26 allows, or a
     decision of its own first (`AGENTS.md`). To check on a Mac.
+  - **Step 4.2 (2026-12-06): no `unsafe`.** In `objc2-app-kit` 0.3.2, `controlAccentColor`,
+    `NSColorSpace::sRGBColorSpace`, `colorUsingColorSpace` and `redComponent`,
+    `greenComponent` and `blueComponent` are all safe functions, so the code goes in
+    `system_theme.rs` with the other accents and `macos_open.rs` stays the only file with
+    `unsafe`. It needs the features `NSColor`, `NSColorSpace` and `objc2-core-foundation`
+    (for `CGFloat`); `objc2-core-foundation` 0.3.2 is already in `Cargo.lock`, so no crate
+    is added. Rejected: `defaults read -g AppleAccentColor`, a subprocess that gives only
+    a number, so we would have to keep Apple's colours for it, and that is slower. The
+    colour is read on the window's thread, as on Windows, where it takes microseconds.
+    Not testable here: the development machine is Windows. The conversion from the
+    components to a colour is a plain function with a test; the call into AppKit is
+    compiled by CI's macOS job, and the owner checks it on a Mac, with each accent colour.
 - **Changing a theme:** with a text editor; no editor in the window (owner, 2026-11-17).
   A theme is a TOML file in `themes/` next to the settings file (WIN-3), readable and
   shareable, with a `[light]` and a `[dark]` part; the colours have names (`text_background`,
