@@ -181,8 +181,31 @@ How the views are laid out, and how the window looks.
   accent is used as it is. The text selection behind the syntax colours is the accent
   tinted into the view, by 30% at most and less where a syntax colour would fall below 3:1
   on it. Native's example in Settings (WIN-12)
-  shows this system's variant with the current accent. The system's UI font is not part of
-  this; it comes in a step of its own (owner, 2026-12-05).
+  shows this system's variant with the current accent. The system's UI font is WIN-17
+  (owner, 2026-12-05: a step of its own).
+- **WIN-17** `[planned]` Native (WIN-16) uses the system's UI font for menus, toolbars,
+  buttons, labels, dialogs and the status bar, as far as egui allows (`docs/decisions.md`,
+  D29, step 4.3). The font of the text, the tree and the grid stays the user's (TEXT-25).
+  - **Which font:** the one the system names as its UI font, found with `fontique`'s
+    generic family `system-ui`: Segoe UI on Windows, the system font on macOS, and on Linux
+    what the desktop's font configuration says for `system-ui`. It is read from the
+    installed file when the program runs; nothing of it is bundled or copied, as the
+    systems' own fonts may not be redistributed.
+  - **Behind it:** egui's own proportional fonts stay behind it, for the characters it
+    lacks, such as the check mark, the arrows and the symbols in the menus, and so does the
+    font for the language's script (LANG-19), so Japanese is drawn with the system font's
+    fallback as before. A font that is not found, cannot be read or has no letters leaves
+    egui's fonts as they are, with a warning in the log.
+  - **Only Native:** XML Atlas, Classic and a theme file keep egui's font. There is no
+    setting of its own: choosing Native chooses its font, and any other style takes it
+    away at once. Sizes stay egui's; the owner looks at the widths in the running program,
+    as for WIN-16.
+  - **Cost:** looking a family up among the system's fonts takes about 50 ms (TEXT-25), so
+    it is never done on the window's thread: a thread looks it up and reads the file when
+    Native is chosen, at start or later, and the window changes the font when it is ready;
+    until then the window shows egui's font. The result is kept for the rest of the run.
+    Per frame it costs nothing. Measured in the build: the lookup, the change of font, and
+    the start-up time with Native chosen before and after.
 - **WIN-11** `[built]` *File > Settings…* (Ctrl+,; Cmd+, on macOS) opens a window with
   every remembered setting (WIN-3), in sections: *Appearance* (theme mode, style, the
   font of text, tree and grid, the toolbar), *Localization* (the language, LANG-6),

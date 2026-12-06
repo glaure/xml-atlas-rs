@@ -1152,7 +1152,9 @@ TEXT-10, TEXT-16 to TEXT-22 in `docs/spec/text.md`.
      the development machine is not.
   3. The system's UI font for Native: it changes the width of every menu and label, needs
      egui's bundled fonts behind it for Japanese and symbols, and may cost startup time,
-     so it is measured on its own.
+     so it is measured on its own. The rules are WIN-17: `system-ui` from `fontique`, read
+     from the installed file on a thread when Native is chosen, never bundled; only Native
+     has it, with no setting of its own; planned.
 
   Proposed for review:
   - Which look is decided by the system at start; Linux picks Breeze on KDE and Adwaita
