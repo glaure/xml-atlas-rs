@@ -67,6 +67,14 @@ objc2 = "0.6.3"
 block2 = "0.6.2"
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "block2", "NSAppleEventDescriptor", "NSAppleEventManager", "NSNotification", "NSObject", "NSOperation", "NSString", "NSURL"] }
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSColor", "NSColorSpace", "objc2-core-foundation"] }
+muda = { version = "0.22.2", default-features = false }
+
+# The system's menu bar at the top of the screen (native_menu.rs, WIN-18, D55): `muda` builds
+# it from the same items the window's menus draw. Its `gtk3` feature is off: it is for macOS
+# only. On Windows it is a dev-dependency, so that a test can check that its parser accepts
+# every key the menus show.
+[target.'cfg(windows)'.dev-dependencies]
+muda = { version = "0.22.2", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 # The accent colour for Native (system_theme.rs, WIN-16), read from the registry; already built

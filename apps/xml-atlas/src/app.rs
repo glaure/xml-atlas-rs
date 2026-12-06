@@ -102,6 +102,9 @@ pub struct App {
     quitting: bool,
     /// Alt tapped on its own opens the menu bar for the keyboard (#167).
     menu_keys: crate::menu_keys::MenuKeys,
+    /// The system's menu bar on macOS (WIN-18), made at the first frame, and what it shows.
+    native_menu: Option<crate::native_menu::Native>,
+    native_shown: Option<crate::native_menu::Shown>,
     find: crate::find_bar::FindBar,
     /// Tools > XPath… (D35).
     xpath: crate::xpath_bar::XPathBar,
@@ -512,6 +515,8 @@ impl App {
             quitting: false,
             find,
             menu_keys: Default::default(),
+            native_menu: None,
+            native_shown: None,
             xpath: Default::default(),
             goto: Default::default(),
             loading: Vec::new(),
@@ -2980,7 +2985,12 @@ impl eframe::App for App {
         }
         self.view_shortcuts(&ctx);
 
-        egui::Panel::top("menu").show(ui, |ui| self.menu(ui));
+        // On macOS the menus are the system's, at the top of the screen (WIN-18).
+        if cfg!(target_os = "macos") {
+            self.sync_native_menu(&ctx);
+        } else {
+            egui::Panel::top("menu").show(ui, |ui| self.menu(ui));
+        }
         if self.settings.toolbar {
             egui::Panel::top("toolbar").show(ui, |ui| self.toolbar(ui));
         }
