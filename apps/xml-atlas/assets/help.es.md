@@ -181,7 +181,7 @@ En Localización, *Language / Sprache* permite elegir inglés (el idioma predete
 
 ## Temas
 
-Un tema se compone de un modo y un estilo. El modo (Usar el tema del sistema, Claro u Oscuro) elige claro u oscuro; el estilo elige el aspecto de cada uno: XML Atlas (el predeterminado), Clásico como en la versión 1.0, Nativo o uno de sus archivos de tema. Nativo se parece a su sistema: Windows 11, macOS, Breeze de KDE o Adwaita de GNOME, y usa el color de acento del sistema para la selección en Windows y Linux. Ambos están en Ver > Tema y en Configuración > Apariencia.
+Un tema se compone de un modo y un estilo. El modo (Usar el tema del sistema, Claro u Oscuro) elige claro u oscuro; el estilo elige el aspecto de cada uno: XML Atlas (el predeterminado), Clásico como en la versión 1.0, Nativo o uno de sus archivos de tema. Nativo se parece a su sistema: Windows 11, macOS, Breeze de KDE o Adwaita de GNOME, y usa el color de acento del sistema para la selección en Windows, macOS y Linux. Ambos están en Ver > Tema y en Configuración > Apariencia.
 
 Ver > Tema > Guardar una copia de este tema escribe el tema mostrado en un archivo de la carpeta de temas, `themes/` junto a `settings.toml`, lo elige y abre la carpeta. Edite el archivo en un editor de texto: al volver a XML Atlas, este vuelve a leer el archivo. El nombre del archivo es el nombre del estilo. Ver > Tema > Abrir la carpeta de temas abre la carpeta.
 

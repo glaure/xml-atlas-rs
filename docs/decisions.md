@@ -1187,6 +1187,16 @@ TEXT-10, TEXT-16 to TEXT-22 in `docs/spec/text.md`.
   program (WIN-16), before a release. The Linux portal code is compiled and tested by CI
   only; the development machine is Windows.
 
+- **Built, step 4.2 (2026-12-06):** `system_theme::system_accent` (it was `windows_accent`)
+  also reads `NSColor.controlAccentColor` on macOS, with no `unsafe`; the app asks for it at
+  start and when the window gets the focus back, on both systems. A component a hair
+  outside 0 to 1, as AppKit may give, is clamped rather than treated as no accent; that
+  plain function has a test. `objc2-app-kit` gets the features `NSColor`, `NSColorSpace`
+  and `objc2-core-foundation`; no crate is added. Checked here: the same call compiles for
+  `aarch64-apple-darwin` against the same crate versions, in a small crate on its own (the
+  whole app cannot be built for macOS here, as a dependency compiles C). Not done: running
+  it on a Mac, and the owner's look at each accent colour (WIN-16).
+
 ## D30: Telling the user about a newer version (PKG-7)
 
 - **Problem:** PKG-7 is planned but not built. Users do not learn that a newer version

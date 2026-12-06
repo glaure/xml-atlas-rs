@@ -1,6 +1,6 @@
 //! The desktop's light or dark preference, on Linux (`docs/spec/window.md`, WIN-2), and the
 //! system's accent colour for Native (WIN-16): from the same portal on Linux, from the
-//! registry on Windows.
+//! registry on Windows, from AppKit on macOS.
 //!
 //! winit does not report the system theme on Linux, so egui would always fall back to dark.
 //! The freedesktop settings portal knows it: `org.freedesktop.appearance` / `color-scheme`,
@@ -30,9 +30,21 @@ pub fn watch(repaint: egui::Context) -> Option<Receiver<Desktop>> {
     imp::watch(repaint)
 }
 
-/// The accent colour Windows has, `AccentColor` in `HKCU\Software\Microsoft\Windows\DWM`
-/// (WIN-16); read when asked. `None` elsewhere, and where Windows has none.
-pub fn windows_accent() -> Option<Color32> {
+/// The accent colour Windows or macOS has (WIN-16); read when asked. `None` elsewhere, and
+/// where the system has none. Windows: `AccentColor` in `HKCU\Software\Microsoft\Windows\DWM`.
+/// macOS: `NSColor.controlAccentColor` in sRGB.
+pub fn system_accent() -> Option<Color32> {
+    #[cfg(target_os = "macos")]
+    {
+        use objc2_app_kit::{NSColor, NSColorSpace};
+        let colour =
+            NSColor::controlAccentColor().colorUsingColorSpace(&NSColorSpace::sRGBColorSpace())?;
+        appkit_accent(
+            colour.redComponent(),
+            colour.greenComponent(),
+            colour.blueComponent(),
+        )
+    }
     #[cfg(windows)]
     {
         use winreg::RegKey;
@@ -42,7 +54,7 @@ pub fn windows_accent() -> Option<Color32> {
             .ok()?;
         key.get_value::<u32, _>("AccentColor").ok().map(from_abgr)
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         None
     }
@@ -55,11 +67,20 @@ fn from_abgr(value: u32) -> Color32 {
     Color32::from_rgb(r, g, b)
 }
 
-/// The portal's `accent-color`: red, green and blue from 0 to 1; outside that, none.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+/// An accent colour as red, green and blue from 0 to 1 (the portal's `accent-color`, AppKit's
+/// components); outside that, none.
+#[cfg_attr(not(any(target_os = "linux", target_os = "macos")), allow(dead_code))]
 fn accent_of(r: f64, g: f64, b: f64) -> Option<Color32> {
     let channel = |v: f64| (0.0..=1.0).contains(&v).then(|| (v * 255.0).round() as u8);
     Some(Color32::from_rgb(channel(r)?, channel(g)?, channel(b)?))
+}
+
+/// AppKit's sRGB components. A hair outside 0 to 1 is rounding, not "no accent"; a value
+/// that is not a number is none.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn appkit_accent(r: f64, g: f64, b: f64) -> Option<Color32> {
+    let part = |v: f64| v.clamp(0.0, 1.0);
+    accent_of(part(r), part(g), part(b))
 }
 
 /// The portal's `color-scheme` value: 1 prefers dark, 2 prefers light, 0 has no preference.
@@ -200,6 +221,20 @@ mod tests {
         assert_eq!(accent_of(-1.0, 0.5, 1.0), None);
         assert_eq!(accent_of(0.2, 1.5, 0.0), None);
         assert_eq!(accent_of(f64::NAN, 0.0, 0.0), None);
+    }
+
+    /// WIN-16: AppKit's components may be a hair outside 0 to 1 and still give the colour.
+    #[test]
+    fn appkit_components_are_rounded_into_range() {
+        assert_eq!(
+            appkit_accent(0.0, 0.478, 1.000_000_1),
+            Some(Color32::from_rgb(0, 122, 255))
+        );
+        assert_eq!(
+            appkit_accent(-0.000_000_1, 0.0, 0.0),
+            Some(Color32::from_rgb(0, 0, 0))
+        );
+        assert_eq!(appkit_accent(f64::NAN, 0.0, 0.0), None);
     }
 
     #[test]

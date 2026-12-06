@@ -71,8 +71,9 @@ pub struct App {
     /// The desktop's light or dark preference as it arrives (WIN-2); `None` until known.
     desktop_theme: Option<egui::Theme>,
     desktop_theme_rx: Option<Receiver<crate::system_theme::Desktop>>,
-    /// The system's accent colour for Native (WIN-16): from the registry on Windows, at start
-    /// and when the window gets the focus back; from the settings portal on Linux.
+    /// The system's accent colour for Native (WIN-16): from the registry on Windows and from
+    /// AppKit on macOS, at start and when the window gets the focus back; from the settings
+    /// portal on Linux.
     accent: Option<egui::Color32>,
     /// The theme last handed to egui, so it is set only when it changes.
     applied_theme: Option<ThemePreference>,
@@ -489,7 +490,7 @@ impl App {
             saved: settings,
             desktop_theme: None,
             desktop_theme_rx: crate::system_theme::watch(cc.egui_ctx.clone()),
-            accent: crate::system_theme::windows_accent(),
+            accent: crate::system_theme::system_accent(),
             applied_theme: None,
             applied_style: None,
             theme_files: crate::theme_files::ThemeFiles::new(crate::theme_files::folder()),
@@ -813,13 +814,13 @@ impl App {
             (ThemeChoice::System, Some(theme)) => theme.into(),
             (ThemeChoice::System, None) => ThemePreference::System,
         };
-        // Getting the focus back reads the theme files (WIN-10) and Windows' accent colour
-        // (WIN-16) again.
+        // Getting the focus back reads the theme files (WIN-10) and the accent colour
+        // (WIN-16) again, on Windows and macOS.
         let focused = ctx.input(|i| i.viewport().focused).unwrap_or(true);
         if focused && !self.was_focused {
             self.theme_files.refresh();
-            if cfg!(windows) {
-                self.accent = crate::system_theme::windows_accent();
+            if cfg!(any(windows, target_os = "macos")) {
+                self.accent = crate::system_theme::system_accent();
             }
         }
         self.was_focused = focused;
