@@ -891,6 +891,7 @@ fn shown(
                                 crate::tree::Overlay {
                                     stale: NONE,
                                     marks: &open.diff_marks,
+                                    lang: open.lang,
                                 },
                                 None,
                             );

@@ -66,6 +66,125 @@ pub fn line_job(line: &str, font: &FontId, p: &Syntax, start: State) -> (LayoutJ
     (job, end)
 }
 
+/// [`line_job`] for JSON (DATA-6): keys, strings, numbers, `true`, `false`, `null` and the
+/// punctuation each in a colour of the theme. A string never spans lines, so only a wrapped
+/// row can start inside one (`State::Value`); every line starts in `State::Text`.
+pub fn json_line_job(line: &str, font: &FontId, p: &Syntax, start: State) -> (LayoutJob, State) {
+    let mut job = LayoutJob::default();
+    let end = json_walk(line.as_bytes(), start, |r, role| {
+        let color = match role {
+            Role::Text => p.text,
+            Role::Tag => p.tag,
+            Role::Attr => p.attribute_name,
+            Role::Value => p.attribute_value,
+            Role::Comment => p.comment,
+            Role::Punct => p.punctuation,
+        };
+        job.append(
+            &line[r],
+            0.0,
+            TextFormat {
+                font_id: font.clone(),
+                color,
+                ..Default::default()
+            },
+        );
+    });
+    (job, end)
+}
+
+/// Walks one line of JSON from `state`, handing each non-empty piece to `emit`.
+fn json_walk(b: &[u8], state: State, mut emit: impl FnMut(Range<usize>, Role)) -> State {
+    let mut i = 0;
+    if state == State::Value(b'"') {
+        // The rest of a string a wrapped row cut.
+        match string_end(b, 0) {
+            Some(end) => {
+                emit(0..end, Role::Value);
+                i = end;
+            }
+            None => {
+                emit(0..b.len(), Role::Value);
+                return state;
+            }
+        }
+    }
+    while i < b.len() {
+        let c = b[i];
+        let start = i;
+        match c {
+            b'"' => match string_end(b, i + 1) {
+                Some(end) => {
+                    // A key is the string a colon follows.
+                    let colon = b[end..].iter().find(|c| !matches!(c, b' ' | b'\t')) == Some(&b':');
+                    emit(start..end, if colon { Role::Attr } else { Role::Value });
+                    i = end;
+                }
+                None => {
+                    emit(start..b.len(), Role::Value);
+                    return State::Value(b'"');
+                }
+            },
+            b'{' | b'}' | b'[' | b']' | b',' | b':' => {
+                emit(start..i + 1, Role::Punct);
+                i += 1;
+            }
+            b' ' | b'\t' | b'\r' | b'\n' => {
+                while i < b.len() && matches!(b[i], b' ' | b'\t' | b'\r' | b'\n') {
+                    i += 1;
+                }
+                emit(start..i, Role::Text);
+            }
+            b'-' | b'0'..=b'9' => {
+                while i < b.len() && matches!(b[i], b'-' | b'+' | b'.' | b'e' | b'E' | b'0'..=b'9')
+                {
+                    i += 1;
+                }
+                emit(start..i, Role::Tag);
+            }
+            b'a'..=b'z' | b'A'..=b'Z' => {
+                while i < b.len() && b[i].is_ascii_alphabetic() {
+                    i += 1;
+                }
+                let word = &b[start..i];
+                let known = matches!(word, b"true" | b"false" | b"null");
+                emit(start..i, if known { Role::Punct } else { Role::Text });
+            }
+            _ => {
+                // Anything else, up to a byte that starts something: always on a boundary.
+                i += 1;
+                while i < b.len() && !starts_json(b[i]) {
+                    i += 1;
+                }
+                emit(start..i, Role::Text);
+            }
+        }
+    }
+    State::Text
+}
+
+/// Whether a byte starts a piece of JSON of its own: anything else belongs to the run before it.
+fn starts_json(c: u8) -> bool {
+    matches!(
+        c,
+        b'"' | b'{' | b'}' | b'[' | b']' | b',' | b':' | b' ' | b'\t' | b'\r' | b'\n' | b'-'
+            | b'0'..=b'9' | b'a'..=b'z' | b'A'..=b'Z'
+    )
+}
+
+/// The end of a string from `at`, just after its closing quote; `None` when the line ends
+/// first.
+fn string_end(b: &[u8], mut at: usize) -> Option<usize> {
+    while at < b.len() {
+        match b[at] {
+            b'"' => return Some(at + 1),
+            b'\\' => at += 2,
+            _ => at += 1,
+        }
+    }
+    None
+}
+
 /// The state at the end of `line`, which starts in `start`, without laying it out: for a
 /// view that keeps each line's start state, such as the reference preview (REF-5).
 pub fn end_state(line: &str, start: State) -> State {
@@ -344,5 +463,81 @@ mod tests {
         ];
         let want: Vec<_> = want.iter().map(|(t, c)| (t.to_string(), *c)).collect();
         assert_eq!(got, want);
+    }
+
+    fn json_pieces(line: &str, start: State) -> (Vec<(String, Role)>, State) {
+        let mut out = Vec::new();
+        let end = json_walk(line.as_bytes(), start, |r, role| {
+            out.push((line[r].to_string(), role))
+        });
+        (out, end)
+    }
+
+    /// DATA-6: keys, strings, numbers and words each have a colour; nothing is lost or split
+    /// in the middle of a character.
+    #[test]
+    fn json_lines_are_cut_into_keys_strings_numbers_and_words() {
+        let line = r#"  "a b": [1, -2.5e3, true, "x\"y é", null],"#;
+        let (pieces, end) = json_pieces(line, State::Text);
+        let roles: Vec<(&str, Role)> = pieces.iter().map(|(t, r)| (t.as_str(), *r)).collect();
+        assert_eq!(
+            roles,
+            [
+                ("  ", Role::Text),
+                (r#""a b""#, Role::Attr),
+                (":", Role::Punct),
+                (" ", Role::Text),
+                ("[", Role::Punct),
+                ("1", Role::Tag),
+                (",", Role::Punct),
+                (" ", Role::Text),
+                ("-2.5e3", Role::Tag),
+                (",", Role::Punct),
+                (" ", Role::Text),
+                ("true", Role::Punct),
+                (",", Role::Punct),
+                (" ", Role::Text),
+                (r#""x\"y é""#, Role::Value),
+                (",", Role::Punct),
+                (" ", Role::Text),
+                ("null", Role::Punct),
+                ("]", Role::Punct),
+                (",", Role::Punct),
+            ]
+        );
+        assert_eq!(end, State::Text);
+        let joined: String = pieces.iter().map(|(t, _)| t.as_str()).collect();
+        assert_eq!(joined, line);
+    }
+
+    #[test]
+    fn a_row_that_cuts_a_json_string_goes_on_in_the_next() {
+        let (pieces, end) = json_pieces(r#"{"long": "start of a str"#, State::Text);
+        assert_eq!(pieces.last().unwrap().1, Role::Value);
+        assert_eq!(end, State::Value(b'"'));
+        let (pieces, end) = json_pieces(r#"ing", 1"#, end);
+        assert_eq!(pieces[0], (r#"ing""#.to_string(), Role::Value));
+        assert_eq!(end, State::Text);
+        let (_, end) = json_pieces("no end", State::Value(b'"'));
+        assert_eq!(end, State::Value(b'"'));
+    }
+
+    /// Whatever the bytes, every piece is cut on a character boundary and together they are
+    /// the line.
+    #[test]
+    fn json_noise_is_covered_without_loss() {
+        for line in [
+            r#"#$%&é日本😀 ?? "é"#,
+            r#"{"日本": 😀}"#,
+            "tru e nul",
+            "-",
+            "1e",
+            r"\",
+            r#""\"#,
+        ] {
+            let (pieces, _) = json_pieces(line, State::Text);
+            let joined: String = pieces.iter().map(|(t, _)| t.as_str()).collect();
+            assert_eq!(joined, line);
+        }
     }
 }

@@ -4,10 +4,13 @@
 //! in document order. Comments and processing instructions are not rows. Attributes are not
 //! nodes in the index, so a row is either a node or "attribute `index` of `element`"; nothing
 //! is stored for an attribute until its element is expanded.
+//!
+//! A JSON document has one row for each value, nothing else (`docs/spec/data.md`, DATA-6): an
+//! object's members and an array's items are the rows under it.
 
 use xml_atlas_xml::{AttributeParts, Decoded, Folded, NodeId, NodeKind, NodeSplice, ROOT};
 
-use crate::{Document, truncate_chars};
+use crate::{DocKind, Document, truncate_chars};
 
 /// Characters of text or attribute value shown in a row.
 pub const VALUE_CHARS: usize = 60;
@@ -51,6 +54,14 @@ pub enum RowKind {
     Attribute,
     /// A text or CDATA node.
     Text,
+    /// The kinds of JSON value (DATA-6).
+    Object,
+    Array,
+    String,
+    Number,
+    True,
+    False,
+    Null,
 }
 
 /// What a row says.
@@ -62,6 +73,30 @@ pub enum Label {
     Attribute { name: String, value: String },
     /// Text or CDATA content, trimmed and cut at [`VALUE_CHARS`].
     Text(String),
+    /// A JSON value: what names it, and what it shows after the name (DATA-6).
+    Value { name: ValueName, shown: ValueShown },
+}
+
+/// What names a JSON row.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ValueName {
+    /// A member's key, with its escapes read.
+    Key(String),
+    /// An item of an array, counted from zero.
+    Item(usize),
+    /// The top value of the document.
+    Top,
+}
+
+/// What a JSON row shows after its name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ValueShown {
+    /// An object: how many members it has.
+    Members(usize),
+    /// An array: how many items it has.
+    Items(usize),
+    /// A scalar, as written (a string with its quotes), cut at [`VALUE_CHARS`].
+    Text(String),
 }
 
 impl Row {
@@ -70,6 +105,7 @@ impl Row {
         match self {
             Row::Attribute { element, .. } | Row::FoldedText(element) => element,
             Row::Node(id) if doc.index.node(id).kind == NodeKind::Element => id,
+            Row::Node(id) if doc.index.node(id).kind.is_value() => id,
             Row::Node(id) => doc.index.node(id).parent,
         }
     }
@@ -102,9 +138,23 @@ impl Row {
     }
 }
 
+/// The top row's node: the root element, or the top value of a JSON document.
+pub fn root(doc: &Document) -> Option<NodeId> {
+    match doc.kind {
+        DocKind::Xml => doc.index.root_element(),
+        DocKind::Json => doc
+            .index
+            .children(ROOT)
+            .find(|&c| doc.index.node(c).kind.is_value()),
+    }
+}
+
 /// Rows directly under `id`: attributes first (when shown), then text and child elements.
 pub fn children(doc: &Document, id: NodeId, options: TreeOptions) -> Vec<Row> {
     let idx = &doc.index;
+    if doc.kind == DocKind::Json {
+        return idx.children(id).map(Row::Node).collect();
+    }
     let mut rows = own_rows(doc, id, options);
     match idx.child_elements(&doc.src, id) {
         // A wide parent keeps a list of its child elements (D24); they are its rows unless
@@ -131,6 +181,7 @@ pub(crate) fn expandable(doc: &Document, row: Row, kind: RowKind, options: TreeO
     match (row, kind) {
         // Its children that are rows are its elements and its text.
         (_, RowKind::Parent | RowKind::TextElement) => true,
+        (Row::Node(id), RowKind::Object | RowKind::Array) => doc.index.node(id).descendants > 0,
         (Row::Node(id), RowKind::Empty) => {
             options.attributes && doc.index.attribute_parts(&doc.src, id).next().is_some()
         }
@@ -163,7 +214,7 @@ pub fn set_expanded(
         return;
     }
     *e = on;
-    if doc.index.node(id).kind != NodeKind::Element {
+    if !doc.index.node(id).kind.is_container() {
         return;
     }
     // Rows never go down in id ([`Row::id`]), and an element's own row comes first among
@@ -254,7 +305,7 @@ pub fn follow(
 fn own_rows(doc: &Document, id: NodeId, options: TreeOptions) -> Vec<Row> {
     let idx = &doc.index;
     let mut rows = Vec::new();
-    if id == ROOT {
+    if id == ROOT || doc.index.node(id).kind.is_value() {
         return rows;
     }
     if options.attributes {
@@ -281,7 +332,7 @@ fn push_rows(
         out.push(row);
         if let Row::Node(id) = row
             && expanded[id as usize]
-            && doc.index.node(id).kind == NodeKind::Element
+            && doc.index.node(id).kind.is_container()
         {
             let start = stack.len();
             stack.extend(children(doc, id, options));
@@ -298,8 +349,16 @@ pub fn kind(doc: &Document, row: Row) -> RowKind {
         Row::Node(id) => id,
     };
     let idx = &doc.index;
-    if idx.node(id).kind != NodeKind::Element {
-        return RowKind::Text;
+    match idx.node(id).kind {
+        NodeKind::Element => {}
+        NodeKind::Object => return RowKind::Object,
+        NodeKind::Array => return RowKind::Array,
+        NodeKind::String => return RowKind::String,
+        NodeKind::Number => return RowKind::Number,
+        NodeKind::True => return RowKind::True,
+        NodeKind::False => return RowKind::False,
+        NodeKind::Null => return RowKind::Null,
+        _ => return RowKind::Text,
     }
     let mut text = idx.node(id).folded != Folded::No;
     for c in idx.children(id) {
@@ -350,10 +409,109 @@ pub(crate) fn label_in<'d>(doc: &'d Document, row: Row, walk: &mut AttributeWalk
             name: String::from_utf8_lossy(idx.name(src, id)).into_owned(),
             hint: hint(doc, id),
         },
+        Row::Node(id) if idx.node(id).kind.is_value() => value_label(doc, id),
         Row::Node(id) | Row::FoldedText(id) => {
             Label::Text(truncate_chars(idx.text_chars(src, id), VALUE_CHARS))
         }
     }
+}
+
+/// What a JSON row says (DATA-6).
+fn value_label(doc: &Document, id: NodeId) -> Label {
+    let idx = &doc.index;
+    let n = idx.node(id);
+    let name = if n.parent == ROOT {
+        ValueName::Top
+    } else if n.head_len > 0 {
+        ValueName::Key(json_unescape(&doc.src[n.name_span()]))
+    } else {
+        ValueName::Item(item_index(doc, id))
+    };
+    let shown = match n.kind {
+        NodeKind::Object => ValueShown::Members(child_count(doc, id)),
+        NodeKind::Array => ValueShown::Items(child_count(doc, id)),
+        _ => {
+            // As much as a row shows, not the whole value: a string can be megabytes.
+            let value = n.start as usize + n.head_len as usize;
+            let end = (value + 4 * VALUE_CHARS + 4).min(n.end as usize);
+            let text = String::from_utf8_lossy(&doc.src[value..end]).into_owned();
+            ValueShown::Text(truncate_chars(text.chars(), VALUE_CHARS))
+        }
+    };
+    Label::Value { name, shown }
+}
+
+/// How many members or items a JSON container has.
+fn child_count(doc: &Document, id: NodeId) -> usize {
+    match doc.index.child_elements(&doc.src, id) {
+        Some(list) => list.ids.len(),
+        None => doc.index.child_count(id),
+    }
+}
+
+/// Where item `id` stands among the items of its array. A wide array keeps a list of its
+/// items (D24), so this costs a search, not a walk along them.
+fn item_index(doc: &Document, id: NodeId) -> usize {
+    let idx = &doc.index;
+    let parent = idx.node(id).parent;
+    match idx.child_elements(&doc.src, parent) {
+        Some(list) => list.ids.binary_search(&id).unwrap_or(0),
+        None => idx.children(parent).take_while(|&c| c != id).count(),
+    }
+}
+
+/// The text of a JSON string as written between its quotes, with its escapes read
+/// (`\n`, `\u00e9`, a pair of surrogates). A lone surrogate becomes U+FFFD.
+pub fn json_unescape(raw: &[u8]) -> String {
+    let text = String::from_utf8_lossy(raw);
+    if !text.contains('\\') {
+        return text.into_owned();
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars();
+    let mut units: Vec<u16> = Vec::new();
+    let flush = |units: &mut Vec<u16>, out: &mut String| {
+        out.extend(char::decode_utf16(units.drain(..)).map(|c| c.unwrap_or('\u{FFFD}')));
+    };
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            flush(&mut units, &mut out);
+            out.push(c);
+            continue;
+        }
+        let mut escape = chars.clone();
+        match escape.next() {
+            Some('u') => {
+                let hex: String = escape.clone().take(4).collect();
+                if let Ok(unit) = u16::from_str_radix(&hex, 16)
+                    && hex.len() == 4
+                {
+                    units.push(unit);
+                    chars = escape;
+                    chars.nth(3);
+                    continue;
+                }
+                flush(&mut units, &mut out);
+                out.push('\u{FFFD}');
+                chars.next();
+            }
+            Some(e) => {
+                flush(&mut units, &mut out);
+                out.push(match e {
+                    'n' => '\n',
+                    't' => '\t',
+                    'r' => '\r',
+                    'b' => '\u{8}',
+                    'f' => '\u{c}',
+                    other => other,
+                });
+                chars.next();
+            }
+            None => out.push('\\'),
+        }
+    }
+    flush(&mut units, &mut out);
+    out
 }
 
 /// Elements always; text and CDATA only under an element (text outside the root element is
@@ -362,7 +520,7 @@ fn is_row(doc: &Document, id: NodeId, parent: NodeId) -> bool {
     match doc.index.node(id).kind {
         NodeKind::Element => true,
         NodeKind::Text | NodeKind::CData => parent != ROOT,
-        _ => false,
+        kind => kind.is_value(),
     }
 }
 
@@ -917,5 +1075,161 @@ mod tests {
             let src = std::fs::read(entry.expect("entry").path()).expect("read");
             check_follow(src, 1000 + i as u64, 40);
         }
+    }
+
+    fn json(src: &str) -> Document {
+        Document::from_bytes_as(DocKind::Json, src.as_bytes().to_vec())
+    }
+
+    /// One line per visible row: indent, name, and what it shows.
+    fn json_lines(doc: &Document, expanded: &[bool]) -> Vec<String> {
+        let mut rows = Vec::new();
+        visible_rows(doc, expanded, TreeOptions::default(), &mut rows);
+        rows.iter()
+            .map(|&row| {
+                let Label::Value { name, shown } = label(doc, row) else {
+                    panic!("a JSON row is a value");
+                };
+                let name = match name {
+                    ValueName::Key(k) => k,
+                    ValueName::Item(i) => format!("[{i}]"),
+                    ValueName::Top => "$".into(),
+                };
+                let shown = match shown {
+                    ValueShown::Members(n) => format!("{{{n}}}"),
+                    ValueShown::Items(n) => format!("[{n}]"),
+                    ValueShown::Text(t) => t,
+                };
+                let kind = format!("{:?}", kind(doc, row));
+                format!(
+                    "{}{name} {shown} {kind}",
+                    "  ".repeat(row.depth(doc) as usize)
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn json_rows_are_values_with_their_names_and_kinds() {
+        let d = json(r#"{"id": 7, "tags": ["a", true, null], "pr\u00e9": {"x": 1.50}, "e": {}}"#);
+        let top = root(&d).unwrap();
+        let mut expanded = vec![false; d.index.len()];
+        assert_eq!(json_lines(&d, &expanded), ["$ {4} Object"]);
+        expanded.fill(true);
+        assert_eq!(
+            json_lines(&d, &expanded),
+            [
+                "$ {4} Object",
+                "  id 7 Number",
+                "  tags [3] Array",
+                "    [0] \"a\" String",
+                "    [1] true True",
+                "    [2] null Null",
+                "  pr\u{e9} {1} Object",
+                "    x 1.50 Number",
+                "  e {0} Object",
+            ]
+        );
+        // Only containers with something in them can be opened.
+        let rows = children(&d, top, TreeOptions::default());
+        let openable: Vec<bool> = rows
+            .iter()
+            .map(|&r| has_children(&d, r, TreeOptions::default()))
+            .collect();
+        assert_eq!(openable, [false, true, true, false]);
+    }
+
+    #[test]
+    fn expanding_and_collapsing_json_rows_changes_only_the_rows_under_them() {
+        let d = json(r#"[{"a": [1, 2]}, {"b": 3}, 4]"#);
+        let mut expanded = vec![false; d.index.len()];
+        let mut rows = Vec::new();
+        visible_rows(&d, &expanded, TreeOptions::default(), &mut rows);
+        assert_eq!(rows.len(), 1);
+        let top = root(&d).unwrap();
+        set_expanded(
+            &d,
+            top,
+            true,
+            &mut expanded,
+            TreeOptions::default(),
+            &mut rows,
+        );
+        assert_eq!(rows.len(), 4);
+        let first = children(&d, top, TreeOptions::default())[0].id();
+        set_expanded(
+            &d,
+            first,
+            true,
+            &mut expanded,
+            TreeOptions::default(),
+            &mut rows,
+        );
+        assert_eq!(rows.len(), 5);
+        set_expanded(
+            &d,
+            top,
+            false,
+            &mut expanded,
+            TreeOptions::default(),
+            &mut rows,
+        );
+        assert_eq!(rows.len(), 1);
+        // Made again from scratch, the same rows as by steps.
+        set_expanded(
+            &d,
+            top,
+            true,
+            &mut expanded,
+            TreeOptions::default(),
+            &mut rows,
+        );
+        let mut fresh = Vec::new();
+        visible_rows(&d, &expanded, TreeOptions::default(), &mut fresh);
+        assert_eq!(rows, fresh);
+    }
+
+    #[test]
+    fn a_wide_array_numbers_its_items_without_walking_them() {
+        let items: Vec<String> = (0..30_000).map(|i| i.to_string()).collect();
+        let d = json(&format!("[{}]", items.join(",")));
+        let rows = children(&d, root(&d).unwrap(), TreeOptions::default());
+        assert_eq!(rows.len(), 30_000);
+        for at in [0usize, 1, 9_999, 10_000, 29_999] {
+            let Label::Value { name, shown } = label(&d, rows[at]) else {
+                panic!()
+            };
+            assert_eq!(name, ValueName::Item(at));
+            assert_eq!(shown, ValueShown::Text(at.to_string()));
+        }
+        let Label::Value { shown, .. } = label(&d, Row::Node(root(&d).unwrap())) else {
+            panic!()
+        };
+        assert_eq!(shown, ValueShown::Items(30_000));
+    }
+
+    #[test]
+    fn a_long_value_is_cut_and_a_key_has_its_escapes_read() {
+        let long = "x".repeat(5_000_000);
+        let d = json(&format!(r#"{{"a\tb\u00e9\ud83d\ude00\q": "{long}"}}"#));
+        let row = children(&d, root(&d).unwrap(), TreeOptions::default())[0];
+        let Label::Value { name, shown } = label(&d, row) else {
+            panic!()
+        };
+        // `\q` is not an escape of JSON (an error elsewhere); it reads as `q`.
+        assert_eq!(name, ValueName::Key("a\tb\u{e9}\u{1F600}q".into()));
+        let ValueShown::Text(text) = shown else {
+            panic!()
+        };
+        assert_eq!(text.chars().count(), VALUE_CHARS + 1);
+        assert!(text.starts_with("\"xxx") && text.ends_with('\u{2026}'));
+        assert_eq!(json_unescape(br"\ud83d"), "\u{FFFD}");
+        assert_eq!(json_unescape(br"\u12"), "\u{FFFD}12");
+    }
+
+    #[test]
+    fn an_xml_document_is_not_changed_by_any_of_it() {
+        let d = doc();
+        assert_eq!(root(&d), d.index.root_element());
     }
 }

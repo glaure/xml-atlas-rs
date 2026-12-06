@@ -3,7 +3,10 @@
 //! Drawn as small shapes rather than images, in the theme's syntax colours (D29), so
 //! they follow the light and dark theme and stay sharp at any scale.
 
-use egui::{Color32, CornerRadius, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
+use egui::{
+    Align2, Color32, CornerRadius, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, pos2,
+    vec2,
+};
 use xml_atlas_engine::tree::RowKind;
 
 use crate::theme::Syntax;
@@ -75,6 +78,22 @@ pub fn draw(painter: &Painter, center: Pos2, kind: RowKind, syntax: &Syntax) {
                 Stroke::NONE,
             ));
         }
+        // The JSON values (DATA-6): a mark each, so that `"1"` and `1` are told apart.
+        RowKind::Object => glyph(painter, center, "{}", syntax.tag),
+        RowKind::Array => glyph(painter, center, "[]", syntax.tag),
+        RowKind::String => glyph(painter, center, "\"\"", syntax.attribute_value),
+        RowKind::Number => glyph(painter, center, "#", syntax.tag),
+        RowKind::True => {
+            painter.circle_filled(center, half - 1.5, syntax.punctuation);
+        }
+        RowKind::False => {
+            painter.circle_stroke(center, half - 1.5, Stroke::new(1.2, syntax.punctuation));
+        }
+        RowKind::Null => line(
+            pos2(center.x - half + 2.0, center.y),
+            pos2(center.x + half - 2.0, center.y),
+            syntax.punctuation,
+        ),
         RowKind::Text => {
             // Three lines of text, without a frame.
             let c = syntax.text.gamma_multiply(0.8);
@@ -95,4 +114,15 @@ pub fn draw(painter: &Painter, center: Pos2, kind: RowKind, syntax: &Syntax) {
             );
         }
     }
+}
+
+/// A mark made of characters, centred.
+fn glyph(painter: &Painter, center: Pos2, text: &str, color: Color32) {
+    painter.text(
+        center,
+        Align2::CENTER_CENTER,
+        text,
+        FontId::monospace(11.0),
+        color,
+    );
 }

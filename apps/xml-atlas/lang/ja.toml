@@ -1011,3 +1011,23 @@ why_no_document_here = "比較には独自のドキュメントがありませ�
 compare_take_all_from = "{source} からすべて取り込む"
 compare_take_into_tip = "この違いを {target} で {source} と同じにします"
 compare_take_all_into_tip = "{source} のすべての違いを 1 つの手順で {target} に取り込みます"
+
+# JSON documents (D57, DATA-6): the tree's counts, the status bar, and what is wrong with the text
+json_members = { one = "1メンバー", other = "{count}メンバー" }
+json_items = { one = "1項目", other = "{count}項目" }
+status_values = { one = "1個の値", other = "{count}個の値" }
+problem_json_expected_value = "値が必要です: オブジェクト、配列、文字列、数値、true、false、null のいずれか"
+problem_json_expected_key = "メンバーのキーには文字列が必要です"
+problem_json_expected_colon = "キーの後にコロンが必要です"
+problem_json_expected_comma_or_object_end = "カンマまたは }} が必要です"
+problem_json_expected_comma_or_array_end = "カンマまたは ] が必要です"
+problem_json_trailing_comma = "オブジェクトまたは配列の終わりの前にカンマは置けません"
+problem_json_comment = "JSON にはコメントがありません"
+problem_json_bad_escape = "JSON が知らないエスケープです"
+problem_json_control_in_string = "文字列中の制御文字はエスケープで書く必要があります"
+problem_json_unterminated_string = "文字列が閉じられていません"
+problem_json_bad_number = "JSON の数値ではありません"
+problem_json_extra_value = "値の後に文字があります: JSON Lines には対応していません"
+problem_json_key_too_long = "キーが {max} バイトを超えています"
+problem_json_duplicate_key = "キー \"{key}\" がオブジェクト内で2回使われています"
+why_xml_only = "XML ドキュメントでのみ使えます"

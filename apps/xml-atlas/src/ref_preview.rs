@@ -286,6 +286,7 @@ pub fn show_tree(ui: &mut Ui, open: &mut Open, font: Option<&FontId>) {
         tree::Overlay {
             stale: NONE,
             marks: &[],
+            lang: open.lang,
         },
         Some(&menu),
     );

@@ -62,6 +62,27 @@ pub enum NodeKind {
     Null,
 }
 
+impl NodeKind {
+    /// A JSON value (D57): an object, an array or a scalar. Each is a node of its own.
+    pub fn is_value(self) -> bool {
+        matches!(
+            self,
+            Self::Object
+                | Self::Array
+                | Self::String
+                | Self::Number
+                | Self::True
+                | Self::False
+                | Self::Null
+        )
+    }
+
+    /// An element, or a JSON object or array: what can have rows under it in the tree.
+    pub fn is_container(self) -> bool {
+        matches!(self, Self::Element | Self::Object | Self::Array)
+    }
+}
+
 /// Text or CDATA kept inside its element instead of in a node of its own (D11).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Folded {
@@ -688,7 +709,9 @@ impl Index {
             let mut text = false;
             for c in self.children(parent) {
                 match self.node(c).kind {
+                    // A JSON container's members and items are the same kind of list.
                     NodeKind::Element => ids.push(c),
+                    kind if kind.is_value() => ids.push(c),
                     NodeKind::Text | NodeKind::CData => text = true,
                     _ => {}
                 }

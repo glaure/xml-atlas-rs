@@ -973,3 +973,23 @@ why_no_document_here = "Una comparación no tiene documento propio"
 compare_take_all_from = "Tomar todo de {source}"
 compare_take_into_tip = "Hacer esta diferencia en {target} como está en {source}"
 compare_take_all_into_tip = "Tomar todas las diferencias de {source} en {target}, en un paso"
+
+# JSON documents (D57, DATA-6): the tree's counts, the status bar, and what is wrong with the text
+json_members = { one = "1 miembro", other = "{count} miembros", many = "{count} miembros" }
+json_items = { one = "1 elemento", other = "{count} elementos", many = "{count} elementos" }
+status_values = { one = "1 valor", other = "{count} valores", many = "{count} valores" }
+problem_json_expected_value = "se espera un valor: objeto, matriz, cadena, número, true, false o null"
+problem_json_expected_key = "se espera una cadena como clave del miembro"
+problem_json_expected_colon = "se esperan dos puntos después de la clave"
+problem_json_expected_comma_or_object_end = "se espera una coma o }}"
+problem_json_expected_comma_or_array_end = "se espera una coma o ]"
+problem_json_trailing_comma = "no puede haber una coma antes del final del objeto o de la matriz"
+problem_json_comment = "JSON no tiene comentarios"
+problem_json_bad_escape = "JSON no conoce esta secuencia de escape"
+problem_json_control_in_string = "un carácter de control en una cadena debe escribirse como secuencia de escape"
+problem_json_unterminated_string = "la cadena no está cerrada"
+problem_json_bad_number = "esto no es un número de JSON"
+problem_json_extra_value = "hay más texto después del valor: JSON Lines no es compatible"
+problem_json_key_too_long = "clave más larga que {max} bytes"
+problem_json_duplicate_key = "La clave \"{key}\" se usa dos veces en el objeto"
+why_xml_only = "Solo para documentos XML"

@@ -16,9 +16,9 @@ hosts = ["a", "b"]
 
 ## Rules
 
-Built so far: the reader and the engine's open, edit, problems and Format, and the CLI that
-calls them. The window does not open these files yet, so what is marked `[built]` is known
-from tests and the CLI, not from the screen.
+Built so far: the reader, the engine's open, edit, problems and Format, and the window's JSON
+tree, text, status bar and problems. The window is checked by tests that draw it headless,
+not yet by eye on a real screen. TOML, the grid on arrays and tree edits are not built.
 
 - **DATA-1** `[built]` A file opens as JSON when its name ends in `.json`, `.geojson`,
   `.jsonld` or `.webmanifest`, and as TOML when it ends in `.toml` or is named `Cargo.lock`,

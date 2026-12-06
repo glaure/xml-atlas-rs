@@ -969,3 +969,23 @@ why_no_document_here = "Une comparaison n’a pas de document à elle"
 compare_take_all_from = "Tout reprendre de {source}"
 compare_take_into_tip = "Faire cette différence dans {target} comme dans {source}"
 compare_take_all_into_tip = "Reprendre toutes les différences de {source} dans {target}, en une étape"
+
+# JSON documents (D57, DATA-6): the tree's counts, the status bar, and what is wrong with the text
+json_members = { one = "{count} membre", other = "{count} membres", many = "{count} membres" }
+json_items = { one = "{count} élément", other = "{count} éléments", many = "{count} éléments" }
+status_values = { one = "{count} valeur", other = "{count} valeurs", many = "{count} valeurs" }
+problem_json_expected_value = "une valeur est attendue : objet, tableau, chaîne, nombre, true, false ou null"
+problem_json_expected_key = "une chaîne est attendue comme clé du membre"
+problem_json_expected_colon = "deux-points attendus après la clé"
+problem_json_expected_comma_or_object_end = "une virgule ou }} est attendue"
+problem_json_expected_comma_or_array_end = "une virgule ou ] est attendue"
+problem_json_trailing_comma = "aucune virgule ne doit précéder la fin de l'objet ou du tableau"
+problem_json_comment = "JSON n'a pas de commentaires"
+problem_json_bad_escape = "JSON ne connaît pas cette séquence d'échappement"
+problem_json_control_in_string = "un caractère de contrôle dans une chaîne doit s'écrire avec une séquence d'échappement"
+problem_json_unterminated_string = "la chaîne n'est pas fermée"
+problem_json_bad_number = "ce n'est pas un nombre JSON"
+problem_json_extra_value = "du texte suit la valeur : JSON Lines n'est pas pris en charge"
+problem_json_key_too_long = "clé plus longue que {max} octets"
+problem_json_duplicate_key = "La clé \"{key}\" est utilisée deux fois dans l'objet"
+why_xml_only = "Uniquement pour les documents XML"

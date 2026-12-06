@@ -1012,3 +1012,23 @@ why_no_document_here = "Ein Vergleich hat kein eigenes Dokument"
 compare_take_all_from = "Alle aus {source} übernehmen"
 compare_take_into_tip = "Diesen Unterschied in {target} so machen wie in {source}"
 compare_take_all_into_tip = "Alle Unterschiede aus {source} in einem Schritt in {target} übernehmen"
+
+# JSON documents (D57, DATA-6): the tree's counts, the status bar, and what is wrong with the text
+json_members = { one = "1 Eigenschaft", other = "{count} Eigenschaften" }
+json_items = { one = "1 Element", other = "{count} Elemente" }
+status_values = { one = "1 Wert", other = "{count} Werte" }
+problem_json_expected_value = "Ein Wert wird erwartet: Objekt, Array, Zeichenkette, Zahl, true, false oder null"
+problem_json_expected_key = "Als Schlüssel der Eigenschaft wird eine Zeichenkette erwartet"
+problem_json_expected_colon = "Nach dem Schlüssel wird ein Doppelpunkt erwartet"
+problem_json_expected_comma_or_object_end = "Ein Komma oder }} wird erwartet"
+problem_json_expected_comma_or_array_end = "Ein Komma oder ] wird erwartet"
+problem_json_trailing_comma = "Vor dem Ende des Objekts oder Arrays darf kein Komma stehen"
+problem_json_comment = "JSON kennt keine Kommentare"
+problem_json_bad_escape = "Diese Escape-Folge kennt JSON nicht"
+problem_json_control_in_string = "Ein Steuerzeichen in einer Zeichenkette muss als Escape-Folge geschrieben werden"
+problem_json_unterminated_string = "Die Zeichenkette ist nicht geschlossen"
+problem_json_bad_number = "Das ist keine Zahl nach JSON"
+problem_json_extra_value = "Nach dem Wert steht weiterer Text: JSON Lines wird nicht unterstützt"
+problem_json_key_too_long = "Schlüssel länger als {max} Bytes"
+problem_json_duplicate_key = "Der Schlüssel \"{key}\" kommt im Objekt zweimal vor"
+why_xml_only = "Nur für XML-Dokumente"
