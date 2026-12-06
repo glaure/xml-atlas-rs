@@ -4043,6 +4043,7 @@ pub(crate) fn tab_name(open: &Open, lang: Lang) -> Option<String> {
     match (&open.doc.path, &open.merge) {
         (Some(path), _) => Some(file_name(path)),
         (None, Some(merge)) => Some(lang.merge3_tab(&merge.name(1))),
+        (None, None) if open.doc.kind == DocKind::Json => Some("Untitled.json".into()),
         (None, None) => None,
     }
 }

@@ -25,7 +25,7 @@ not yet by eye on a real screen. TOML, the grid on arrays and tree edits are not
   in any letter case. These are all strict JSON and TOML 1.0. The content is not sniffed.
   Every other name opens as XML, as before (OPEN-1); so does `.jsonc`, which needs
   comments (DATA-4). The kind is shown in the status bar.
-- **DATA-2** `[planned]` Files are read and saved as for XML: a byte order mark, the line
+- **DATA-2** `[built]` for JSON, except the problem for a file that is not UTF-8. Files are read and saved as for XML: a byte order mark, the line
   endings and the encoding are kept (OPEN-7, OPEN-8). A file that is not UTF-8 opens, with
   a problem that says JSON and TOML want UTF-8.
 - **DATA-3** `[built]` A file with a syntax error still opens (OPEN-9, OPEN-10). Everything
@@ -91,9 +91,10 @@ not yet by eye on a real screen. TOML, the grid on arrays and tree edits are not
   - Duplicate, and Move up and down, as in TREE-9 where they make sense.
   Whether a TOML table can be moved and how its dotted keys are renamed is settled in the
   second step's spec, with the first step's experience.
-- **DATA-15** `[planned]` File > New has *New JSON* and *New TOML* next to New XML and New
-  DTD (OPEN-22). Each opens an empty untitled tab with a grey hint, as XML Marker does
-  (XM-69). The file's name is `Untitled.json` or `Untitled.toml`.
+- **DATA-15** `[built]` for JSON. File > New has *New JSON* and *New TOML* next to New XML and New
+  DTD (OPEN-22). Each opens an untitled tab, as XML Marker does (XM-69). The file's name is
+  `Untitled.json` or `Untitled.toml`. New JSON holds `{}`, not an empty text: an empty text
+  is an error and an empty tree, which is a poor start. The grey hint is not built.
 - **DATA-16** `[planned]` **One implementation per command** (AGENTS.md rule 4): the readers
   and the edits are in `crates/engine` and the index crate, and the CLI's `stats` and `format` work on
   these files with the same code the window uses.
