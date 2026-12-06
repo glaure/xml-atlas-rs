@@ -164,6 +164,15 @@ own texts, in what the engine says and in the guide. A rule that is not built ye
   ルールファイル, 整形式 (well-formed), 元に戻す (Undo), やり直し (Redo). No one has
   proofread the Japanese yet.
 
+- **LANG-20** `[done]` Where the translations come from (owner, 2026-12-06): the German,
+  French, Spanish and Japanese texts and guides were written by an AI model from our own
+  English texts and this spec, in sessions with the owner. Nothing is taken from XML
+  Marker's translations or from any other program's (`AGENTS.md`, rule 3); the glossaries
+  here are our own choices. The files carry no note of it: it is recorded here only, so the
+  shipped files and the tests that read them stay as they are. A native speaker's review is
+  welcome, and any change they make follows LANG-10 to LANG-13; the Japanese is known to be
+  unproofread (LANG-19).
+
 - French and Spanish use *arbre / árbol* (tree), *grille / cuadrícula* (grid),
   *texte source / texto fuente* (source text), *volet / panel* (pane) and
   *nœud / nodo* (node) throughout the window and guide.
