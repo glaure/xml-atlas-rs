@@ -173,6 +173,126 @@ jobs:
             target/dist/*.zip
           if-no-files-found: error
 
+  # The ARM64 packages on a real Windows on ARM computer: nothing of them runs on the x64
+  # runner (PKG-15). The window needs a desktop, which the runner has; what it draws with is
+  # whatever OpenGL or wgpu find there, which says little about a laptop's GPU.
+  windows-arm64-run:
+    name: Windows ARM64 packages run
+    needs: [version, windows-arm64]
+    runs-on: windows-11-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-arm64
+          path: dist
+      - name: This is Windows on ARM
+        shell: pwsh
+        run: |
+          $os = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture
+          "OS architecture: $os, processor: $env:PROCESSOR_ARCHITECTURE"
+          if ($os -ne 'Arm64') { throw "not an ARM64 computer" }
+      - name: Install the MSI for the current user
+        shell: pwsh
+        run: |
+          $msi = (Get-ChildItem dist/*-arm64.msi).FullName
+          $p = Start-Process msiexec -ArgumentList "/i `"$msi`" /qn /l*v install.log" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content install.log -Tail 60; throw "msiexec exit code $($p.ExitCode)" }
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\XML Atlas'
+          Get-ChildItem $dir | Format-Table Name, Length
+          "APP_DIR=$dir" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+      - name: The command line program runs
+        shell: pwsh
+        run: |
+          $cli = Join-Path $env:APP_DIR 'xml-atlas-cli.exe'
+          $out = & $cli --version
+          $out
+          if ("$out" -notlike "*${{ needs.version.outputs.version }}*") { throw "wrong version" }
+          # A byte order mark, CRLF and text outside ASCII, as AGENTS.md asks.
+          $xml = Join-Path $env:RUNNER_TEMP 'Größe.xml'
+          [IO.File]::WriteAllText($xml, "<r>`r`n  <a n=`"1`">Größe</a>`r`n  <a n=`"2`"/>`r`n</r>`r`n", (New-Object Text.UTF8Encoding $true))
+          & $cli stats $xml
+          if ($LASTEXITCODE -ne 0) { throw "stats" }
+          $found = & $cli xpath $xml 'count(//a)'
+          "xpath: $found"
+          if ("$found" -notmatch '2') { throw "xpath" }
+          & $cli stats fixtures/json/deep.json
+          if ($LASTEXITCODE -ne 0) { throw "stats of JSON" }
+          $left = Join-Path $env:RUNNER_TEMP 'a.json'
+          $right = Join-Path $env:RUNNER_TEMP 'b.json'
+          Set-Content $left '{"a":1,"b":[1,2]}'
+          Set-Content $right '{"b":[1,2],"a":2}'
+          & $cli diff $left $right
+          if ($LASTEXITCODE -ne 1) { throw "diff should find one difference" }
+      - name: The window opens a file and stays up
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:APP_DIR 'xml-atlas.exe'
+          $file = Join-Path $env:RUNNER_TEMP 'Größe.xml'
+          $env:RUST_LOG = 'xml_atlas=info'
+          $p = Start-Process $exe -ArgumentList "`"$file`"" -PassThru `
+            -RedirectStandardError app.log -RedirectStandardOutput app.out
+          # OpenGL may fail here, and the program then starts again with wgpu: a new process.
+          Start-Sleep -Seconds 25
+          $running = Get-Process xml-atlas -ErrorAction SilentlyContinue
+          Get-Content app.log -ErrorAction SilentlyContinue
+          if (-not $running) { throw "the program is not running" }
+          $titles = $running | ForEach-Object { $_.MainWindowTitle }
+          "titles: $titles"
+          if (-not ($titles | Where-Object { $_ -like '*Größe.xml*XML Atlas*' })) {
+            throw "no window shows the file"
+          }
+          try {
+            Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+            $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $screen.Width, $screen.Height
+            [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($screen.Location, [System.Drawing.Point]::Empty, $screen.Size)
+            $bmp.Save('window.png')
+          } catch { "no screenshot: $_" }
+          $running | Stop-Process -Force
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: windows-arm64-run
+          path: |
+            window.png
+            app.log
+            install.log
+          if-no-files-found: ignore
+      - name: Uninstall
+        shell: pwsh
+        run: |
+          $msi = (Get-ChildItem dist/*-arm64.msi).FullName
+          $p = Start-Process msiexec -ArgumentList "/x `"$msi`" /qn" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "msiexec /x exit code $($p.ExitCode)" }
+          if (Test-Path (Join-Path $env:APP_DIR 'xml-atlas.exe')) { throw "program still there" }
+
+  # The same tests as CI, natively on ARM64: what differs there (alignment, floating point,
+  # the platform code) shows as a failure.
+  windows-arm64-tests:
+    name: Windows ARM64 tests
+    runs-on: windows-11-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+      - name: clang, which `ring` builds with for Windows on ARM
+        shell: pwsh
+        run: |
+          if (-not (Get-Command clang -ErrorAction SilentlyContinue)) {
+            choco install llvm --no-progress -y
+            "C:\Program Files\LLVM\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+          }
+          clang --version
+      - run: cargo test --workspace
+
   macos:
     name: macOS disk image (unsigned)
     needs: version
