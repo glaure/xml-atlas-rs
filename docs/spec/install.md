@@ -128,9 +128,14 @@ Version 1.0 has packages for Windows and Linux; the macOS package follows after 
   upgrade code means an x64 build installed on a Windows on ARM computer is replaced by the
   ARM64 one when it is installed. The program updates itself with the package of its own
   build (PKG-8): an ARM64 build takes the `-arm64.msi`, an x64 build, also on Windows on
-  ARM, the `-x64.msi`. Nothing of the ARM64 build can run on the x64 runner, so until it is
-  tried on a Windows on ARM computer it is not known to work; the notes of the release say
-  so.
+  ARM, the `-x64.msi`. Nothing of the ARM64 build can run on the x64 runner, so two more
+  jobs run on GitHub's Windows 11 ARM runner: `windows-arm64-run` installs the MSI for the
+  current user, runs `xml-atlas-cli` (version, `stats`, `xpath`, `diff`, on files with a
+  byte order mark, CRLF and non-ASCII text), starts the window on a file, checks that a
+  window shows the file's name after 25 seconds, keeps a screenshot, and uninstalls; and
+  `windows-arm64-tests` runs `cargo test --workspace` there. The runner has no GPU worth
+  the name, so how it looks and feels on a laptop is still to be tried by hand, and the
+  notes of the release say so. These two jobs do not hold back the draft release.
 - **PKG-13** `[planned]` (after 1.0) The executables and the MSI are signed with the
   owner's employer's code-signing certificate, so Windows does not warn that the publisher
   is unknown.
