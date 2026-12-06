@@ -49,7 +49,8 @@ Version 1.0 has packages for Windows and Linux; the macOS package follows after 
   `rpm -V` finds every file as packaged, and a settings file is unchanged by the upgrade and
   by removing the package, which takes the program files with it.
 - **PKG-6** `[planned]` 64-bit x86 on every platform; 64-bit ARM on macOS (Apple silicon)
-  and on Windows and Linux where CI can build it.
+  and on Windows and Linux where CI can build it. Windows on ARM is PKG-15; Linux on ARM is
+  not built yet.
 - **PKG-7** `[built]` The program can tell the user that a newer version exists: at most
   once a day it asks GitHub for the latest release and, when it is newer, says so in the
   status bar with a link to the releases page. It never downloads or installs anything by
@@ -116,6 +117,20 @@ Version 1.0 has packages for Windows and Linux; the macOS package follows after 
   ("portable"). It stores settings in the usual place, not next to the program. The same
   command writes it, with the license texts, in a folder named after the version. Built on
   Windows and its five files checked; not yet run from the unpacked zip.
+- **PKG-15** `[planned]` An MSI and a zip for Windows on ARM, `xml-atlas-<version>-arm64.msi`
+  and `xml-atlas-<version>-windows-arm64.zip`, beside the x64 ones. They are the same
+  installer (PKG-10, PKG-12) with the same upgrade code, built for 64-bit ARM:
+  `cargo xtask package-windows --arch arm64` builds the programs for
+  `aarch64-pc-windows-msvc` and runs WiX with `-arch arm64`. CI builds them on the x64
+  runner (the MSVC ARM64 tools and clang, which `ring` needs, are installed there) as the job
+  `windows-arm64` of `release.yml`, checks that both programs are ARM64 programs by their
+  header, and puts the two files into the draft release with the others (PKG-1). The one
+  upgrade code means an x64 build installed on a Windows on ARM computer is replaced by the
+  ARM64 one when it is installed. The program updates itself with the package of its own
+  build (PKG-8): an ARM64 build takes the `-arm64.msi`, an x64 build, also on Windows on
+  ARM, the `-x64.msi`. Nothing of the ARM64 build can run on the x64 runner, so until it is
+  tried on a Windows on ARM computer it is not known to work; the notes of the release say
+  so.
 - **PKG-13** `[planned]` (after 1.0) The executables and the MSI are signed with the
   owner's employer's code-signing certificate, so Windows does not warn that the publisher
   is unknown.

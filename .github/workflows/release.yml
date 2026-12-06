@@ -122,6 +122,57 @@ jobs:
             target/dist/*.zip
           if-no-files-found: error
 
+  # Built on the x64 runner with the MSVC ARM64 tools, which the image has, and clang for
+  # `ring`; nothing of it runs there, so the check is of what was built (PKG-6).
+  windows-arm64:
+    name: Windows ARM64 MSI and zip (unsigned)
+    needs: version
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+          targets: aarch64-pc-windows-msvc
+      - name: clang, which `ring` builds with for Windows on ARM
+        shell: pwsh
+        run: |
+          if (-not (Get-Command clang -ErrorAction SilentlyContinue)) {
+            choco install llvm --no-progress -y
+            "C:\Program Files\LLVM\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+          }
+      - name: Install WiX
+        shell: bash
+        run: |
+          dotnet tool install --global wix --version "$WIX_VERSION"
+          echo "$USERPROFILE/.dotnet/tools" >> "$GITHUB_PATH"
+      - name: Add the WiX UI extension
+        shell: bash
+        run: |
+          wix --version
+          wix extension add --global "WixToolset.UI.wixext/$WIX_VERSION"
+      - run: cargo xtask package-windows --arch arm64
+      - name: The packed programs are built for ARM64
+        shell: pwsh
+        run: |
+          foreach ($exe in 'xml-atlas', 'xml-atlas-cli') {
+            $bytes = [IO.File]::ReadAllBytes("target/dist/windows-arm64/$exe.exe")
+            $pe = [BitConverter]::ToInt32($bytes, 0x3c)
+            $machine = [BitConverter]::ToUInt16($bytes, $pe + 4)
+            "{0}: machine 0x{1:X}" -f $exe, $machine
+            if ($machine -ne 0xAA64) { throw "$exe is not an ARM64 program" }
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-arm64
+          path: |
+            target/dist/*.msi
+            target/dist/*.zip
+          if-no-files-found: error
+
   macos:
     name: macOS disk image (unsigned)
     needs: version
@@ -191,7 +242,7 @@ jobs:
   checksums:
     name: the packages download and sum
     if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
-    needs: [linux, windows, macos]
+    needs: [linux, windows, windows-arm64, macos]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -203,13 +254,13 @@ jobs:
         run: |
           sha256sum -- * > SHA256SUMS
           cat SHA256SUMS
-          # The .deb, .rpm, MSI, zip and DMG, and the sums.
-          test "$(ls | wc -l)" -eq 6
+          # The .deb, .rpm, two MSIs, two zips and the DMG, and the sums.
+          test "$(ls | wc -l)" -eq 8
 
   release:
     name: draft release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [version, linux, windows, macos]
+    needs: [version, linux, windows, windows-arm64, macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -247,7 +298,9 @@ jobs:
           Linux: \`xml-atlas_${VERSION}-1_amd64.deb\` for Ubuntu 22.04 and later and Debian 12
           and later, \`xml-atlas-${VERSION}-1.x86_64.rpm\` for RHEL 9 and Fedora.
           Windows: \`xml-atlas-${VERSION}-x64.msi\` to install, or
-          \`xml-atlas-${VERSION}-windows-x64.zip\` to use without installing.
+          \`xml-atlas-${VERSION}-windows-x64.zip\` to use without installing. Windows on
+          ARM: \`xml-atlas-${VERSION}-arm64.msi\` and \`xml-atlas-${VERSION}-windows-arm64.zip\`
+          (built, not yet tried on ARM hardware).
           macOS 12 and later, Apple silicon and Intel:
           \`xml-atlas-${VERSION}-macos-universal.dmg\`; drag XML Atlas into Applications.
           SHA256SUMS holds the checksum of each file.

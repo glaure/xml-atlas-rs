@@ -38,7 +38,11 @@ enum Command {
     /// Build the Windows MSI and zip into target/dist (PKG-10, PKG-12). Runs on Windows;
     /// the MSI needs WiX 5.0.2.
     PackageWindows {
-        /// Use the executables already in target/x86_64-pc-windows-msvc/release.
+        /// What to build for: 64-bit x86 (the default) or 64-bit ARM (PKG-6). The ARM build
+        /// can be made on an x86 machine with the MSVC ARM64 tools and clang, but not run.
+        #[arg(long, value_enum, default_value = "x64")]
+        arch: windows::Arch,
+        /// Use the executables already in target/<target>/release.
         #[arg(long)]
         skip_build: bool,
         /// Pack the executables in this folder instead, such as signed ones (PKG-14).
@@ -77,6 +81,7 @@ fn main() -> anyhow::Result<()> {
             package::package(root, skip_build)
         }
         Command::PackageWindows {
+            arch,
             skip_build,
             bin_dir,
             zip_only,
@@ -84,7 +89,7 @@ fn main() -> anyhow::Result<()> {
             let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                 .parent()
                 .expect("xtask is in the workspace");
-            windows::package(root, skip_build, bin_dir, zip_only)
+            windows::package(root, arch, skip_build, bin_dir, zip_only)
         }
         Command::ManualDocx { split, out } => {
             let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

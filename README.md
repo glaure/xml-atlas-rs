@@ -109,8 +109,10 @@ See [ROADMAP.md](ROADMAP.md) for what comes next: schema validation, signed pack
 
 Download a package from the [releases page](https://github.com/glaure/xml-atlas-rs/releases):
 
-- Windows 10 and 11: the `.msi`, or the `-windows-x64.zip` to run without installing. The
-  files are not signed yet, so SmartScreen may warn: *More info*, then *Run anyway*.
+- Windows 10 and 11: the `-x64.msi`, or the `-windows-x64.zip` to run without installing.
+  Windows on ARM: the `-arm64.msi` or the `-windows-arm64.zip` (not tried on ARM hardware
+  yet). The files are not signed yet, so SmartScreen may warn: *More info*, then *Run
+  anyway*.
 - Ubuntu 22.04 and later, Debian 12 and later: `sudo apt install ./xml-atlas_….deb`
 - RHEL 9 and its rebuilds, Fedora: `sudo dnf install ./xml-atlas-….rpm`
 - macOS 12 and later, Apple silicon and Intel: the `-macos-universal.dmg`; drag XML Atlas
@@ -203,6 +205,8 @@ EULA accepted first, so the version is pinned):
 dotnet tool install --global wix --version 5.0.2
 wix extension add --global WixToolset.UI.wixext/5.0.2
 cargo xtask package-windows    # writes target/dist/*.msi and *-windows-x64.zip
+cargo xtask package-windows --arch arm64   # the same for Windows on ARM; needs the Rust target
+                               # aarch64-pc-windows-msvc, the MSVC ARM64 tools and clang
 ```
 
 ## macOS package

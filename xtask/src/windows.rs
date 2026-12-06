@@ -5,7 +5,8 @@
 //! and writes `target/dist/xml-atlas-<version>-windows-x64.zip` and, with WiX 5.0.2
 //! (`dotnet tool install --global wix --version 5.0.2`,
 //! `wix extension add --global WixToolset.UI.wixext/5.0.2`),
-//! `target/dist/xml-atlas-<version>-x64.msi` from `packaging/windows/xml-atlas.wxs`. WiX 7
+//! `target/dist/xml-atlas-<version>-x64.msi` (with `--arch arm64`, `-arm64.msi` and
+//! `-windows-arm64.zip`, for Windows on ARM) from `packaging/windows/xml-atlas.wxs`. WiX 7
 //! does not run until its Open Source Maintenance Fee EULA is accepted, so the version is
 //! pinned instead of taking the latest. With
 //! `--bin-dir`, it packs executables from elsewhere instead of building: the signing script
@@ -20,7 +21,40 @@ use anyhow::{Context, bail};
 
 use crate::package::{BINARIES, NAME, metadata, third_party_licenses, version};
 
-const TARGET: &str = "x86_64-pc-windows-msvc";
+/// What the packages are built for (PKG-6).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum Arch {
+    /// 64-bit x86: `xml-atlas-<version>-x64.msi` and `-windows-x64.zip`.
+    X64,
+    /// 64-bit ARM: `xml-atlas-<version>-arm64.msi` and `-windows-arm64.zip`.
+    Arm64,
+}
+
+impl Arch {
+    /// The Rust target.
+    fn target(self) -> &'static str {
+        match self {
+            Arch::X64 => "x86_64-pc-windows-msvc",
+            Arch::Arm64 => "aarch64-pc-windows-msvc",
+        }
+    }
+
+    /// The part of the file names that says what it is for; WiX's `-arch` too.
+    fn name(self) -> &'static str {
+        match self {
+            Arch::X64 => "x64",
+            Arch::Arm64 => "arm64",
+        }
+    }
+
+    /// Where the files are collected: one folder for each, so that both can be made.
+    fn stage(self) -> &'static str {
+        match self {
+            Arch::X64 => "windows",
+            Arch::Arm64 => "windows-arm64",
+        }
+    }
+}
 
 /// The program's icon: in the installer, and in `xml-atlas.exe` through its `build.rs`.
 const ICON: &str = "packaging/windows/xml-atlas.ico";
@@ -36,18 +70,20 @@ LICENSE-APACHE, together with the licenses of the libraries it contains \
 
 pub fn package(
     root: &Path,
+    arch: Arch,
     skip_build: bool,
     bin_dir: Option<PathBuf>,
     zip_only: bool,
 ) -> anyhow::Result<()> {
-    let meta = metadata(root, TARGET)?;
+    let meta = metadata(root, arch.target())?;
     let version = version(&meta)?;
     if !skip_build && bin_dir.is_none() {
-        build(root)?;
+        build(root, arch)?;
     }
-    let bin_dir = bin_dir.unwrap_or_else(|| root.join("target").join(TARGET).join("release"));
+    let bin_dir =
+        bin_dir.unwrap_or_else(|| root.join("target").join(arch.target()).join("release"));
     let dist = root.join("target/dist");
-    let stage = dist.join("windows");
+    let stage = dist.join(arch.stage());
     if stage.exists() {
         fs::remove_dir_all(&stage)?;
     }
@@ -77,7 +113,7 @@ pub fn package(
     )?;
     files.push("THIRD-PARTY-LICENSES.txt".to_string());
 
-    let zip_path = dist.join(format!("{NAME}-{version}-windows-x64.zip"));
+    let zip_path = dist.join(format!("{NAME}-{version}-windows-{}.zip", arch.name()));
     write_zip(&zip_path, &format!("{NAME}-{version}"), &stage, &files)?;
     println!("wrote {}", zip_path.display());
     if zip_only {
@@ -86,17 +122,17 @@ pub fn package(
     let mit = fs::read_to_string(root.join("LICENSE-MIT"))?;
     let rtf_path = stage.join("license.rtf");
     fs::write(&rtf_path, rtf(&format!("{LICENSE_NOTE}\n\n{mit}")))?;
-    let msi = dist.join(format!("{NAME}-{version}-x64.msi"));
-    msi_build(root, &version, &stage, &rtf_path, &msi)?;
+    let msi = dist.join(format!("{NAME}-{version}-{}.msi", arch.name()));
+    msi_build(root, arch, &version, &stage, &rtf_path, &msi)?;
     println!("wrote {}", msi.display());
     Ok(())
 }
 
 /// Builds both programs for 64-bit Windows with MSVC.
-fn build(root: &Path) -> anyhow::Result<()> {
+fn build(root: &Path, arch: Arch) -> anyhow::Result<()> {
     let mut cmd = Command::new(env!("CARGO"));
     cmd.current_dir(root)
-        .args(["build", "--release", "--target", TARGET]);
+        .args(["build", "--release", "--target", arch.target()]);
     for bin in BINARIES {
         cmd.args(["-p", bin]);
     }
@@ -109,6 +145,7 @@ fn build(root: &Path) -> anyhow::Result<()> {
 /// Runs WiX on `packaging/windows/xml-atlas.wxs`.
 fn msi_build(
     root: &Path,
+    arch: Arch,
     version: &str,
     stage: &Path,
     rtf: &Path,
@@ -120,7 +157,7 @@ fn msi_build(
     let status = Command::new("wix")
         .arg("build")
         .arg(&wxs)
-        .args(["-arch", "x64", "-ext", "WixToolset.UI.wixext"])
+        .args(["-arch", arch.name(), "-ext", "WixToolset.UI.wixext"])
         .args(["-d", &format!("Version={version}")])
         .args(["-d", &define("SourceDir", stage)])
         .args(["-d", &define("IconFile", &icon)])
