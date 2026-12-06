@@ -1,5 +1,10 @@
 //! The menu bar (WIN-14, D37): File, Edit, View, Navigate, Tools and Help. An entry that does
 //! not apply stays in its place, greyed out, and says why on hover.
+//!
+//! What each menu holds is data (`menu_model.rs`, WIN-18): `menu_items` builds it, `show`
+//! draws it with egui, and `run_menu_command` does what a chosen entry asks.
+
+use std::borrow::Cow;
 
 use egui::{KeyboardShortcut, RichText, Ui};
 use xml_atlas_engine::command::Direction;
@@ -9,14 +14,12 @@ use xml_atlas_engine::xml::{NONE, NodeId, NodeKind, ROOT};
 use super::{Action, App, Open, Pane};
 use crate::keys;
 use crate::lang::Lang;
-use crate::menu_keys::{MenuPick, choose, flip};
+use crate::menu_keys::{MenuPick, flip};
+use crate::menu_model::{Choice, Clip, Command, Item, Mark, Menu, Toggle, WhyNot};
 use crate::settings::{Layout, Style, ThemeChoice};
 use crate::settings_window::Section;
 use crate::split_view::{self, Action as TextAction, Side as SplitSide};
 use crate::tree::{self, TreeCommand};
-
-/// Why an entry does not apply; `None` when it does.
-type WhyNot = Option<&'static str>;
 
 impl App {
     pub(super) fn menu(&mut self, ui: &mut Ui) {
@@ -30,123 +33,136 @@ impl App {
         let mut sub = false;
         self.menu_keys.before(&ctx);
         egui::MenuBar::new().ui(ui, |ui| {
-            let bar = [
-                ui.menu_button(lang.menu_file(), |ui| self.file_menu(ui, &mut sub))
-                    .response,
-                ui.menu_button(lang.menu_edit(), |ui| self.edit_menu(ui, &mut sub))
-                    .response,
-                ui.menu_button(lang.menu_view(), |ui| self.view_menu(ui, &mut sub))
-                    .response,
-                ui.menu_button(lang.menu_navigate(), |ui| self.navigate_menu(ui))
-                    .response,
-                ui.menu_button(lang.menu_tools(), |ui| self.tools_menu(ui, &mut sub))
-                    .response,
-                ui.menu_button(lang.menu_help(), |ui| self.help_menu(ui))
-                    .response,
+            let names = [
+                lang.menu_file(),
+                lang.menu_edit(),
+                lang.menu_view(),
+                lang.menu_navigate(),
+                lang.menu_tools(),
+                lang.menu_help(),
             ];
+            let bar = Menu::ALL.map(|menu| {
+                ui.menu_button(names[menu as usize], |ui| {
+                    self.show_menu(ui, menu, &mut sub)
+                })
+                .response
+            });
             self.menu_keys.bar(&ctx, &bar, sub);
         });
     }
 
-    fn file_menu(&mut self, ui: &mut Ui, sub: &mut bool) {
+    /// Draws one open menu and does what was chosen in it. Only an open menu is built.
+    fn show_menu(&mut self, ui: &mut Ui, menu: Menu, sub: &mut bool) {
+        let items = self.menu_items(menu);
+        if let Some(command) = show(ui, self.lang(), &items, sub) {
+            let ctx = ui.ctx().clone();
+            self.run_menu_command(&ctx, command);
+        }
+    }
+
+    /// What a menu holds now: its entries, their keys and whether they apply (WIN-18).
+    pub(crate) fn menu_items(&self, menu: Menu) -> Vec<Item> {
+        match menu {
+            Menu::File => self.file_items(),
+            Menu::Edit => self.edit_items(),
+            Menu::View => self.view_items(),
+            Menu::Navigate => self.navigate_items(),
+            Menu::Tools => self.tools_items(),
+            Menu::Help => self.help_items(),
+        }
+    }
+
+    fn file_items(&self) -> Vec<Item> {
         let lang = self.lang();
-        let ctx = ui.ctx().clone();
         let document = self.needs_document();
-        if entry(ui, lang, lang.menu_file_new(), Some(&keys::NEW), None) {
-            self.new_document();
-        }
-        if entry(ui, lang, lang.menu_file_open(), Some(&keys::OPEN), None) {
-            self.pick_file(&ctx);
-        }
-        self.recent_menu(ui, sub);
-        ui.separator();
         let modified = self.docs.active().is_some_and(|o| o.doc.is_modified());
-        let why = document.or((!modified).then_some(lang.why_no_changes()));
-        if entry(ui, lang, lang.menu_file_save(), Some(&keys::SAVE), why) {
-            self.save();
-        }
-        if entry(
-            ui,
-            lang,
-            lang.menu_file_save_as(),
-            Some(&keys::SAVE_AS),
-            document,
-        ) {
-            self.save_as();
-        }
+        let save_why = document.or((!modified).then_some(lang.why_no_changes()));
         let converted = self
             .docs
             .active()
             .is_some_and(|o| o.doc.encoding().is_some());
-        let why = document.or((!converted).then_some(lang.why_already_utf8()));
-        if entry(ui, lang, lang.menu_file_save_utf8(), None, why) {
-            self.save_as_utf8(None);
-        }
-        ui.separator();
+        let utf8_why = document.or((!converted).then_some(lang.why_already_utf8()));
         // A comparison's tab closes too.
         let no_tab = self.docs.is_empty().then_some(lang.why_no_document());
-        if entry(ui, lang, lang.menu_file_close(), Some(&keys::CLOSE), no_tab) {
-            self.close_tab(&ctx);
-        }
-        ui.separator();
-        if entry(
-            ui,
-            lang,
-            lang.menu_file_settings(),
-            Some(&keys::SETTINGS),
-            None,
-        ) {
-            self.settings_window.open();
-        }
-        ui.separator();
-        if entry(ui, lang, lang.menu_file_quit(), Some(&keys::QUIT), None) {
-            self.request(&ctx, Action::Quit);
-        }
+        vec![
+            Item::entry(lang.menu_file_new(), Some(keys::NEW), None, Command::New),
+            Item::entry(lang.menu_file_open(), Some(keys::OPEN), None, Command::Open),
+            self.recent_item(),
+            Item::Separator,
+            Item::entry(
+                lang.menu_file_save(),
+                Some(keys::SAVE),
+                save_why,
+                Command::Save,
+            ),
+            Item::entry(
+                lang.menu_file_save_as(),
+                Some(keys::SAVE_AS),
+                document,
+                Command::SaveAs,
+            ),
+            Item::entry(
+                lang.menu_file_save_utf8(),
+                None,
+                utf8_why,
+                Command::SaveAsUtf8,
+            ),
+            Item::Separator,
+            Item::entry(
+                lang.menu_file_close(),
+                Some(keys::CLOSE),
+                no_tab,
+                Command::Close,
+            ),
+            Item::Separator,
+            Item::entry(
+                lang.menu_file_settings(),
+                Some(keys::SETTINGS),
+                None,
+                Command::Settings,
+            ),
+            Item::Separator,
+            Item::entry(lang.menu_file_quit(), Some(keys::QUIT), None, Command::Quit),
+        ]
     }
 
     /// File > Open Recent (OPEN-12): newest first, the file name with its folder beside it.
-    fn recent_menu(&mut self, ui: &mut Ui, sub: &mut bool) {
+    fn recent_item(&self) -> Item {
         let lang = self.lang();
-        let ctx = ui.ctx().clone();
         let why = self
             .settings
             .recent
             .is_empty()
             .then_some(lang.why_no_recent());
-        let mut chosen = None;
-        let mut clear = false;
-        submenu(ui, lang.menu_file_recent(), why, sub, |ui| {
-            for (i, path) in self.settings.recent.iter().enumerate() {
+        let mut items: Vec<Item> = self
+            .settings
+            .recent
+            .iter()
+            .enumerate()
+            .map(|(i, path)| {
                 let folder = path
                     .parent()
                     .map(|d| d.display().to_string())
                     .unwrap_or_default();
-                let name = RichText::new(format!("{}  {}", i + 1, super::file_name(path)));
-                let folder =
-                    RichText::new(format!("   {}", super::shorten_left(&folder, 48))).weak();
-                let button = ui
-                    .add(egui::Button::new((name, folder)).wrap_mode(egui::TextWrapMode::Extend))
-                    .on_hover_text(path.display().to_string());
-                if button.picked() {
-                    chosen = Some(path.clone());
+                Item::Pick {
+                    label: format!("{}  {}", i + 1, super::file_name(path)),
+                    detail: Some(format!("   {}", super::shorten_left(&folder, 48))),
+                    hover: Some(path.display().to_string()),
+                    command: Command::OpenRecent(path.clone()),
                 }
-            }
-            ui.separator();
-            if ui.button(lang.menu_file_recent_clear()).picked() {
-                clear = true;
-            }
+            })
+            .collect();
+        items.push(Item::Separator);
+        items.push(Item::Pick {
+            label: lang.menu_file_recent_clear().to_owned(),
+            detail: None,
+            hover: None,
+            command: Command::ClearRecent,
         });
-        if let Some(path) = chosen {
-            ui.close();
-            self.open_file(&ctx, path);
-        }
-        if clear {
-            ui.close();
-            self.settings.recent.clear();
-        }
+        Item::submenu(lang.menu_file_recent(), why, items)
     }
 
-    fn edit_menu(&mut self, ui: &mut Ui, sub: &mut bool) {
+    fn edit_items(&self) -> Vec<Item> {
         let lang = self.lang();
         let history = self.docs.active().map(|o| &o.doc.history);
         let undo = history
@@ -156,360 +172,267 @@ impl App {
             .and_then(|h| h.redo_label())
             .map(|step| crate::engine_words::step_name(lang, step));
         let undo_text = match &undo {
-            Some(step) => lang.menu_edit_undo_step(step),
-            None => lang.menu_edit_undo().to_owned(),
+            Some(step) => Cow::Owned(lang.menu_edit_undo_step(step)),
+            None => Cow::Borrowed(lang.menu_edit_undo()),
         };
         let redo_text = match &redo {
-            Some(step) => lang.menu_edit_redo_step(step),
-            None => lang.menu_edit_redo().to_owned(),
+            Some(step) => Cow::Owned(lang.menu_edit_redo_step(step)),
+            None => Cow::Borrowed(lang.menu_edit_redo()),
         };
-        let why = undo.is_none().then_some(lang.why_no_undo());
-        if entry(ui, lang, &undo_text, Some(&keys::UNDO), why) {
-            self.undo();
-        }
-        let why = redo.is_none().then_some(lang.why_no_redo());
-        if entry(ui, lang, &redo_text, Some(&keys::REDO), why) {
-            self.redo();
-        }
-        ui.separator();
-        self.clipboard_entries(ui);
-        ui.separator();
-        self.find_entries(ui);
-        ui.separator();
-        self.element_menu(ui, sub);
+        let mut items = vec![
+            Item::entry(
+                undo_text,
+                Some(keys::UNDO),
+                undo.is_none().then_some(lang.why_no_undo()),
+                Command::Undo,
+            ),
+            Item::entry(
+                redo_text,
+                Some(keys::REDO),
+                redo.is_none().then_some(lang.why_no_redo()),
+                Command::Redo,
+            ),
+            Item::Separator,
+        ];
+        items.extend(self.clipboard_items());
+        items.push(Item::Separator);
+        items.extend(self.find_items());
+        items.push(Item::Separator);
+        items.push(self.element_item());
+        items
     }
 
     /// Cut, Copy, Paste and Select All (TEXT-17, TEXT-18). They act in the text view: it gets
     /// the keyboard back, and egui hands it the same events the keys make, on the next frame.
-    fn clipboard_entries(&mut self, ui: &mut Ui) {
+    fn clipboard_items(&self) -> Vec<Item> {
         let lang = self.lang();
         let sel = self.docs.active().and_then(|o| o.text.sel);
         let document = self.needs_document();
         let selection =
             document.or((!sel.is_some_and(|s| !s.is_empty())).then_some(lang.why_no_selection()));
-        let items = [
-            (
-                lang.menu_edit_cut(),
-                keys::CUT,
-                selection,
-                Some(egui::ViewportCommand::RequestCut),
-            ),
-            (
-                lang.menu_edit_copy(),
-                keys::COPY,
-                selection,
-                Some(egui::ViewportCommand::RequestCopy),
-            ),
-            (
-                lang.menu_edit_paste(),
-                keys::PASTE,
-                document,
-                Some(egui::ViewportCommand::RequestPaste),
-            ),
+        [
+            (lang.menu_edit_cut(), keys::CUT, selection, Clip::Cut),
+            (lang.menu_edit_copy(), keys::COPY, selection, Clip::Copy),
+            (lang.menu_edit_paste(), keys::PASTE, document, Clip::Paste),
             (
                 lang.menu_edit_select_all(),
                 keys::SELECT_ALL,
                 document,
-                None,
+                Clip::SelectAll,
             ),
-        ];
-        for (label, shortcut, why, command) in items {
-            if entry(ui, lang, label, Some(&shortcut), why) {
-                self.clipboard(ui.ctx(), command);
-            }
-        }
+        ]
+        .into_iter()
+        .map(|(label, key, why, clip)| Item::entry(label, Some(key), why, Command::Clip(clip)))
+        .collect()
     }
 
-    fn find_entries(&mut self, ui: &mut Ui) {
+    fn find_items(&self) -> Vec<Item> {
         let lang = self.lang();
         use crate::find_bar;
         let document = self.needs_document();
-        if entry(
-            ui,
-            lang,
-            lang.menu_edit_find(),
-            Some(&find_bar::OPEN),
-            document,
-        ) {
-            self.find.open(self.docs.active_mut());
-        }
-        let why = document.or((!self.find.has_query()).then_some(lang.why_no_query()));
-        for (label, shortcut, direction) in [
-            (
-                lang.menu_edit_find_next(),
-                find_bar::NEXT,
-                find::Direction::Forward,
-            ),
-            (
-                lang.menu_edit_find_previous(),
-                find_bar::PREVIOUS,
-                find::Direction::Backward,
-            ),
-        ] {
-            if entry(ui, lang, label, Some(&shortcut), why)
-                && let Some(open) = self.docs.active_mut()
-            {
-                self.find.step(open, direction);
-            }
-        }
+        let step = document.or((!self.find.has_query()).then_some(lang.why_no_query()));
         let selected = self.docs.active().is_some_and(|o| o.selected.is_some());
-        let why = document.or((!selected).then_some(lang.why_no_element()));
-        if hinted(
-            ui,
-            lang,
-            lang.menu_edit_find_in_element(),
-            Some(&find_bar::OPEN_WITHIN),
-            why,
-            lang.menu_edit_find_in_element_hint(),
-        ) && let Some(open) = self.docs.active_mut()
-        {
-            self.find.open_within(open);
-        }
-        if entry(
-            ui,
-            lang,
-            lang.menu_edit_replace(),
-            Some(&find_bar::OPEN_REPLACE),
-            document,
-        ) {
-            self.find.open_replace();
-        }
+        let within = document.or((!selected).then_some(lang.why_no_element()));
+        vec![
+            Item::entry(
+                lang.menu_edit_find(),
+                Some(find_bar::OPEN),
+                document,
+                Command::Find,
+            ),
+            Item::entry(
+                lang.menu_edit_find_next(),
+                Some(find_bar::NEXT),
+                step,
+                Command::FindNext,
+            ),
+            Item::entry(
+                lang.menu_edit_find_previous(),
+                Some(find_bar::PREVIOUS),
+                step,
+                Command::FindPrevious,
+            ),
+            Item::hinted(
+                lang.menu_edit_find_in_element(),
+                Some(find_bar::OPEN_WITHIN),
+                within,
+                lang.menu_edit_find_in_element_hint(),
+                Command::FindInElement,
+            ),
+            Item::entry(
+                lang.menu_edit_replace(),
+                Some(find_bar::OPEN_REPLACE),
+                document,
+                Command::Replace,
+            ),
+        ]
     }
 
     /// Edit > Element: the tree's edit commands (TREE-9) on the selected element.
-    fn element_menu(&mut self, ui: &mut Ui, sub: &mut bool) {
+    fn element_item(&self) -> Item {
         let lang = self.lang();
         let why = self.needs_document().or(self
             .selected_element()
             .is_none()
             .then_some(lang.why_no_element()));
-        submenu(ui, lang.menu_edit_element(), why, sub, |ui| {
-            let Some((open, id)) = self.docs.active().zip(self.selected_element()) else {
-                return;
-            };
-            let root = Some(id) == open.doc.index.root_element();
-            let inner = root.then_some(lang.why_root_stays());
-            let sibling = |direction, why| {
-                inner.or((!tree::has_sibling(&open.doc, id, direction)).then_some(why))
-            };
-            let items = [
-                (
-                    lang.menu_element_rename(),
-                    keys::EDIT,
-                    TreeCommand::Rename,
-                    None,
-                ),
-                (
-                    lang.menu_element_delete(),
-                    keys::DELETE,
-                    TreeCommand::Delete,
-                    inner,
-                ),
-                (
-                    lang.menu_element_duplicate(),
-                    keys::DUPLICATE,
-                    TreeCommand::Duplicate,
-                    inner,
-                ),
-                (
-                    lang.menu_element_move_up(),
-                    keys::MOVE_UP,
-                    TreeCommand::Move(Direction::Up),
-                    sibling(Direction::Up, lang.why_nothing_before()),
-                ),
-                (
-                    lang.menu_element_move_down(),
-                    keys::MOVE_DOWN,
-                    TreeCommand::Move(Direction::Down),
-                    sibling(Direction::Down, lang.why_nothing_after()),
-                ),
-            ];
-            let mut chosen = None;
-            for (label, shortcut, command, why) in items {
-                if entry(ui, lang, label, Some(&shortcut), why) {
-                    chosen = Some(command);
-                }
-            }
-            if let Some(command) = chosen {
-                self.element_command(command);
-            }
-        });
-    }
-
-    /// Runs `command` on the selected element as its tree row does. The tree shows the row
-    /// and gets the arrow keys.
-    fn element_command(&mut self, command: TreeCommand) {
-        let Some(id) = self.selected_element() else {
-            return;
+        let Some((open, id)) = self.docs.active().zip(self.selected_element()) else {
+            return Item::submenu(lang.menu_edit_element(), why, Vec::new());
         };
-        if let Some(open) = self.docs.active_mut() {
-            open.tree.reveal(&open.doc, id);
-            open.keys = Pane::Tree;
-            tree::run(open, xml_atlas_engine::tree::Row::Node(id), command);
-        }
+        let root = Some(id) == open.doc.index.root_element();
+        let inner = root.then_some(lang.why_root_stays());
+        let sibling = |direction, why| {
+            inner.or((!tree::has_sibling(&open.doc, id, direction)).then_some(why))
+        };
+        let items = [
+            (
+                lang.menu_element_rename(),
+                keys::EDIT,
+                TreeCommand::Rename,
+                None,
+            ),
+            (
+                lang.menu_element_delete(),
+                keys::DELETE,
+                TreeCommand::Delete,
+                inner,
+            ),
+            (
+                lang.menu_element_duplicate(),
+                keys::DUPLICATE,
+                TreeCommand::Duplicate,
+                inner,
+            ),
+            (
+                lang.menu_element_move_up(),
+                keys::MOVE_UP,
+                TreeCommand::Move(Direction::Up),
+                sibling(Direction::Up, lang.why_nothing_before()),
+            ),
+            (
+                lang.menu_element_move_down(),
+                keys::MOVE_DOWN,
+                TreeCommand::Move(Direction::Down),
+                sibling(Direction::Down, lang.why_nothing_after()),
+            ),
+        ];
+        let items = items
+            .into_iter()
+            .map(|(label, key, command, why)| {
+                Item::entry(label, Some(key), why, Command::Element(command))
+            })
+            .collect();
+        Item::submenu(lang.menu_edit_element(), why, items)
     }
 
-    fn view_menu(&mut self, ui: &mut Ui, sub: &mut bool) {
+    fn view_items(&self) -> Vec<Item> {
         let lang = self.lang();
         let document = self.needs_document();
-        submenu(ui, lang.menu_view_layout(), None, sub, |ui| {
-            for (value, label) in [
-                (Layout::GridAbove, lang.switch_grid_above()),
-                (Layout::TextAbove, lang.switch_text_above()),
-            ] {
-                let radio = ui.radio_value(&mut self.settings.layout, value, label);
-                choose(&radio, &mut self.settings.layout, value);
-            }
-            ui.separator();
-            if hinted(
-                ui,
-                lang,
-                lang.menu_view_reset_layout(),
-                None,
-                None,
-                lang.menu_view_reset_layout_hint(),
-            ) {
-                self.settings.panes = Default::default();
-            }
-        });
-        ui.separator();
-        self.pane_switches(ui);
-        ui.separator();
-        let mut show = self.docs.active().is_none_or(|o| o.tree.options.attributes);
-        let check = ui
-            .add_enabled(
-                document.is_none(),
-                egui::Checkbox::new(&mut show, lang.switch_attributes()),
-            )
-            .on_disabled_hover_text(lang.why_no_document());
-        if check.changed() | flip(&check, &mut show) {
-            // A view setting: for every tab.
-            for open in self.docs.iter_mut() {
-                open.tree.set_attributes(show);
-            }
-            self.settings.tree_attributes = show;
-        }
-        let expand = ui
-            .checkbox(
-                &mut self.settings.expand_on_text_click,
+        let settings = &self.settings;
+        let layout = Item::submenu(
+            lang.menu_view_layout(),
+            None,
+            vec![
+                Item::choice(
+                    Choice::Layout(Layout::GridAbove),
+                    lang.switch_grid_above(),
+                    settings.layout == Layout::GridAbove,
+                ),
+                Item::choice(
+                    Choice::Layout(Layout::TextAbove),
+                    lang.switch_text_above(),
+                    settings.layout == Layout::TextAbove,
+                ),
+                Item::Separator,
+                Item::hinted(
+                    lang.menu_view_reset_layout(),
+                    None,
+                    None,
+                    lang.menu_view_reset_layout_hint(),
+                    Command::ResetLayout,
+                ),
+            ],
+        );
+        let attributes = self.docs.active().is_none_or(|o| o.tree.options.attributes);
+        let no_document = document.is_some().then_some(lang.why_no_document());
+        let mut items = vec![layout, Item::Separator];
+        items.extend(self.pane_items());
+        items.extend([
+            Item::Separator,
+            Item::switch(
+                Toggle::Attributes,
+                lang.switch_attributes(),
+                attributes,
+                no_document,
+                "",
+            ),
+            Item::switch(
+                Toggle::ExpandOnClick,
                 lang.switch_expand_on_click(),
-            )
-            .on_hover_text(lang.switch_expand_on_click_hint());
-        flip(&expand, &mut self.settings.expand_on_text_click);
-        if entry(ui, lang, lang.menu_view_collapse_tree(), None, document)
-            && let Some(open) = self.docs.active_mut()
-        {
-            open.tree.collapse_all(&open.doc);
-        }
-        ui.separator();
-        self.wrap_switch(ui);
-        self.formatted_switch(ui);
-        let why = document.or_else(|| {
-            let merging = self.docs.active().is_some_and(|o| o.merge.is_some());
-            (self.comparing() || merging || self.in_comparison_tab())
-                .then_some(lang.why_no_split_here())
-        });
-        let open = self.docs.active();
-        let mut asked = None;
-        submenu(ui, lang.menu_view_split(), why, sub, |ui| {
-            asked = split_entries(ui, lang, open, true);
-        });
-        if let Some(open) = self.docs.active_mut() {
-            match asked {
-                Some(TextAction::Split(side)) => open.split_text(side),
-                Some(TextAction::Close) => open.close_text_view(),
-                _ => {}
-            }
-        }
-        ui.separator();
-        let toolbar = ui.checkbox(&mut self.settings.toolbar, lang.switch_toolbar());
-        flip(&toolbar, &mut self.settings.toolbar);
-        if entry(ui, lang, lang.menu_view_font(), None, None) {
-            self.font_dialog = Some(crate::fonts::FontDialog::new(&self.settings.text_font));
-        }
-        let (mut save_copy, mut open_folder) = (false, false);
-        submenu(ui, lang.menu_view_theme(), None, sub, |ui| {
-            for (value, label) in [
-                (ThemeChoice::System, lang.switch_theme_system()),
-                (ThemeChoice::Light, lang.switch_theme_light()),
-                (ThemeChoice::Dark, lang.switch_theme_dark()),
-            ] {
-                let radio = ui.radio_value(&mut self.settings.theme, value, label);
-                choose(&radio, &mut self.settings.theme, value);
-            }
-            // The styles (WIN-9): the built-in ones, then each theme file (WIN-10).
-            ui.separator();
-            let files = self
-                .theme_files
-                .files()
-                .iter()
-                .map(|f| Style::File(f.name.clone()));
-            let styles: Vec<Style> = Style::BUILT_IN.into_iter().chain(files).collect();
-            for value in styles {
-                let label = match &value {
-                    Style::XmlAtlas => lang.theme_xml_atlas(),
-                    Style::Classic => lang.theme_classic(),
-                    Style::Native => lang.theme_native(),
-                    file => file.file_label().unwrap_or_default(),
-                }
-                .to_owned();
-                let radio = ui.radio_value(&mut self.settings.style, value.clone(), label);
-                choose(&radio, &mut self.settings.style, value);
-            }
-            ui.separator();
-            if entry(ui, lang, lang.theme_save_copy(), None, None) {
-                save_copy = true;
-            }
-            if entry(ui, lang, lang.theme_open_folder(), None, None) {
-                open_folder = true;
-            }
-        });
-        if save_copy {
-            self.save_theme_copy();
-        }
-        if open_folder {
-            self.open_themes_folder();
-        }
+                settings.expand_on_text_click,
+                None,
+                lang.switch_expand_on_click_hint(),
+            ),
+            Item::entry(
+                lang.menu_view_collapse_tree(),
+                None,
+                document,
+                Command::CollapseTree,
+            ),
+            Item::Separator,
+            self.wrap_item(),
+            self.formatted_item(),
+            self.split_item(),
+            Item::Separator,
+            Item::switch(
+                Toggle::Toolbar,
+                lang.switch_toolbar(),
+                settings.toolbar,
+                None,
+                "",
+            ),
+            Item::entry(lang.menu_view_font(), None, None, Command::Font),
+            self.theme_item(),
+        ]);
+        items
     }
 
     /// View: the grid or the diagram in its place, and the cell pane.
-    fn pane_switches(&mut self, ui: &mut Ui) {
+    fn pane_items(&self) -> Vec<Item> {
         let lang = self.lang();
-        let mut grid = self.settings.grid;
-        let grid_check = ui
-            .checkbox(&mut grid, lang.switch_grid())
-            .on_hover_text(lang.switch_grid_hint());
-        if grid_check.changed() | flip(&grid_check, &mut grid) {
-            self.settings.show_grid(grid);
+        let settings = &self.settings;
+        let mut diagram = Item::switch(
+            Toggle::Diagram,
+            lang.switch_diagram(),
+            settings.diagram,
+            None,
+            lang.switch_diagram_hint(),
+        );
+        if let Item::Switch { key, .. } = &mut diagram {
+            *key = Some(crate::diagram::TOGGLE);
         }
-        let mut diagram = self.settings.diagram;
-        let key = keys::text(ui.ctx(), lang, &crate::diagram::TOGGLE);
-        let diagram_check = ui
-            .add(egui::Checkbox::new(
-                &mut diagram,
-                (
-                    lang.switch_diagram(),
-                    egui::Atom::grow(),
-                    RichText::new(key).weak(),
-                ),
-            ))
-            .on_hover_text(lang.switch_diagram_hint());
-        if diagram_check.changed() | flip(&diagram_check, &mut diagram) {
-            self.settings.show_diagram(diagram);
-        }
-        let cell_pane = ui
-            .add_enabled(
-                self.settings.grid,
-                egui::Checkbox::new(&mut self.settings.cell_pane, lang.switch_cell_pane()),
-            )
-            .on_disabled_hover_text(lang.why_no_grid());
-        flip(&cell_pane, &mut self.settings.cell_pane);
+        vec![
+            Item::switch(
+                Toggle::Grid,
+                lang.switch_grid(),
+                settings.grid,
+                None,
+                lang.switch_grid_hint(),
+            ),
+            diagram,
+            Item::switch(
+                Toggle::CellPane,
+                lang.switch_cell_pane(),
+                settings.cell_pane,
+                (!settings.grid).then_some(lang.why_no_grid()),
+                "",
+            ),
+        ]
     }
 
-    fn wrap_switch(&mut self, ui: &mut Ui) {
+    fn wrap_item(&self) -> Item {
         let lang = self.lang();
         let setting = self.settings.word_wrap;
-        let mut wrap = self.docs.active().map_or(setting, |o| o.wraps(setting));
+        let wrap = self.docs.active().map_or(setting, |o| o.wraps(setting));
         // A tab with a choice of its own (a minified file, TEXT-23) is named so: the entry
         // then switches that tab alone.
         let own = self.docs.active().is_some_and(|o| o.wrap.is_some());
@@ -518,28 +441,26 @@ impl App {
         } else {
             lang.switch_wrap()
         };
-        let key = keys::text(ui.ctx(), lang, &keys::WORD_WRAP);
         let formatted = self
             .docs
             .active()
             .is_some_and(|o| o.formatted_view.is_some());
-        let wrap_check = ui
-            .add_enabled(
-                !formatted,
-                egui::Checkbox::new(
-                    &mut wrap,
-                    (label, egui::Atom::grow(), RichText::new(key).weak()),
-                ),
-            )
-            .on_disabled_hover_text(lang.why_wrap_formatted());
-        if wrap_check.changed() || wrap_check.released_over() {
-            self.toggle_wrap();
+        let mut item = Item::switch(
+            Toggle::Wrap,
+            label,
+            wrap,
+            formatted.then_some(lang.why_wrap_formatted()),
+            "",
+        );
+        if let Item::Switch { key, .. } = &mut item {
+            *key = Some(keys::WORD_WRAP);
         }
+        item
     }
 
     /// View > Formatted view (TEXT-24): on or off in the active tab; greyed out, saying why,
     /// for a document that is not well-formed and in comparisons and merges (TEXT-42, TEXT-43).
-    fn formatted_switch(&mut self, ui: &mut Ui) {
+    fn formatted_item(&self) -> Item {
         let lang = self.lang();
         let why = match self.docs.active() {
             None => Some(lang.why_no_document()),
@@ -551,73 +472,133 @@ impl App {
                 None => None,
             },
         };
-        let mut on = self
+        let on = self
             .docs
             .active()
             .is_some_and(|o| o.formatted_view.is_some());
-        let check = ui.add_enabled(
-            why.is_none(),
-            egui::Checkbox::new(&mut on, lang.switch_formatted()),
-        );
-        let check = match why {
-            Some(why) => check.on_disabled_hover_text(why),
-            None => check.on_hover_text(lang.switch_formatted_hint()),
-        };
-        if check.changed() || check.released_over() {
-            self.toggle_formatted();
-        }
+        Item::switch(
+            Toggle::Formatted,
+            lang.switch_formatted(),
+            on,
+            why,
+            lang.switch_formatted_hint(),
+        )
     }
 
-    fn navigate_menu(&mut self, ui: &mut Ui) {
+    /// View > Split (TEXT-28): the four sides, greyed out with four views, and *Close view*
+    /// while there are several.
+    fn split_item(&self) -> Item {
         let lang = self.lang();
-        self.drill_entries(ui);
-        ui.separator();
         let document = self.needs_document();
-        if entry(
-            ui,
-            lang,
-            lang.menu_navigate_reference(),
-            Some(&keys::GO_TO_REFERENCE),
-            self.no_reference_target(),
-        ) && let Some(open) = self.docs.active_mut()
-        {
-            crate::ref_preview::go_to_target(open);
+        let why = document.or_else(|| {
+            let merging = self.docs.active().is_some_and(|o| o.merge.is_some());
+            (self.comparing() || merging || self.in_comparison_tab())
+                .then_some(lang.why_no_split_here())
+        });
+        let count = self.docs.active().map_or(1, |o| o.views.count());
+        let full = (count >= split_view::MAX_VIEWS).then_some(lang.why_four_views());
+        let mut items: Vec<Item> = SplitSide::ALL
+            .into_iter()
+            .map(|side| Item::entry(split_label(lang, side), None, full, Command::Split(side)))
+            .collect();
+        if count > 1 {
+            items.push(Item::Separator);
+            items.push(Item::entry(
+                lang.menu_close_view(),
+                None,
+                None,
+                Command::CloseView,
+            ));
         }
-        if entry(
-            ui,
-            lang,
-            lang.menu_navigate_line(),
-            Some(&crate::goto_bar::OPEN),
-            document,
-        ) {
-            self.goto.open();
+        Item::submenu(lang.menu_view_split(), why, items)
+    }
+
+    /// View > Theme (WIN-2, WIN-9): the mode, the styles built in and each theme file.
+    fn theme_item(&self) -> Item {
+        let lang = self.lang();
+        let settings = &self.settings;
+        let mut items: Vec<Item> = [
+            (ThemeChoice::System, lang.switch_theme_system()),
+            (ThemeChoice::Light, lang.switch_theme_light()),
+            (ThemeChoice::Dark, lang.switch_theme_dark()),
+        ]
+        .into_iter()
+        .map(|(value, label)| Item::choice(Choice::Theme(value), label, settings.theme == value))
+        .collect();
+        // The styles (WIN-9): the built-in ones, then each theme file (WIN-10).
+        items.push(Item::Separator);
+        let files = self
+            .theme_files
+            .files()
+            .iter()
+            .map(|f| Style::File(f.name.clone()));
+        for value in Style::BUILT_IN.into_iter().chain(files) {
+            let label = match &value {
+                Style::XmlAtlas => lang.theme_xml_atlas(),
+                Style::Classic => lang.theme_classic(),
+                Style::Native => lang.theme_native(),
+                file => file.file_label().unwrap_or_default(),
+            }
+            .to_owned();
+            let selected = settings.style == value;
+            items.push(Item::choice(Choice::Style(value), label, selected));
         }
-        ui.separator();
-        let why = document.or((self.docs.len() < 2).then_some(lang.why_one_tab()));
-        if entry(
-            ui,
-            lang,
-            lang.menu_navigate_next_tab(),
-            Some(&keys::NEXT_TAB),
-            why,
-        ) {
-            self.switch_tab(false);
-        }
-        if entry(
-            ui,
-            lang,
-            lang.menu_navigate_previous_tab(),
-            Some(&keys::PREVIOUS_TAB),
-            why,
-        ) {
-            self.switch_tab(true);
-        }
-        ui.separator();
-        self.bookmark_entries(ui);
+        items.push(Item::Separator);
+        items.push(Item::entry(
+            lang.theme_save_copy(),
+            None,
+            None,
+            Command::SaveThemeCopy,
+        ));
+        items.push(Item::entry(
+            lang.theme_open_folder(),
+            None,
+            None,
+            Command::OpenThemesFolder,
+        ));
+        Item::submenu(lang.menu_view_theme(), None, items)
+    }
+
+    fn navigate_items(&self) -> Vec<Item> {
+        let lang = self.lang();
+        let document = self.needs_document();
+        let tabs = document.or((self.docs.len() < 2).then_some(lang.why_one_tab()));
+        let mut items = self.drill_items();
+        items.extend([
+            Item::Separator,
+            Item::entry(
+                lang.menu_navigate_reference(),
+                Some(keys::GO_TO_REFERENCE),
+                self.no_reference_target(),
+                Command::GoToReference,
+            ),
+            Item::entry(
+                lang.menu_navigate_line(),
+                Some(crate::goto_bar::OPEN),
+                document,
+                Command::GoToLine,
+            ),
+            Item::Separator,
+            Item::entry(
+                lang.menu_navigate_next_tab(),
+                Some(keys::NEXT_TAB),
+                tabs,
+                Command::NextTab,
+            ),
+            Item::entry(
+                lang.menu_navigate_previous_tab(),
+                Some(keys::PREVIOUS_TAB),
+                tabs,
+                Command::PreviousTab,
+            ),
+            Item::Separator,
+        ]);
+        items.extend(self.bookmark_items());
+        items
     }
 
     /// Drill Up and Drill Down (TREE-10).
-    fn drill_entries(&mut self, ui: &mut Ui) {
+    fn drill_items(&self) -> Vec<Item> {
         let lang = self.lang();
         let document = self.needs_document();
         let at = self.docs.active().zip(self.selected_element());
@@ -636,178 +617,399 @@ impl App {
                 .then_some(lang.why_no_children())
             }
         });
-        if entry(
-            ui,
-            lang,
-            lang.menu_navigate_drill_up(),
-            Some(&keys::DRILL_UP),
-            up,
-        ) && let Some(open) = self.docs.active_mut()
-        {
-            crate::nav::drill_up(open);
-        }
-        if entry(
-            ui,
-            lang,
-            lang.menu_navigate_drill_down(),
-            Some(&keys::DRILL_DOWN),
-            down,
-        ) && let Some(open) = self.docs.active_mut()
-        {
-            crate::nav::drill_down(open);
-        }
+        vec![
+            Item::entry(
+                lang.menu_navigate_drill_up(),
+                Some(keys::DRILL_UP),
+                up,
+                Command::DrillUp,
+            ),
+            Item::entry(
+                lang.menu_navigate_drill_down(),
+                Some(keys::DRILL_DOWN),
+                down,
+                Command::DrillDown,
+            ),
+        ]
     }
 
     /// The bookmarks (TREE-15).
-    fn bookmark_entries(&mut self, ui: &mut Ui) {
+    fn bookmark_items(&self) -> Vec<Item> {
         let lang = self.lang();
         use crate::bookmarks;
         let marks = self.docs.active().map_or(0, |o| o.doc.bookmarks.len());
         let document = self.needs_document();
         let marked = document.or((marks == 0).then_some(lang.why_no_marks()));
-        type Item<'a> = (&'a str, Option<KeyboardShortcut>, WhyNot, fn(&mut Open));
-        let items: [Item; 4] = [
+        type Entry = (&'static str, Option<KeyboardShortcut>, WhyNot, Mark);
+        let entries: [Entry; 4] = [
             (
                 lang.menu_navigate_bookmark_toggle(),
                 Some(bookmarks::TOGGLE),
                 document,
-                bookmarks::toggle,
+                Mark::Toggle,
             ),
             (
                 lang.menu_navigate_bookmark_next(),
                 Some(bookmarks::NEXT),
                 marked,
-                |open| bookmarks::step(open, true),
+                Mark::Next,
             ),
             (
                 lang.menu_navigate_bookmark_last(),
                 Some(bookmarks::PREVIOUS),
                 marked,
-                |open| bookmarks::step(open, false),
+                Mark::Previous,
             ),
             (
                 lang.menu_navigate_bookmark_clear(),
                 None,
                 marked,
-                bookmarks::clear,
+                Mark::Clear,
             ),
         ];
-        for (label, shortcut, why, run) in items {
-            if entry(ui, lang, label, shortcut.as_ref(), why)
-                && let Some(open) = self.docs.active_mut()
-            {
-                run(open);
-            }
-        }
+        entries
+            .into_iter()
+            .map(|(label, key, why, mark)| Item::entry(label, key, why, Command::Bookmark(mark)))
+            .collect()
     }
 
-    fn tools_menu(&mut self, ui: &mut Ui, sub: &mut bool) {
+    fn tools_items(&self) -> Vec<Item> {
         let lang = self.lang();
         let document = self.needs_document();
-        if hinted(
-            ui,
-            lang,
-            lang.menu_tools_xpath(),
-            Some(&crate::xpath_bar::OPEN),
-            document,
-            lang.menu_tools_xpath_hint(),
-        ) {
-            self.xpath.open();
-        }
-        if hinted(
-            ui,
-            lang,
-            lang.menu_tools_compare(),
-            None,
-            document,
-            lang.menu_tools_compare_hint(),
-        ) {
-            let ctx = ui.ctx().clone();
-            self.compare_with(&ctx);
-        }
-        // DIFF-43: the active tab with the one chosen beside it by Ctrl+click.
-        if hinted(
-            ui,
-            lang,
-            lang.menu_tools_compare_tabs(),
-            Some(&keys::COMPARE_TABS),
-            self.why_not_compare_tabs(),
-            lang.menu_tools_compare_tabs_hint(),
-        ) {
-            let ctx = ui.ctx().clone();
-            self.compare_chosen_tabs(&ctx);
-        }
         // The file's history needs a file; whether git has it is told in the window that
         // lists it (DIFF-12).
         let unsaved = document.or_else(|| {
             let saved = self.docs.active().is_some_and(|o| o.doc.path.is_some());
             (!saved).then_some(lang.why_no_file())
         });
-        if hinted(
-            ui,
-            lang,
-            lang.menu_tools_compare_revision(),
+        let settings = &self.settings;
+        let references = Item::submenu(
+            lang.menu_tools_references(),
             None,
-            unsaved,
-            lang.menu_tools_compare_revision_hint(),
-        ) {
-            let ctx = ui.ctx().clone();
-            self.compare_with_revision(&ctx);
-        }
-        if hinted(
-            ui,
-            lang,
-            lang.menu_tools_merge(),
-            None,
-            None,
-            lang.menu_tools_merge_hint(),
-        ) {
-            self.ask_for_merge();
-        }
-        ui.separator();
-        if entry(
-            ui,
-            lang,
-            lang.menu_tools_format(),
-            Some(&keys::FORMAT),
-            document,
-        ) {
-            self.format_document();
-        }
-        if entry(ui, lang, lang.menu_tools_compact(), None, document) {
-            self.compact_document();
-        }
-        if entry(ui, lang, lang.menu_tools_format_options(), None, None) {
-            self.format_dialog = Some(self.settings.format);
-        }
-        ui.separator();
-        submenu(ui, lang.menu_tools_references(), None, sub, |ui| {
-            crate::ref_preview::switches(ui, lang, &mut self.settings);
-            ui.separator();
-            if hinted(
-                ui,
-                lang,
-                lang.menu_tools_rules_files(),
+            vec![
+                Item::switch(
+                    Toggle::References,
+                    lang.switch_references(),
+                    settings.references,
+                    None,
+                    lang.switch_references_hint(),
+                ),
+                Item::Indented(vec![
+                    Item::switch(
+                        Toggle::ReferencePreview,
+                        lang.switch_preview(),
+                        settings.reference_preview,
+                        (!settings.references).then_some(lang.switch_preview_why()),
+                        lang.switch_preview_hint(),
+                    ),
+                    // Greyed out without a reason of its own, as before.
+                    Item::switch(
+                        Toggle::PreviewTree,
+                        lang.switch_preview_tree(),
+                        settings.preview_tree,
+                        (!(settings.references && settings.reference_preview)).then_some(""),
+                        lang.switch_preview_tree_hint(),
+                    ),
+                ]),
+                Item::Separator,
+                Item::hinted(
+                    lang.menu_tools_rules_files(),
+                    None,
+                    None,
+                    lang.menu_tools_rules_files_hint(),
+                    Command::RulesFiles,
+                ),
+            ],
+        );
+        vec![
+            Item::hinted(
+                lang.menu_tools_xpath(),
+                Some(crate::xpath_bar::OPEN),
+                document,
+                lang.menu_tools_xpath_hint(),
+                Command::XPath,
+            ),
+            Item::hinted(
+                lang.menu_tools_compare(),
+                None,
+                document,
+                lang.menu_tools_compare_hint(),
+                Command::Compare,
+            ),
+            // DIFF-43: the active tab with the one chosen beside it by Ctrl+click.
+            Item::hinted(
+                lang.menu_tools_compare_tabs(),
+                Some(keys::COMPARE_TABS),
+                self.why_not_compare_tabs(),
+                lang.menu_tools_compare_tabs_hint(),
+                Command::CompareTabs,
+            ),
+            Item::hinted(
+                lang.menu_tools_compare_revision(),
+                None,
+                unsaved,
+                lang.menu_tools_compare_revision_hint(),
+                Command::CompareRevision,
+            ),
+            Item::hinted(
+                lang.menu_tools_merge(),
                 None,
                 None,
-                lang.menu_tools_rules_files_hint(),
-            ) {
-                self.settings_window.show_section(Section::References);
-            }
-        });
+                lang.menu_tools_merge_hint(),
+                Command::Merge,
+            ),
+            Item::Separator,
+            Item::entry(
+                lang.menu_tools_format(),
+                Some(keys::FORMAT),
+                document,
+                Command::Format,
+            ),
+            Item::entry(lang.menu_tools_compact(), None, document, Command::Compact),
+            Item::entry(
+                lang.menu_tools_format_options(),
+                None,
+                None,
+                Command::FormatOptions,
+            ),
+            Item::Separator,
+            references,
+        ]
     }
 
-    fn help_menu(&mut self, ui: &mut Ui) {
+    fn help_items(&self) -> Vec<Item> {
         let lang = self.lang();
-        if entry(ui, lang, lang.menu_help_guide(), Some(&keys::HELP), None) {
-            self.help.guide = true;
-        }
         let why = self.updates.running().then_some(lang.why_check_running());
-        if entry(ui, lang, lang.menu_help_updates(), None, why) {
-            self.check_for_updates_now(ui.ctx());
+        vec![
+            Item::entry(
+                lang.menu_help_guide(),
+                Some(keys::HELP),
+                None,
+                Command::Guide,
+            ),
+            Item::entry(lang.menu_help_updates(), None, why, Command::Updates),
+            Item::entry(lang.menu_help_about(), None, None, Command::About),
+        ]
+    }
+
+    /// Does what a chosen entry asks (WIN-18).
+    pub(crate) fn run_menu_command(&mut self, ctx: &egui::Context, command: Command) {
+        use crate::bookmarks;
+        match command {
+            Command::New => {
+                self.new_document();
+            }
+            Command::Open => {
+                self.pick_file(ctx);
+            }
+            Command::OpenRecent(path) => {
+                self.open_file(ctx, path);
+            }
+            Command::ClearRecent => {
+                self.settings.recent.clear();
+            }
+            Command::Save => {
+                self.save();
+            }
+            Command::SaveAs => {
+                self.save_as();
+            }
+            Command::SaveAsUtf8 => {
+                self.save_as_utf8(None);
+            }
+            Command::Close => {
+                self.close_tab(ctx);
+            }
+            Command::Settings => {
+                self.settings_window.open();
+            }
+            Command::Quit => {
+                self.request(ctx, Action::Quit);
+            }
+            Command::Undo => {
+                self.undo();
+            }
+            Command::Redo => {
+                self.redo();
+            }
+            Command::Clip(clip) => {
+                let command = match clip {
+                    Clip::Cut => Some(egui::ViewportCommand::RequestCut),
+                    Clip::Copy => Some(egui::ViewportCommand::RequestCopy),
+                    Clip::Paste => Some(egui::ViewportCommand::RequestPaste),
+                    Clip::SelectAll => None,
+                };
+                self.clipboard(ctx, command);
+            }
+            Command::Find => {
+                self.find.open(self.docs.active_mut());
+            }
+            Command::FindNext | Command::FindPrevious => {
+                let direction = if command == Command::FindNext {
+                    find::Direction::Forward
+                } else {
+                    find::Direction::Backward
+                };
+                if let Some(open) = self.docs.active_mut() {
+                    self.find.step(open, direction);
+                }
+            }
+            Command::FindInElement => {
+                if let Some(open) = self.docs.active_mut() {
+                    self.find.open_within(open);
+                }
+            }
+            Command::Replace => {
+                self.find.open_replace();
+            }
+            Command::Element(command) => {
+                self.element_command(command);
+            }
+            Command::ResetLayout => {
+                self.settings.panes = Default::default();
+            }
+            Command::CollapseTree => {
+                if let Some(open) = self.docs.active_mut() {
+                    open.tree.collapse_all(&open.doc);
+                }
+            }
+            Command::Split(side) => {
+                if let Some(open) = self.docs.active_mut() {
+                    open.split_text(side);
+                }
+            }
+            Command::CloseView => {
+                if let Some(open) = self.docs.active_mut() {
+                    open.close_text_view();
+                }
+            }
+            Command::Font => {
+                self.font_dialog = Some(crate::fonts::FontDialog::new(&self.settings.text_font));
+            }
+            Command::SaveThemeCopy => {
+                self.save_theme_copy();
+            }
+            Command::OpenThemesFolder => {
+                self.open_themes_folder();
+            }
+            Command::Switch(toggle, on) => {
+                self.switch(toggle, on);
+            }
+            Command::Choose(Choice::Layout(value)) => {
+                self.settings.layout = value;
+            }
+            Command::Choose(Choice::Theme(value)) => {
+                self.settings.theme = value;
+            }
+            Command::Choose(Choice::Style(value)) => {
+                self.settings.style = value;
+            }
+            Command::DrillUp => {
+                if let Some(open) = self.docs.active_mut() {
+                    crate::nav::drill_up(open);
+                }
+            }
+            Command::DrillDown => {
+                if let Some(open) = self.docs.active_mut() {
+                    crate::nav::drill_down(open);
+                }
+            }
+            Command::GoToReference => {
+                if let Some(open) = self.docs.active_mut() {
+                    crate::ref_preview::go_to_target(open);
+                }
+            }
+            Command::GoToLine => {
+                self.goto.open();
+            }
+            Command::NextTab => {
+                self.switch_tab(false);
+            }
+            Command::PreviousTab => {
+                self.switch_tab(true);
+            }
+            Command::Bookmark(mark) => {
+                if let Some(open) = self.docs.active_mut() {
+                    match mark {
+                        Mark::Toggle => bookmarks::toggle(open),
+                        Mark::Next => bookmarks::step(open, true),
+                        Mark::Previous => bookmarks::step(open, false),
+                        Mark::Clear => bookmarks::clear(open),
+                    }
+                }
+            }
+            Command::XPath => {
+                self.xpath.open();
+            }
+            Command::Compare => {
+                self.compare_with(ctx);
+            }
+            Command::CompareTabs => {
+                self.compare_chosen_tabs(ctx);
+            }
+            Command::CompareRevision => {
+                self.compare_with_revision(ctx);
+            }
+            Command::Merge => {
+                self.ask_for_merge();
+            }
+            Command::Format => {
+                self.format_document();
+            }
+            Command::Compact => {
+                self.compact_document();
+            }
+            Command::FormatOptions => {
+                self.format_dialog = Some(self.settings.format);
+            }
+            Command::RulesFiles => {
+                self.settings_window.show_section(Section::References);
+            }
+            Command::Guide => {
+                self.help.guide = true;
+            }
+            Command::Updates => {
+                self.check_for_updates_now(ctx);
+            }
+            Command::About => {
+                self.help.about.open = true;
+            }
         }
-        if entry(ui, lang, lang.menu_help_about(), None, None) {
-            self.help.about.open = true;
+    }
+
+    /// A switch of a menu is set to `on`.
+    fn switch(&mut self, toggle: Toggle, on: bool) {
+        match toggle {
+            Toggle::Attributes => {
+                // A view setting: for every tab.
+                for open in self.docs.iter_mut() {
+                    open.tree.set_attributes(on);
+                }
+                self.settings.tree_attributes = on;
+            }
+            Toggle::ExpandOnClick => self.settings.expand_on_text_click = on,
+            Toggle::Grid => self.settings.show_grid(on),
+            Toggle::Diagram => self.settings.show_diagram(on),
+            Toggle::CellPane => self.settings.cell_pane = on,
+            Toggle::Wrap => self.toggle_wrap(),
+            Toggle::Formatted => self.toggle_formatted(),
+            Toggle::Toolbar => self.settings.toolbar = on,
+            Toggle::References => self.settings.references = on,
+            Toggle::ReferencePreview => self.settings.reference_preview = on,
+            Toggle::PreviewTree => self.settings.preview_tree = on,
+        }
+    }
+
+    /// Runs `command` on the selected element as its tree row does. The tree shows the row
+    /// and gets the arrow keys.
+    fn element_command(&mut self, command: TreeCommand) {
+        let Some(id) = self.selected_element() else {
+            return;
+        };
+        if let Some(open) = self.docs.active_mut() {
+            open.tree.reveal(&open.doc, id);
+            open.keys = Pane::Tree;
+            tree::run(open, xml_atlas_engine::tree::Row::Node(id), command);
         }
     }
 
@@ -841,6 +1043,144 @@ impl App {
         } else {
             open.rules().is_none().then_some(lang.why_no_rules())
         }
+    }
+}
+
+/// What drawing the items found out.
+#[derive(Default)]
+struct Shown {
+    chosen: Option<Command>,
+    /// An entry of a list was chosen: the menu it is in closes once the submenu is drawn.
+    close: bool,
+}
+
+/// Draws `items` in a menu with egui, and gives the command that was chosen. `has_keys` is set
+/// while a submenu is open or its name has the keyboard.
+pub(super) fn show(
+    ui: &mut Ui,
+    lang: Lang,
+    items: &[Item],
+    has_keys: &mut bool,
+) -> Option<Command> {
+    let mut shown = Shown::default();
+    draw(ui, lang, items, has_keys, &mut shown);
+    shown.chosen
+}
+
+fn draw(ui: &mut Ui, lang: Lang, items: &[Item], has_keys: &mut bool, shown: &mut Shown) {
+    for item in items {
+        match item {
+            Item::Separator => {
+                ui.separator();
+            }
+            Item::Entry {
+                label,
+                key,
+                why,
+                hint,
+                command,
+            } => {
+                if hinted(ui, lang, label, key.as_ref(), *why, hint) {
+                    shown.chosen = Some(command.clone());
+                }
+            }
+            Item::Switch {
+                toggle,
+                label,
+                key,
+                on,
+                why,
+                hint,
+            } => {
+                let mut value = *on;
+                let enabled = why.is_none();
+                let check = match key {
+                    Some(key) => {
+                        let key = keys::text(ui.ctx(), lang, key);
+                        ui.add_enabled(
+                            enabled,
+                            egui::Checkbox::new(
+                                &mut value,
+                                (
+                                    label.as_ref(),
+                                    egui::Atom::grow(),
+                                    RichText::new(key).weak(),
+                                ),
+                            ),
+                        )
+                    }
+                    None => {
+                        ui.add_enabled(enabled, egui::Checkbox::new(&mut value, label.as_ref()))
+                    }
+                };
+                // A reason that is empty greys the switch out and says nothing.
+                let check = match why {
+                    Some(why) if !why.is_empty() => check.on_disabled_hover_text(*why),
+                    _ => check,
+                };
+                let check = if hint.is_empty() {
+                    check
+                } else {
+                    check.on_hover_text(*hint)
+                };
+                if check.changed() | flip(&check, &mut value) {
+                    shown.chosen = Some(Command::Switch(*toggle, value));
+                }
+            }
+            Item::Choice {
+                choice,
+                label,
+                selected,
+            } => {
+                let radio = ui.radio(*selected, label.as_ref());
+                if radio.picked() && !*selected {
+                    shown.chosen = Some(Command::Choose(choice.clone()));
+                }
+            }
+            Item::Pick {
+                label,
+                detail,
+                hover,
+                command,
+            } => {
+                let response = match detail {
+                    Some(detail) => ui.add(
+                        egui::Button::new((RichText::new(label), RichText::new(detail).weak()))
+                            .wrap_mode(egui::TextWrapMode::Extend),
+                    ),
+                    None => ui.button(label),
+                };
+                let response = match hover {
+                    Some(hover) => response.on_hover_text(hover),
+                    None => response,
+                };
+                if response.picked() {
+                    shown.chosen = Some(command.clone());
+                    shown.close = true;
+                }
+            }
+            Item::Submenu { label, why, items } => {
+                submenu(ui, label, *why, has_keys, |ui| {
+                    draw(ui, lang, items, &mut false, shown);
+                });
+                if std::mem::take(&mut shown.close) {
+                    ui.close();
+                }
+            }
+            Item::Indented(items) => {
+                ui.indent("menu-indent", |ui| draw(ui, lang, items, has_keys, shown));
+            }
+        }
+    }
+}
+
+/// The name of a side of a split (TEXT-28).
+fn split_label(lang: Lang, side: SplitSide) -> &'static str {
+    match side {
+        SplitSide::Up => lang.menu_split_up(),
+        SplitSide::Down => lang.menu_split_down(),
+        SplitSide::Left => lang.menu_split_left(),
+        SplitSide::Right => lang.menu_split_right(),
     }
 }
 
@@ -906,13 +1246,7 @@ fn split_entries(ui: &mut Ui, lang: Lang, open: Option<&Open>, close: bool) -> O
     let full = (count >= split_view::MAX_VIEWS).then_some(lang.why_four_views());
     let mut asked = None;
     for side in SplitSide::ALL {
-        let label = match side {
-            SplitSide::Up => lang.menu_split_up(),
-            SplitSide::Down => lang.menu_split_down(),
-            SplitSide::Left => lang.menu_split_left(),
-            SplitSide::Right => lang.menu_split_right(),
-        };
-        if entry(ui, lang, label, None, full) {
+        if entry(ui, lang, split_label(lang, side), None, full) {
             asked = Some(TextAction::Split(side));
         }
     }
@@ -1601,5 +1935,267 @@ mod tests {
                 "held for {held} frames: {shown:?}"
             );
         }
+    }
+    /// The names the items show at their own level: a group drawn one step in shows its
+    /// items among the others, and a separator has none.
+    fn names_of(items: &[Item]) -> Vec<String> {
+        let mut out = Vec::new();
+        for item in items {
+            match item {
+                Item::Indented(inner) => out.extend(names_of(inner)),
+                other => out.extend(other.label().map(str::to_owned)),
+            }
+        }
+        out
+    }
+
+    /// WIN-18: what the window's menus draw is what the data holds. In each language, with
+    /// and without a document, each menu shows its items by name in the data's order, each
+    /// with its key, and each submenu its own items. The system's menu on macOS is drawn
+    /// from the same data.
+    #[test]
+    fn the_menus_draw_what_the_data_holds() {
+        let languages = [
+            LanguageChoice::English,
+            LanguageChoice::German,
+            LanguageChoice::French,
+            LanguageChoice::Spanish,
+            LanguageChoice::Japanese,
+        ];
+        for language in languages {
+            for document in [false, true] {
+                for menu in Menu::ALL {
+                    let mut bar = if document {
+                        with_document()
+                    } else {
+                        Bar::new()
+                    };
+                    bar.app.settings.language = language;
+                    bar.settle();
+                    let lang = bar.app.lang();
+                    let names = [
+                        lang.menu_file(),
+                        lang.menu_edit(),
+                        lang.menu_view(),
+                        lang.menu_navigate(),
+                        lang.menu_tools(),
+                        lang.menu_help(),
+                    ];
+                    let what = format!(
+                        "{language:?}, document {document}, {}",
+                        names[menu as usize]
+                    );
+                    let items = bar.app.menu_items(menu);
+                    bar.click(names[menu as usize]);
+                    let below = bar.at(names[5]).y + 10.0;
+                    let mut shown: Vec<&(String, Rect)> = bar
+                        .texts
+                        .iter()
+                        .filter(|(t, r)| r.center().y > below && !is_key(t))
+                        .collect();
+                    shown.sort_by(|a, b| a.1.top().total_cmp(&b.1.top()));
+                    let shown: Vec<&str> = shown.iter().map(|(t, _)| t.as_str()).collect();
+                    assert_eq!(shown, names_of(&items), "{what}");
+                    // The keys are the data's.
+                    for item in &items {
+                        if let Some(key) = item.key() {
+                            let text = keys::text(&bar.ctx, lang, &key);
+                            assert!(bar.shows(&text), "{what}: {text} for {:?}", item.label());
+                        }
+                    }
+                    // Each submenu holds its items, the next level too.
+                    for sub in items.iter().filter(|i| matches!(i, Item::Submenu { .. })) {
+                        let name = sub.label().unwrap();
+                        let mut bar = if document {
+                            with_document()
+                        } else {
+                            Bar::new()
+                        };
+                        bar.app.settings.language = language;
+                        bar.settle();
+                        bar.click(names[menu as usize]);
+                        if matches!(sub, Item::Submenu { why: Some(_), .. }) {
+                            continue;
+                        }
+                        bar.point_at(name);
+                        for inner in names_of(sub.children()) {
+                            assert!(
+                                bar.shows(&inner),
+                                "{what} > {name}: {inner:?} in {:?}",
+                                bar.names()
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+    /// One frame of the items of Tools > References drawn in a window of their own, with the
+    /// events; the command that was chosen is done, and where `label` is drawn is given.
+    fn references_frame(
+        ctx: &egui::Context,
+        app: &mut App,
+        events: Vec<Event>,
+        label: &str,
+    ) -> Option<Pos2> {
+        let tools = app.menu_items(Menu::Tools);
+        let items: Vec<Item> = tools
+            .into_iter()
+            .find(|i| matches!(i, Item::Submenu { .. }))
+            .map(|i| i.children().to_vec())
+            .expect("Tools has References");
+        let input = egui::RawInput {
+            events,
+            ..Default::default()
+        };
+        let mut chosen = None;
+        let mut out = ctx.run_ui(input, |ui| {
+            chosen = show(ui, Lang::En, &items, &mut false);
+        });
+        out.textures_delta.clear();
+        let mut at = None;
+        for clipped in &out.shapes {
+            if let egui::Shape::Text(t) = &clipped.shape
+                && t.galley.text() == label
+            {
+                at = Some(t.pos + t.galley.rect.center().to_vec2());
+            }
+        }
+        if let Some(command) = chosen {
+            app.run_menu_command(ctx, command);
+        }
+        at
+    }
+
+    /// REF-12: a click on Resolve references turns references on; until then a click on the
+    /// preview's own switch under it does nothing.
+    #[test]
+    fn the_preview_switch_waits_for_resolve_references() {
+        let mut bar = Bar::new();
+        let ctx = bar.ctx.clone();
+        let click = |app: &mut App, label: &str| {
+            references_frame(&ctx, app, Vec::new(), label);
+            let pos = references_frame(&ctx, app, Vec::new(), label).expect("the switch is drawn");
+            for pressed in [true, false] {
+                let button = Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                };
+                references_frame(&ctx, app, vec![Event::PointerMoved(pos), button], label);
+            }
+        };
+        let settings = |bar: &Bar| bar.app.settings.clone();
+        click(&mut bar.app, "Preview with references resolved");
+        assert!(!settings(&bar).reference_preview);
+        click(&mut bar.app, "Resolve references");
+        assert!(settings(&bar).references && !settings(&bar).shows_preview());
+        click(&mut bar.app, "Preview with references resolved");
+        assert!(settings(&bar).shows_preview());
+    }
+
+    /// WIN-18: the data says how each switch and choice stands, and a command sets it.
+    #[test]
+    fn switches_and_choices_say_how_they_stand() {
+        use crate::menu_model::{Choice, Command, Toggle};
+        let mut bar = with_document();
+        let state = |bar: &Bar, toggle: Toggle| {
+            let items = bar.app.menu_items(Menu::View);
+            items
+                .iter()
+                .chain(bar.app.menu_items(Menu::Tools).iter())
+                .find_map(|i| match i {
+                    Item::Switch { toggle: t, on, .. } if *t == toggle => Some(*on),
+                    _ => None,
+                })
+        };
+        let ctx = bar.ctx.clone();
+        for on in [true, false] {
+            bar.app
+                .run_menu_command(&ctx, Command::Switch(Toggle::Toolbar, on));
+            assert_eq!(state(&bar, Toggle::Toolbar), Some(on));
+            bar.app
+                .run_menu_command(&ctx, Command::Switch(Toggle::Grid, on));
+            assert_eq!(state(&bar, Toggle::Grid), Some(on));
+        }
+        let styles = |bar: &Bar| -> Vec<(Style, bool)> {
+            bar.app
+                .menu_items(Menu::View)
+                .iter()
+                .filter(|i| matches!(i, Item::Submenu { .. }))
+                .flat_map(|i| i.children().to_vec())
+                .filter_map(|i| match i {
+                    Item::Choice {
+                        choice: Choice::Style(s),
+                        selected,
+                        ..
+                    } => Some((s, selected)),
+                    _ => None,
+                })
+                .collect()
+        };
+        for style in Style::BUILT_IN {
+            bar.app
+                .run_menu_command(&ctx, Command::Choose(Choice::Style(style.clone())));
+            let now = styles(&bar);
+            assert_eq!(now.len(), Style::BUILT_IN.len());
+            // Exactly the chosen one is marked.
+            assert_eq!(
+                now.iter()
+                    .filter(|(_, on)| *on)
+                    .map(|(s, _)| s)
+                    .collect::<Vec<_>>(),
+                vec![&style]
+            );
+        }
+    }
+    /// `cargo test --release -p xml-atlas menu_cost -- --ignored --nocapture`
+    #[test]
+    #[ignore = "measures"]
+    #[allow(clippy::print_stdout)]
+    fn menu_cost() {
+        let median = |mut times: Vec<std::time::Duration>| {
+            times.sort();
+            times[times.len() / 2]
+        };
+        let mut bar = with_document();
+        let frames = |bar: &mut Bar| {
+            median(
+                (0..200)
+                    .map(|_| {
+                        let started = std::time::Instant::now();
+                        bar.frame(Vec::new());
+                        started.elapsed()
+                    })
+                    .collect(),
+            )
+        };
+        println!("frame, menus closed: {:?}", frames(&mut bar));
+        for name in ["File", "View", "Tools"] {
+            bar.click(name);
+            println!("frame, {name} open: {:?}", frames(&mut bar));
+            bar.click(name);
+        }
+    }
+
+    /// Building the items of all six menus, which the system's menu on macOS does when
+    /// something changes (WIN-18).
+    #[test]
+    #[ignore = "measures"]
+    #[allow(clippy::print_stdout)]
+    fn menu_items_cost() {
+        let bar = with_document();
+        let mut times: Vec<_> = (0..500)
+            .map(|_| {
+                let started = std::time::Instant::now();
+                for menu in Menu::ALL {
+                    std::hint::black_box(bar.app.menu_items(menu));
+                }
+                started.elapsed()
+            })
+            .collect();
+        times.sort();
+        println!("all six menus built: {:?}", times[times.len() / 2]);
     }
 }
