@@ -21,6 +21,7 @@ key_right = "Droite"
 # Barre de menus
 menu_file = "Fichier"
 menu_file_new = "Nouveau"
+menu_file_new_json = "Nouveau JSON"
 menu_file_open = "Ouvrir…"
 menu_file_recent = "Fichiers récents"
 menu_file_recent_clear = "Effacer la liste"

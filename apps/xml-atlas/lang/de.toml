@@ -22,6 +22,7 @@ key_right = "Pfeil rechts"
 # The menu bar (WIN-14).
 menu_file = "Datei"
 menu_file_new = "Neu"
+menu_file_new_json = "Neu: JSON"
 menu_file_open = "Öffnen…"
 menu_file_recent = "Zuletzt geöffnet"
 menu_file_recent_clear = "Liste leeren"

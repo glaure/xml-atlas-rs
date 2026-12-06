@@ -648,6 +648,13 @@ impl Document {
         Self::from_bytes(src.into_bytes())
     }
 
+    /// A new, untitled JSON document (DATA-15): an empty object, with this system's line
+    /// endings. It has no path, so saving asks for a name.
+    pub fn untitled_json() -> Self {
+        let newline = if cfg!(windows) { "\r\n" } else { "\n" };
+        Self::from_bytes_as(DocKind::Json, format!("{{}}{newline}").into_bytes())
+    }
+
     pub fn line_count(&self) -> usize {
         self.line_starts.len()
     }
@@ -1182,6 +1189,32 @@ mod tests {
         assert_eq!(doc.index.name(&doc.src, root), b"root");
         let newline: &[u8] = if cfg!(windows) { b"\r\n" } else { b"\n" };
         assert!(doc.src.ends_with(&[b"<root/>", newline].concat()));
+    }
+
+    /// File > New JSON (DATA-15): an empty object, JSON by kind, nothing to save yet.
+    #[test]
+    fn untitled_json_document() {
+        let doc = Document::untitled_json();
+        assert_eq!(doc.kind, DocKind::Json);
+        assert!(doc.path.is_none());
+        assert!(!doc.is_modified());
+        assert!(doc.problems().is_empty());
+        let newline: &[u8] = if cfg!(windows) { b"\r\n" } else { b"\n" };
+        assert_eq!(&*doc.src, &[b"{}", newline].concat()[..]);
+    }
+
+    /// DATA-2: a byte order mark, CRLF line endings and non-ASCII text come back as they
+    /// were after an edit elsewhere in a JSON file.
+    #[test]
+    fn json_keeps_its_bom_line_endings_and_text() {
+        let file = "\u{FEFF}{\r\n  \"name\": \"Müller – 日本\",\r\n  \"n\": 1\r\n}\r\n";
+        let mut doc = Document::from_bytes_as(DocKind::Json, file.as_bytes().to_vec());
+        assert!(doc.problems().is_empty());
+        let at = doc.src.iter().position(|&b| b == b'1').unwrap();
+        doc.apply(Edit::new(StepName::Other("Type".into())).replace(at..at + 1, "2"))
+            .unwrap();
+        let saved = doc.encoded().unwrap().into_owned();
+        assert_eq!(saved, file.replace("\"n\": 1", "\"n\": 2").as_bytes());
     }
 
     /// The text of another document is not converted again, whatever it declares.

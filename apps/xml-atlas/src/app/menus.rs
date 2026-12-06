@@ -7,10 +7,10 @@
 use std::borrow::Cow;
 
 use egui::{KeyboardShortcut, RichText, Ui};
-use xml_atlas_engine::DocKind;
 use xml_atlas_engine::command::Direction;
 use xml_atlas_engine::find;
 use xml_atlas_engine::xml::{NONE, NodeId, NodeKind, ROOT};
+use xml_atlas_engine::{DocKind, Document};
 
 use super::{Action, App, Open, Pane};
 use crate::keys;
@@ -120,6 +120,7 @@ impl App {
         let no_tab = self.docs.is_empty().then_some(lang.why_no_document());
         vec![
             Item::entry(lang.menu_file_new(), Some(keys::NEW), None, Command::New),
+            Item::entry(lang.menu_file_new_json(), None, None, Command::NewJson),
             Item::entry(lang.menu_file_open(), Some(keys::OPEN), None, Command::Open),
             self.recent_item(),
             Item::Separator,
@@ -873,6 +874,9 @@ impl App {
             Command::New => {
                 self.new_document();
             }
+            Command::NewJson => {
+                self.add_document(Document::untitled_json());
+            }
             Command::Open => {
                 self.pick_file(ctx);
             }
@@ -1395,6 +1399,7 @@ fn submenu(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::tab_name;
     use crate::lang::LanguageChoice;
     use crate::settings::Settings;
     use egui::{Event, Pos2, Rect};
@@ -1597,6 +1602,7 @@ mod tests {
                 "File",
                 &[
                     "New",
+                    "New JSON",
                     "Open…",
                     "Open Recent",
                     "Save",
@@ -2823,6 +2829,30 @@ text = false
         bar.app.add_document(doc);
         bar.settle();
         bar
+    }
+
+    /// DATA-15: File > New JSON opens an empty object in a tab called `Untitled.json`, and
+    /// XPath and Compare are greyed for it (DATA-12).
+    #[test]
+    fn new_json_opens_an_untitled_json_tab() {
+        let mut bar = Bar::new();
+        let ctx = bar.ctx.clone();
+        bar.app.run_menu_command(&ctx, Command::NewJson);
+        bar.settle();
+        let open = bar.app.docs.active().unwrap();
+        assert_eq!(open.doc.kind, DocKind::Json);
+        assert_eq!(
+            tab_name(open, bar.app.lang()).as_deref(),
+            Some("Untitled.json")
+        );
+        let tools = bar.app.tools_items();
+        let greyed = tools
+            .iter()
+            .filter(|i| {
+                matches!(i, Item::Entry { why: Some(w), .. } if *w == bar.app.lang().why_xml_only())
+            })
+            .count();
+        assert!(greyed >= 2, "XPath and Compare are off for JSON");
     }
 
     /// DATA-6: a JSON document shows its values in the tree, with their names and counts, and

@@ -132,6 +132,7 @@ pub enum Mark {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Command {
     New,
+    NewJson,
     Open,
     OpenRecent(PathBuf),
     ClearRecent,
