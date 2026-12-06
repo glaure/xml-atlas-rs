@@ -324,6 +324,28 @@ How the views are laid out, and how the window looks.
   reference target is greyed out while references are off or the file has no rules; whether
   the selection is a reference is said when it is chosen. The arrow keys move along the
   bar and into and out of the submenus (#167).
+- **WIN-19** `[planned]` Every view has a small ✕, always shown, in the corner of its header,
+  and closing a view is the same as switching it off in View (owner, 2026-12-06; D38, item 6).
+  - **Which views:** the tree, the text, the grid, the cell pane, the diagram, the reference
+    preview and its tree (REF-5, REF-10), the problems list (OPEN-13) and the XPath results
+    (XP-4). The text's own views already have a ✕ when there are several (TEXT-32); that one
+    stays, and closes one view of the split, not the text.
+  - **One switch.** The ✕ and the entry in View set the same setting, so they cannot differ:
+    the ✕ unchecks the entry, and checking the entry brings the view back where it was, with
+    the size it had. The setting is remembered (WIN-3).
+  - **New entries.** View gets *Tree*, *Text* and *Problems*, next to Grid, Diagram and Cell
+    pane. The XPath results come back with the next query, as they do now (XP-4). The preview
+    and its tree are in Tools > References today and are listed in View as well.
+  - **Cannot all go.** The text and the tree stay while the other is gone: closing one of
+    the two greys the ✕ of the other and says why on hover. A document always has one of
+    them to show.
+  - **Closed problems.** With the problems list closed the status bar still shows the first
+    error (OPEN-13); a click on it opens the list again and goes to that problem.
+  - **Keys and accessibility.** The ✕ has a tooltip with the view's name (*Close Grid*), in
+    the window's language (LANG-1), and takes the keyboard like any button. Arrow keys go
+    to a view that is shown, as when it is switched off in View today (WIN-1).
+  - **Cost.** A closed view costs nothing per frame, as one switched off in View does today
+    (rule 2 of AGENTS.md).
 
 ## Acceptance tests
 
@@ -353,6 +375,12 @@ How the views are laid out, and how the window looks.
   --window --root DIR` (D54); ask it to rename an element in the open file: the tab shows it renamed and
   selected, Ctrl+Z undoes it. Ask it to close the tab: refused while there are unsaved
   changes. Turn the setting off: `agent.json` is gone and the agent is told to turn it on.
+- Click the ✕ of the grid: the grid and its cell pane are gone and View > Grid is unchecked.
+  Check View > Grid: it is back with the height it had. Quit, start again: as left.
+- Close the text: the tree stays and its ✕ is greyed out, with the reason on hover. View >
+  Text brings the text back. Do the same with the tree.
+- Close the problems list of a file with errors: the status bar still shows the first error,
+  and a click on it opens the list and selects that problem.
 - Turn off View > Toolbar, quit and start again: no toolbar. Turn it on: click a grid row,
   then Drill Up and Drill Down on the toolbar: the selection goes to the parent and back.
   Select text, Copy and Paste on the toolbar: pasted at the cursor.
@@ -395,6 +423,10 @@ How the views are laid out, and how the window looks.
   colours, and a native look. A softer Light first; then a style next to the light/dark
   mode, Native as one style, theme files edited in a text editor (WIN-7 to WIN-10). The
   macOS menu bar at the top of the screen later, as its own decision. (Owner, 2026-11-17.)
+- A close ✕ on every view (WIN-19), always shown, not only on hover. The text and the tree
+  cannot both be closed. The problems list may be closed, and the status bar's first error
+  opens it again; D38's *cannot be closed* is changed. The find, XPath and Go to line bars
+  stay as they are. (Owner, 2026-12-06.)
 
 ## Questions
 
