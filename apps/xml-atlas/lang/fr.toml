@@ -527,7 +527,7 @@ editor_in_contexts = "Dans contexts {{ }}"
 count_errors = { one = "{count} erreur", other = "{count} erreurs", many = "{count} erreurs" }
 count_warnings = { one = "{count} avertissement", other = "{count} avertissements", many = "{count} avertissements" }
 
-welcome_drop = "Déposez un fichier XML ici ou appuyez sur {key}"
+welcome_drop = "Déposez un fichier XML, JSON ou TOML ici ou appuyez sur {key}"
 tabs_untitled = "sans titre"
 status_loading_stopped = "chargement arrêté"
 
@@ -967,8 +967,7 @@ tool_compare_tabs = "Comparer les onglets"
 tab_compare_with = "Comparer avec"
 why_choose_two_tabs = "Choisissez un second onglet par Ctrl+clic"
 why_not_comparable_tab = "Une comparaison ou une fusion ne peut pas être comparée"
-why_kinds_differ = "Les deux onglets ne sont pas du même type : XML et JSON ne se comparent pas"
-why_toml_not_compared = "Les documents TOML ne se comparent pas encore"
+why_kinds_differ = "Les deux onglets sont de types différents : seuls des documents du même type sont comparés"
 why_toml_no_format = "TOML n'a pas de mise en forme : chaque commentaire et chaque ligne vide reste à sa place"
 why_no_other_tab = "Aucun autre document n’est ouvert"
 why_no_document_here = "Une comparaison n’a pas de document à elle"

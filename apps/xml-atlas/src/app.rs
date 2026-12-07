@@ -1477,9 +1477,7 @@ impl App {
     /// Why *Compare tabs* cannot be used now (DIFF-43); `None` when it can.
     pub(crate) fn why_not_compare_tabs(&self) -> Option<&'static str> {
         let lang = self.lang();
-        if self.docs.active().is_some_and(|o| !o.doc.kind.compares()) {
-            Some(lang.why_toml_not_compared())
-        } else if self.docs.active().is_some_and(|o| !comparable(o)) {
+        if self.docs.active().is_some_and(|o| !comparable(o)) {
             Some(lang.why_not_comparable_tab())
         } else if self.docs.active().zip(self.chosen).is_some_and(|(a, id)| {
             self.docs
@@ -4133,7 +4131,7 @@ pub(crate) fn fresh_id(name: &str) -> egui::Id {
 /// Whether `open` can be one side of a comparison of two tabs: a document's own tab, read
 /// (DIFF-43). Not a comparison or a merge.
 pub(crate) fn comparable(open: &Open) -> bool {
-    open.pair.is_none() && open.merge.is_none() && open.doc.kind.compares()
+    open.pair.is_none() && open.merge.is_none()
 }
 
 /// Reads a comparison's result when it is there, follows the tabs it compares, and steps

@@ -465,7 +465,7 @@ impl Compare {
     /// language; `None` when the button is on.
     fn why_not(&self, lang: Lang, all: bool) -> Option<String> {
         let error = |e: MergeError| crate::engine_words::merge_error(lang, &e);
-        if self.left.doc.kind == DocKind::Json {
+        if self.left.doc.kind.is_data() {
             // Taking a difference and merging are for XML in step 1 (DATA-22).
             Some(lang.why_xml_only().to_owned())
         } else if self.pending.is_some() {
@@ -508,7 +508,8 @@ impl Compare {
         );
         let (options, ctx) = (self.options, ctx.clone());
         let kind = self.left.doc.kind;
-        let json = (kind == DocKind::Json)
+        let data = kind
+            .is_data()
             .then(|| (self.left.doc.copy_unnamed(), self.right.doc.copy_unnamed()));
         std::thread::spawn(move || {
             let documents: Vec<_> = texts
@@ -526,8 +527,8 @@ impl Compare {
             };
             let (ls, li) = new(Side::Left).unwrap_or((&ls, &li));
             let (rs, ri) = new(Side::Right).unwrap_or((&rs, &ri));
-            let result = match &json {
-                // The values are compared from the documents themselves (DATA-19).
+            let result = match &data {
+                // The values are compared from the documents themselves (DATA-19, DATA-23).
                 Some((l, r)) => {
                     fn pick<'a>(
                         documents: &'a [(Side, Box<Document>, u64)],
@@ -1150,6 +1151,58 @@ mod tests {
         assert!(c.pending.is_none());
         assert!(c.result.is_equal());
         assert!(c.right.diff_marks.is_empty());
+    }
+
+    /// DATA-23: two TOML documents in the compare view: F8 marks both sides, a selection
+    /// finds its match in another layout, taking is off, and typing compares again.
+    #[test]
+    fn toml_is_compared_in_the_view() {
+        let side = |s: &str| Document::from_bytes_as(DocKind::Toml, s.as_bytes().to_vec());
+        let left = side("# a\r\n[server]\r\nport = 80\r\nname = \"é\"\r\n");
+        let right = side("server.name = 'é'\r\nserver.port = 81\r\n");
+        let result = compare(&left, &right, &DiffOptions::default());
+        let built = Built {
+            left,
+            right,
+            result,
+        };
+        let mut c = Compare::new(built, "a.toml".into(), "b.toml".into(), target());
+        let lines: Vec<_> = c.result.differences.iter().map(|d| d.to_string()).collect();
+        assert_eq!(lines, [r#"~ server.port: "80" -> "81""#]);
+        c.step(1);
+        let marked = |open: &Open| {
+            let mark = open.mark.clone().expect("a mark");
+            open.doc.src[mark.start as usize..mark.end as usize].to_vec()
+        };
+        assert_eq!(marked(&c.left), b"port = 80");
+        assert_eq!(marked(&c.right), b"server.port = 81");
+        let line = |open: &Open, text: &str| {
+            let at = open
+                .doc
+                .src
+                .windows(text.len())
+                .position(|w| w == text.as_bytes());
+            open.doc.index.innermost_at(at.expect("the line") as u64)
+        };
+        let name = line(&c.left, "name");
+        c.left.select(name);
+        c.follow_tree(Side::Left);
+        assert_eq!(c.right.selected, Some(line(&c.right, "server.name")));
+        assert_eq!(
+            c.why_not(Lang::En, false).as_deref(),
+            Some(Lang::En.why_xml_only())
+        );
+        let ctx = egui::Context::default();
+        let same = b"[server]\nport = 80\nname = '\xc3\xa9'\n".to_vec();
+        c.compare_again(&ctx, vec![(Side::Right, Arc::new(same), 1)]);
+        for _ in 0..500 {
+            c.poll_again(&ctx);
+            if c.pending.is_none() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(c.pending.is_none() && c.result.is_equal());
     }
 
     /// DATA-18: a JSON document and an XML one are not compared.
