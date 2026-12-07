@@ -2631,6 +2631,10 @@ mod tests {
 
     /// WIN-18: the app makes the system's menu once, hands it what the menus hold, shows it
     /// again only when that changed, and does the command of an entry chosen in it.
+    ///
+    /// Not on macOS: it looks into the stand-in for the system's menu, and the real one can
+    /// only be made on the main thread, which a test does not run on.
+    #[cfg(not(target_os = "macos"))]
     #[test]
     fn the_app_hands_the_menus_to_the_system_and_does_what_is_chosen() {
         use crate::menu_model::Toggle;
