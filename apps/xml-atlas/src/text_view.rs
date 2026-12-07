@@ -15,7 +15,7 @@ use xml_atlas_engine::diff::Change;
 use xml_atlas_engine::problems::Problem;
 use xml_atlas_engine::text::{self, Selection, TextEdit};
 use xml_atlas_engine::wrap::{RowPos, Wrap};
-use xml_atlas_engine::{Document, FormatOptions};
+use xml_atlas_engine::{DocKind, Document, FormatOptions};
 
 use crate::app::{Note, Open};
 use crate::compare_view::Mark;
@@ -348,18 +348,25 @@ pub fn show(
             };
             let line = line.replace('\t', &" ".repeat(TAB_WIDTH));
             // A JSON string never spans lines: every line starts outside one (DATA-6).
-            let json = doc.kind == xml_atlas_engine::DocKind::Json;
-            let state = carry.unwrap_or_else(|| match json {
-                true => highlight::State::Text,
-                false => highlight::state_at(&doc.index, &doc.src, start),
+            let kind = doc.kind;
+            let state = carry.unwrap_or_else(|| match kind {
+                DocKind::Json => highlight::State::Text,
+                DocKind::Toml => highlight::toml_state_at(&doc.index, &doc.src, start),
+                DocKind::Xml => highlight::state_at(&doc.index, &doc.src, start),
             });
-            let (job, end) = match json {
-                true => highlight::json_line_job(&line, &font, &theme.syntax, state),
-                false => line_job(&line, &font, &theme.syntax, state),
+            let (job, end) = match kind {
+                DocKind::Json => highlight::json_line_job(&line, &font, &theme.syntax, state),
+                DocKind::Toml => highlight::toml_line_job(&line, &font, &theme.syntax, state),
+                DocKind::Xml => line_job(&line, &font, &theme.syntax, state),
             };
-            let end = match (row.last, json) {
-                (true, true) => highlight::State::Text,
-                (true, false) => after_line_break(end),
+            let end = match (row.last, kind) {
+                (true, DocKind::Json) => highlight::State::Text,
+                // A one-line string does not go on after its line.
+                (true, DocKind::Toml) => match end {
+                    highlight::State::Value(_) => highlight::State::Text,
+                    end => end,
+                },
+                (true, DocKind::Xml) => after_line_break(end),
                 (false, _) => end,
             };
             carry = (long.is_none() && pre.is_none()).then_some(end);

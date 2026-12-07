@@ -1,4 +1,4 @@
-//! The kinds of document (D57, DATA-1): XML, and JSON as the second.
+//! The kinds of document (D57, DATA-1): XML, JSON and TOML.
 
 use std::path::Path;
 
@@ -6,6 +6,10 @@ use xml_atlas_xml::Index;
 
 /// File names that open as JSON, as the end of the name, in any letter case.
 const JSON_ENDINGS: &[&str] = &[".json", ".geojson", ".jsonld", ".webmanifest"];
+
+/// The same for TOML, and the one file named by its whole name.
+const TOML_ENDINGS: &[&str] = &[".toml"];
+const TOML_NAMES: &[&str] = &["cargo.lock"];
 
 /// What a document is. It says which reader indexes the text and which Format applies. It is
 /// found from the file's name (DATA-1), never from the content.
@@ -15,6 +19,8 @@ pub enum DocKind {
     Xml,
     /// Strict JSON (DATA-4).
     Json,
+    /// TOML 1.0 (DATA-5).
+    Toml,
 }
 
 impl std::fmt::Display for DocKind {
@@ -22,6 +28,7 @@ impl std::fmt::Display for DocKind {
         f.write_str(match self {
             Self::Xml => "XML",
             Self::Json => "JSON",
+            Self::Toml => "TOML",
         })
     }
 }
@@ -35,9 +42,23 @@ impl DocKind {
         let name = name.to_ascii_lowercase();
         if JSON_ENDINGS.iter().any(|ending| name.ends_with(ending)) {
             Self::Json
+        } else if TOML_ENDINGS.iter().any(|ending| name.ends_with(ending))
+            || TOML_NAMES.contains(&name.as_str())
+        {
+            Self::Toml
         } else {
             Self::Xml
         }
+    }
+
+    /// Whether this is data, not markup: JSON or TOML. Their nodes are values, not elements.
+    pub fn is_data(self) -> bool {
+        self != Self::Xml
+    }
+
+    /// Whether documents of this kind are compared (DATA-18). TOML's comparison is not built.
+    pub fn compares(self) -> bool {
+        self != Self::Toml
     }
 
     /// The node index of `src`, read by the reader of this kind.
@@ -45,6 +66,7 @@ impl DocKind {
         match self {
             Self::Xml => xml_atlas_xml::index(src),
             Self::Json => xml_atlas_xml::index_json(src),
+            Self::Toml => xml_atlas_xml::index_toml(src),
         }
     }
 
@@ -82,6 +104,30 @@ mod tests {
         ] {
             assert_eq!(DocKind::of_path(Path::new(name)), DocKind::Xml, "{name}");
         }
+    }
+
+    #[test]
+    fn toml_is_by_the_name_in_any_letter_case() {
+        for name in [
+            "a.toml",
+            "A.TOML",
+            "dir/pyproject.Toml",
+            "Cargo.lock",
+            "x/CARGO.LOCK",
+        ] {
+            assert_eq!(DocKind::of_path(Path::new(name)), DocKind::Toml, "{name}");
+        }
+        for name in [
+            "a.tom",
+            "a.toml.xml",
+            "my-cargo.lock",
+            "toml",
+            "a.toml.json",
+        ] {
+            assert_ne!(DocKind::of_path(Path::new(name)), DocKind::Toml, "{name}");
+        }
+        assert_eq!(DocKind::Toml.to_string(), "TOML");
+        assert!(DocKind::Toml.is_data() && !DocKind::Toml.compares());
     }
 
     /// A file in the temp folder, removed when dropped.

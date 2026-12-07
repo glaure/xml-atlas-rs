@@ -93,6 +93,204 @@ pub fn json_line_job(line: &str, font: &FontId, p: &Syntax, start: State) -> (La
     (job, end)
 }
 
+/// [`line_job`] for TOML (DATA-7): comments, keys, strings, numbers and dates, `true` and
+/// `false`, and the names of tables each in a colour of the theme. A string that spans
+/// lines starts the next in `State::Comment` (`\"\"\"`) or `State::CData` (`'''`); a wrapped row
+/// can also start inside a one-line string (`State::Value`).
+pub fn toml_line_job(line: &str, font: &FontId, p: &Syntax, start: State) -> (LayoutJob, State) {
+    let mut job = LayoutJob::default();
+    let end = toml_walk(line.as_bytes(), start, |r, role| {
+        let color = match role {
+            Role::Text => p.text,
+            Role::Tag => p.tag,
+            Role::Attr => p.attribute_name,
+            Role::Value => p.attribute_value,
+            Role::Comment => p.comment,
+            Role::Punct => p.punctuation,
+        };
+        job.append(
+            &line[r],
+            0.0,
+            TextFormat {
+                font_id: font.clone(),
+                color,
+                ..Default::default()
+            },
+        );
+    });
+    (job, end)
+}
+
+/// The state a TOML line starting at byte `at` starts in: inside a string that spans lines,
+/// or not.
+pub fn toml_state_at(index: &Index, src: &[u8], at: usize) -> State {
+    let id = index.innermost_at(at as u64);
+    if id == ROOT {
+        return State::Text;
+    }
+    let n = index.node(id);
+    let value = n.start as usize + n.head_len as usize;
+    if n.kind != NodeKind::String || at <= value || at >= n.end as usize {
+        return State::Text;
+    }
+    match src.get(value..value + 3) {
+        Some(b"\"\"\"") => State::Comment,
+        Some(b"'''") => State::CData,
+        _ => State::Text,
+    }
+}
+
+/// The end of the string of `quote` whose text starts at `at`, after its closing quote(s);
+/// `None` when the line ends first. `triple` is for the multi-line kinds.
+fn toml_string_end(b: &[u8], mut at: usize, quote: u8, triple: bool) -> Option<usize> {
+    while at < b.len() {
+        match b[at] {
+            c if c == quote => {
+                let run = b[at..].iter().take_while(|&&c| c == quote).count();
+                if !triple {
+                    return Some(at + 1);
+                }
+                if run >= 3 {
+                    return Some(at + run.min(5));
+                }
+                at += run;
+            }
+            b'\\' if quote == b'"' => at += 2,
+            _ => at += 1,
+        }
+    }
+    None
+}
+
+/// Walks one line of TOML from `state`, handing each non-empty piece to `emit`.
+fn toml_walk(b: &[u8], state: State, mut emit: impl FnMut(Range<usize>, Role)) -> State {
+    let mut i = 0;
+    let carried = match state {
+        State::Comment => Some((b'"', true)),
+        State::CData => Some((b'\'', true)),
+        State::Value(q) => Some((q, false)),
+        _ => None,
+    };
+    if let Some((quote, triple)) = carried {
+        match toml_string_end(b, 0, quote, triple) {
+            Some(end) => {
+                emit(0..end, Role::Value);
+                i = end;
+            }
+            None => {
+                emit(0..b.len(), Role::Value);
+                return state;
+            }
+        }
+    }
+    let first = b.iter().position(|c| !matches!(c, b' ' | b'\t'));
+    // A key is before the first `=` outside strings.
+    let mut key_end = 0;
+    let mut quote = None;
+    for (at, &c) in b.iter().enumerate() {
+        match (quote, c) {
+            (Some(q), c) if c == q => quote = None,
+            (Some(_), _) => {}
+            (None, b'"' | b'\'') => quote = Some(c),
+            (None, b'=') => {
+                key_end = at;
+                break;
+            }
+            (None, b'#') => break,
+            _ => {}
+        }
+    }
+    let mut header = i == 0 && first.is_some_and(|f| b[f] == b'[') && state == State::Text;
+    while i < b.len() {
+        let c = b[i];
+        let start = i;
+        match c {
+            b'#' => {
+                emit(start..b.len(), Role::Comment);
+                return State::Text;
+            }
+            b'"' | b'\'' => {
+                let triple = b[i..].starts_with(&[c; 3]);
+                let from = if triple { i + 3 } else { i + 1 };
+                let Some(end) = toml_string_end(b, from, c, triple) else {
+                    emit(start..b.len(), Role::Value);
+                    return match (c, triple) {
+                        (b'"', true) => State::Comment,
+                        (_, true) => State::CData,
+                        _ => State::Value(c),
+                    };
+                };
+                let next = b[end..].iter().find(|c| !matches!(c, b' ' | b'\t'));
+                let key = header || next == Some(&b'=') || (start < key_end && next == Some(&b'.'));
+                emit(start..end, if key { Role::Attr } else { Role::Value });
+                i = end;
+            }
+            b' ' | b'\t' | b'\r' | b'\n' => {
+                while i < b.len() && matches!(b[i], b' ' | b'\t' | b'\r' | b'\n') {
+                    i += 1;
+                }
+                emit(start..i, Role::Text);
+            }
+            b'[' | b']' => {
+                emit(start..i + 1, Role::Punct);
+                i += 1;
+                if c == b']' && header && !b[i..].starts_with(b"]") {
+                    header = false;
+                }
+            }
+            b'{' | b'}' | b',' | b'=' => {
+                emit(start..i + 1, Role::Punct);
+                i += 1;
+            }
+            b'.' if start < key_end || header => {
+                emit(start..i + 1, Role::Punct);
+                i += 1;
+            }
+            _ => {
+                // A bare key, name, number, date or word, up to a byte that ends it.
+                while i < b.len()
+                    && !matches!(
+                        b[i],
+                        b' ' | b'\t'
+                            | b'\r'
+                            | b'\n'
+                            | b'='
+                            | b','
+                            | b'{'
+                            | b'}'
+                            | b'['
+                            | b']'
+                            | b'#'
+                            | b'"'
+                            | b'\''
+                    )
+                    && !(b[i] == b'.' && (start < key_end || header))
+                {
+                    i += 1;
+                }
+                if i == start {
+                    i += 1;
+                }
+                let word = &b[start..i];
+                let next = b[i..].iter().find(|c| !matches!(c, b' ' | b'\t'));
+                let role = if header {
+                    Role::Tag
+                } else if next == Some(&b'=') || (start < key_end && next == Some(&b'.')) {
+                    Role::Attr
+                } else if matches!(word, b"true" | b"false") {
+                    Role::Punct
+                } else if word[0].is_ascii_digit() || matches!(word[0], b'+' | b'-' | b'i' | b'n') {
+                    Role::Tag
+                } else {
+                    Role::Text
+                };
+                emit(start..i, role);
+            }
+        }
+    }
+    State::Text
+}
+
 /// Walks one line of JSON from `state`, handing each non-empty piece to `emit`.
 fn json_walk(b: &[u8], state: State, mut emit: impl FnMut(Range<usize>, Role)) -> State {
     let mut i = 0;
@@ -237,7 +435,10 @@ pub fn state_at(index: &Index, src: &[u8], at: usize) -> State {
         | NodeKind::Number
         | NodeKind::True
         | NodeKind::False
-        | NodeKind::Null => State::Text,
+        | NodeKind::Null
+        | NodeKind::DateTime
+        | NodeKind::Table
+        | NodeKind::TableArray => State::Text,
     }
 }
 

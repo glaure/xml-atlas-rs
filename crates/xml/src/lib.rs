@@ -25,9 +25,11 @@ mod decode;
 mod json;
 mod parallel;
 mod scan;
+mod toml;
 
 pub use decode::{AttributeParts, Decoded};
 pub use json::{JsonError, index as index_json};
+pub use toml::{TomlError, index as index_toml};
 
 /// Index of a node in [`Index::nodes`].
 pub type NodeId = u32;
@@ -60,6 +62,12 @@ pub enum NodeKind {
     True,
     False,
     Null,
+    /// TOML (D57): a date, a time or both.
+    DateTime,
+    /// TOML: a `[header]` and the key-value lines under it, and a `[[header]]` of an array of
+    /// tables. Their name is the text between the brackets.
+    Table,
+    TableArray,
 }
 
 impl NodeKind {
@@ -74,12 +82,18 @@ impl NodeKind {
                 | Self::True
                 | Self::False
                 | Self::Null
+                | Self::DateTime
+                | Self::Table
+                | Self::TableArray
         )
     }
 
     /// An element, or a JSON object or array: what can have rows under it in the tree.
     pub fn is_container(self) -> bool {
-        matches!(self, Self::Element | Self::Object | Self::Array)
+        matches!(
+            self,
+            Self::Element | Self::Object | Self::Array | Self::Table | Self::TableArray
+        )
     }
 }
 
@@ -92,6 +106,9 @@ pub enum Folded {
     Text,
     /// The element's whole content is one CDATA section.
     CData,
+    /// TOML (D57): a key-value node whose name, the key as written, starts at the node's
+    /// first byte.
+    Bare,
 }
 
 /// Longest element name the index can hold, in bytes.
@@ -147,7 +164,13 @@ impl Node {
     /// The element's name; an empty range inside the node for other kinds. The document node
     /// of an empty source has no byte after its start, so the name can't start there.
     pub fn name_span(&self) -> Range<usize> {
-        let s = (self.start as usize + 1).min(self.end as usize);
+        let skip = match (self.kind, self.folded) {
+            // TOML: the key as written, or the text between the brackets of a header.
+            (_, Folded::Bare) => 0,
+            (NodeKind::TableArray, _) => 2,
+            _ => 1,
+        };
+        let s = (self.start as usize + skip).min(self.end as usize);
         s..s + self.name_len as usize
     }
 }
@@ -179,6 +202,8 @@ pub enum ParseReason {
     Library(String),
     /// Text that is not strict JSON (DATA-4).
     Json(JsonError),
+    /// Text that is not TOML 1.0 (DATA-5).
+    Toml(TomlError),
 }
 
 impl fmt::Display for ParseReason {
@@ -194,6 +219,7 @@ impl fmt::Display for ParseReason {
             }
             Self::Library(message) => return f.write_str(message),
             Self::Json(e) => return e.fmt(f),
+            Self::Toml(e) => return e.fmt(f),
             Self::NotUtf8(e) => quick_xml::Error::Encoding(EncodingError::Utf8(*e)),
             Self::Syntax(e) => quick_xml::Error::Syntax(*e),
             Self::IllFormed(e) => quick_xml::Error::IllFormed(e.clone()),

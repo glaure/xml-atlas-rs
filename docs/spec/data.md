@@ -1,7 +1,7 @@
 # JSON and TOML documents
 
 JSON and TOML files open in the same window as XML, with the same tabs, tree, text view and
-grid. They are two more kinds of document (`docs/decisions.md`, D57). Nothing here is built.
+grid. They are two more kinds of document (`docs/decisions.md`, D57). The JSON side and the first step of the TOML side are built (see below).
 
 ```json
 { "id": 7, "tags": ["a", "b"], "price": 1.50, "note": null }
@@ -18,7 +18,8 @@ hosts = ["a", "b"]
 
 Built so far: the reader, the engine's open, edit, problems and Format, and the window's JSON
 tree, text, status bar and problems. The window is checked by tests that draw it headless,
-not yet by eye on a real screen. TOML, the grid on arrays and tree edits are not built.
+not yet by eye on a real screen. TOML has the same, except the grid (DATA-9) and the
+comparison (DATA-18); tree edits are not built for either.
 
 - **DATA-1** `[built]` A file opens as JSON when its name ends in `.json`, `.geojson`,
   `.jsonld` or `.webmanifest`, and as TOML when it ends in `.toml` or is named `Cargo.lock`,
@@ -37,7 +38,7 @@ not yet by eye on a real screen. TOML, the grid on arrays and tree edits are not
   not an error, and both members are shown. Several values one after another (JSON Lines)
   are an error after the first. A number is kept as it is written: `1.50` stays `1.50`,
   and a number too large for a double loses no digit.
-- **DATA-5** `[planned]` **TOML** follows version 1.0. A key used twice, a table defined
+- **DATA-5** `[built]` **TOML** follows version 1.0. A key used twice, a table defined
   twice and a value of the wrong kind are errors with a position. Comments are kept, in
   the text and through every edit.
 - **DATA-6** `[planned]` **The JSON tree.** The root row is the top value. An object's members
@@ -48,7 +49,7 @@ not yet by eye on a real screen. TOML, the grid on arrays and tree edits are not
   five kinds have each an icon and a colour from the theme (TREE-11), so a `"1"` and a `1`
   are told apart. XML Marker shows every value as a string (XM-70); this is on purpose
   different.
-- **DATA-7** `[planned]` **The TOML tree** shows the file as it is laid out, not the nesting
+- **DATA-7** `[built]` **The TOML tree** shows the file as it is laid out, not the nesting
   its keys describe. Rows for the key-value lines before the first table come first. Then each
   `[table]` header is a row at the top, named with its whole dotted name (`server.limits`),
   and each `[[table]]` header of an array of tables is a row of its own, under which its
@@ -56,9 +57,14 @@ not yet by eye on a real screen. TOML, the grid on arrays and tree edits are not
   array are rows that expand. Values are shown as in DATA-6, with a kind of their own for
   integer, float, boolean, string and date-time. Reason: the tree's rows stay in the order
   of the bytes, so that a row is one range of the file and each edit touches that range.
+  As built: a header row is named with its brackets (`[server]`, `[[products]]`) and shows
+  how many keys it holds; a key is named as written, with its quotes and dots; comments are
+  not rows. Integers and floats share the number kind; date-times have one of their own. A
+  header or key that cannot be read still starts its row, and what follows it is read from
+  the next line (DATA-3).
 - **DATA-8** `[planned]` Selecting a row selects its range in the text view, and the text
   view's cursor selects its row, as for XML (TREE-5, TREE-6, TEXT-11).
-- **DATA-9** `[built]` for JSON. **The grid.** Selecting an array whose items are objects (JSON), or
+- **DATA-9** `[built]` for JSON, not for TOML (its grid shows nothing yet). **The grid.** Selecting an array whose items are objects (JSON), or
   an array of tables (TOML), shows one row for each item and one column for each key that
   any item has, in order of first use, as GRID-2 and GRID-3 do for XML: the first 1,000 rows
   are looked at at once, the rest over the next frames, and a key met only far down gets its
@@ -87,7 +93,7 @@ not yet by eye on a real screen. TOML, the grid on arrays and tree edits are not
   such as `é` stay as written. The indent step is the one of Settings (format.md). TOML
   has neither, so that every comment and every blank line stays where it is; the commands
   are off for it, with the reason in their tooltip.
-- **DATA-12** `[built]` for JSON **Where the XML-only parts do not apply.** XPath, the diagram,
+- **DATA-12** `[built]` for JSON and TOML **Where the XML-only parts do not apply.** XPath, the diagram,
   References, the preview and schema validation are off for these kinds, and their menu
   entries and tabs say why in a tooltip. The comparison works (DATA-18 to DATA-22). Bookmarks,
   split view, Go to line, Find, undo and redo, and the tabs work as for XML.
@@ -107,7 +113,7 @@ not yet by eye on a real screen. TOML, the grid on arrays and tree edits are not
   - Duplicate, and Move up and down, as in TREE-9 where they make sense.
   Whether a TOML table can be moved and how its dotted keys are renamed is settled in the
   second step's spec, with the first step's experience.
-- **DATA-15** `[built]` for JSON. File > New has *New JSON* and *New TOML* next to New XML and New
+- **DATA-15** `[built]` File > New has *New JSON* and *New TOML* next to New XML and New
   DTD (OPEN-22). Each opens an untitled tab, as XML Marker does (XM-69). The file's name is
   `Untitled.json` or `Untitled.toml`. New JSON holds `{}`, not an empty text: an empty text
   is an error and an empty tree, which is a poor start. The grey hint is not built.
@@ -122,11 +128,16 @@ not yet by eye on a real screen. TOML, the grid on arrays and tree edits are not
   repeated keys, took 212 ms; the repeated-key check costs about 30 ms of the 274. XML's
   100 MiB fixture takes 49 ms on several threads, with 2.3 million nodes. After an edit a
   JSON document is read again whole, as there is no update in place for it yet: at 100 MiB
-  that is 274 ms after each change, and in a small file nothing you can see. The limit for
-  TOML is set when its reader is built. Opening such a file still shows the window at once
+  that is 274 ms after each change, and in a small file nothing you can see. The TOML
+  reader indexes a 100 MiB file (486,932 `[[package]]` tables, 3.9 million nodes, 7 runs,
+  release build, Windows, one thread) in 350 to 395 ms, the median of three such runs. Its
+  limit is 450 ms for that file. Keys are compared as the bytes of the file, and no key or
+  table is allocated on its own (AGENTS.md rule 2), except a quoted key with an escape; the
+  first version, which did, took 1.18 s. Opening such a file still shows the window at once
   (OPEN-2, OPEN-21), and a frame costs what is on screen, not the file (TREE-7).
 
-- **DATA-18** `[built]` **Comparing JSON.** *Tools > Compare with…*, *Compare with
+- **DATA-18** `[built]` for JSON; TOML is not compared yet: its menu entries are off, each with
+  the reason, and the CLI says so. **Comparing JSON.** *Tools > Compare with…*, *Compare with
   revision…* and *Compare tabs* work for two JSON documents, and `xml-atlas-cli diff` and
   the MCP tools with them (DIFF-6, DIFF-8, DIFF-12, DIFF-13, DIFF-42 to DIFF-44). A JSON
   document against an XML one is refused, saying that the two are of different kinds. The
