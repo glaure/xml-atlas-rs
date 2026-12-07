@@ -8,6 +8,7 @@ use std::borrow::Cow;
 
 use egui::{KeyboardShortcut, RichText, Ui};
 use xml_atlas_engine::command::Direction;
+use xml_atlas_engine::command_data;
 use xml_atlas_engine::find;
 use xml_atlas_engine::xml::{NONE, NodeId, NodeKind, ROOT};
 use xml_atlas_engine::{DocKind, Document};
@@ -304,9 +305,70 @@ impl App {
         ]
     }
 
+    /// Edit > Value, in a JSON or TOML document: the tree's commands (DATA-14).
+    fn value_item(&self, open: &Open) -> Item {
+        let lang = self.lang();
+        let why = self.needs_document();
+        let Some(id) = self.selected_element() else {
+            let why = why.or(Some(lang.why_no_value()));
+            return Item::submenu(lang.menu_edit_value(), why, Vec::new());
+        };
+        let allowed = command_data::allowed(&open.doc, id);
+        let not = |can: bool| (!can).then_some(lang.why_not_for_value());
+        let items = [
+            (
+                lang.menu_value_edit(),
+                // No key here: the system menu of macOS would take every Enter from the text.
+                None,
+                TreeCommand::EditValue,
+                not(allowed.value),
+            ),
+            (
+                lang.menu_element_rename(),
+                Some(keys::EDIT),
+                TreeCommand::Rename,
+                not(allowed.name),
+            ),
+            (
+                lang.menu_element_delete(),
+                Some(keys::DELETE),
+                TreeCommand::Delete,
+                not(allowed.delete),
+            ),
+            (
+                lang.menu_element_duplicate(),
+                Some(keys::DUPLICATE),
+                TreeCommand::Duplicate,
+                not(allowed.duplicate),
+            ),
+            (
+                lang.menu_element_move_up(),
+                Some(keys::MOVE_UP),
+                TreeCommand::Move(Direction::Up),
+                not(allowed.up),
+            ),
+            (
+                lang.menu_element_move_down(),
+                Some(keys::MOVE_DOWN),
+                TreeCommand::Move(Direction::Down),
+                not(allowed.down),
+            ),
+        ];
+        let items = items
+            .into_iter()
+            .map(|(label, key, command, why)| {
+                Item::entry(label, key, why, Command::Element(command))
+            })
+            .collect();
+        Item::submenu(lang.menu_edit_value(), why, items)
+    }
+
     /// Edit > Element: the tree's edit commands (TREE-9) on the selected element.
     fn element_item(&self) -> Item {
         let lang = self.lang();
+        if let Some(open) = self.docs.active().filter(|o| o.doc.kind.is_data()) {
+            return self.value_item(open);
+        }
         let why = self.needs_document().or(self
             .selected_element()
             .is_none()
@@ -2841,6 +2903,223 @@ text = false
         texts
     }
 
+    /// A frame of the window with its keys, as [`App`] runs them: keys, then the views.
+    /// Returns the texts drawn and where.
+    fn window(bar: &mut Bar, events: Vec<Event>) -> Vec<(String, Rect)> {
+        let input = egui::RawInput {
+            events,
+            focused: true,
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1280.0, 820.0))),
+            ..Default::default()
+        };
+        let app = &mut bar.app;
+        let mut out = bar.ctx.run_ui(input, |ui| {
+            if let Some(open) = app.docs.active_mut() {
+                crate::nav::handle(ui.ctx(), open);
+            }
+            app.views(ui);
+        });
+        out.textures_delta.clear();
+        let mut found = Vec::new();
+        for clipped in out.shapes {
+            collect(clipped.shape, &mut found);
+        }
+        found
+    }
+
+    /// A key, then frames until the views have followed.
+    fn press(bar: &mut Bar, key: egui::Key, modifiers: egui::Modifiers) {
+        let event = |pressed| Event::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers,
+        };
+        window(bar, vec![event(true)]);
+        window(bar, vec![event(false)]);
+        window(bar, Vec::new());
+    }
+
+    fn type_text(bar: &mut Bar, text: &str) {
+        window(bar, vec![Event::Text(text.into())]);
+    }
+
+    fn double_click(bar: &mut Bar, text: &str) {
+        // Long enough after the last click not to count with it.
+        for _ in 0..60 {
+            window(bar, Vec::new());
+        }
+        let drawn = window(bar, Vec::new());
+        // The first: the views draw the tree before the grid and the text.
+        let pos = drawn
+            .iter()
+            .find(|(t, _)| t == text)
+            .unwrap_or_else(|| panic!("no {text:?} in {drawn:?}"))
+            .1
+            .center();
+        let button = |pressed| Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        window(bar, vec![Event::PointerMoved(pos)]);
+        for pressed in [true, false, true, false] {
+            window(bar, vec![button(pressed)]);
+        }
+        window(bar, Vec::new());
+    }
+
+    fn source(bar: &Bar) -> String {
+        String::from_utf8(bar.app.docs.active().unwrap().doc.src.to_vec()).unwrap()
+    }
+
+    /// Marks the tree row of the node whose text starts with `from`.
+    fn mark_row(bar: &mut Bar, from: &str) {
+        let at = source(bar).find(from).unwrap() as u64;
+        let open = bar.app.docs.active_mut().unwrap();
+        let id = (1..open.doc.index.len() as u32)
+            .find(|&id| open.doc.index.node(id).start == at)
+            .unwrap();
+        open.select(id);
+        open.tree.mark(xml_atlas_engine::tree::Row::Node(id));
+        open.keys = Pane::Tree;
+        window(bar, Vec::new());
+    }
+
+    /// DATA-14: in the tree of a JSON document Enter changes a value, F2 a key, and the keys
+    /// of TREE-9 delete, duplicate and move; each is one undo step.
+    #[test]
+    fn json_is_edited_in_the_tree() {
+        use egui::{Key, Modifiers};
+        let src = "{\r\n  \"id\": 7,\r\n  \"gr\u{f6}\u{df}e\": [\r\n    \"a\",\r\n    \"b\"\r\n  ]\r\n}\r\n";
+        let mut bar = json_bar(src);
+        mark_row(&mut bar, "\"id\"");
+        press(&mut bar, Key::Enter, Modifiers::NONE);
+        type_text(&mut bar, "5");
+        press(&mut bar, Key::Enter, Modifiers::NONE);
+        assert_eq!(source(&bar), src.replace(": 7,", ": 75,"));
+        press(&mut bar, Key::F2, Modifiers::NONE);
+        type_text(&mut bar, "x");
+        press(&mut bar, Key::Enter, Modifiers::NONE);
+        assert!(source(&bar).contains("\"idx\": 75,"), "{}", source(&bar));
+        // A name the object has already is refused, and said so.
+        mark_row(&mut bar, "\"idx\"");
+        let open = bar.app.docs.active_mut().unwrap();
+        let id = open.selected.unwrap();
+        open.data_command(
+            crate::app::What::Rename,
+            |d| xml_atlas_engine::command_data::rename(d, id, "gr\u{f6}\u{df}e"),
+            None,
+        );
+        assert!(open.note.as_ref().is_some_and(|n| n.refused));
+        assert!(source(&bar).contains("\"idx\""));
+        mark_row(&mut bar, "\"a\"");
+        press(&mut bar, Key::D, Modifiers::COMMAND);
+        assert!(source(&bar).contains("\"a\",\r\n    \"a\",\r\n    \"b\""));
+        press(&mut bar, Key::Delete, Modifiers::NONE);
+        assert!(source(&bar).contains("\"a\",\r\n    \"b\""));
+        // The selection went to what took the copy's place, and moves with it.
+        press(&mut bar, Key::ArrowUp, Modifiers::ALT | Modifiers::SHIFT);
+        assert!(source(&bar).contains("\"b\",\r\n    \"a\""));
+        let open = bar.app.docs.active().unwrap();
+        let selected = open.doc.index.node(open.selected.unwrap());
+        assert_eq!(&open.doc.src[selected.span()], b"\"b\"");
+        for _ in 0..5 {
+            bar.app
+                .docs
+                .active_mut()
+                .unwrap()
+                .edit(|d| Ok(d.undo().is_some()))
+                .unwrap();
+        }
+        assert_eq!(source(&bar), src);
+    }
+
+    /// DATA-14: a double-click on a value in the tree opens its field, and Escape leaves the
+    /// text as it was.
+    #[test]
+    fn a_double_click_edits_a_value_and_escape_cancels() {
+        use egui::{Key, Modifiers};
+        let src = "name = 'Atlas' # kept\n";
+        let mut bar = toml_bar(src);
+        double_click(&mut bar, "'Atlas'");
+        type_text(&mut bar, "!");
+        press(&mut bar, Key::Escape, Modifiers::NONE);
+        assert_eq!(source(&bar), src);
+        double_click(&mut bar, "'Atlas'");
+        type_text(&mut bar, "!");
+        press(&mut bar, Key::Enter, Modifiers::NONE);
+        assert_eq!(
+            source(&bar),
+            "name = 'Atlas!' # kept\n",
+            "{:?}",
+            bar.app
+                .docs
+                .active()
+                .unwrap()
+                .note
+                .as_ref()
+                .map(|n| &n.text)
+        );
+    }
+
+    /// DATA-14: F2 or a double-click edits a cell of the grid; the grid stays, with the cell
+    /// marked, and an absent cell says that there is nothing to edit.
+    #[test]
+    fn a_cell_of_a_toml_grid_is_edited() {
+        use egui::{Key, Modifiers};
+        let src = "[[p]]\r\nname = \"b\"\r\nn = 41\r\n\r\n[[p]]\r\nname = \"a\"\r\n";
+        let mut bar = toml_bar(src);
+        // Without the tree, which shows the same values.
+        bar.app.settings.tree = false;
+        mark_row(&mut bar, "[[p]]");
+        let open = bar.app.docs.active_mut().unwrap();
+        open.keys = Pane::Grid;
+        let parent = open.selected;
+        // The selected table is the marked row; Right marks its first cell.
+        press(&mut bar, Key::ArrowRight, Modifiers::NONE);
+        press(&mut bar, Key::F2, Modifiers::NONE);
+        assert!(bar.app.docs.active().unwrap().data_edit.is_some());
+        type_text(&mut bar, "c");
+        press(&mut bar, Key::Enter, Modifiers::NONE);
+        assert_eq!(source(&bar), src.replace("\"b\"", "\"bc\""));
+        let open = bar.app.docs.active().unwrap();
+        assert_eq!(open.selected, parent);
+        assert_eq!(open.grid_cell, Some(0));
+        assert!(open.data_edit.is_none());
+        double_click(&mut bar, "41");
+        type_text(&mut bar, "0");
+        press(&mut bar, Key::Enter, Modifiers::NONE);
+        assert!(source(&bar).contains("n = 410\r\n"), "{}", source(&bar));
+        // The second table has no `n`.
+        let open = bar.app.docs.active_mut().unwrap();
+        crate::grid::key(open, crate::grid::GridKey::Down);
+        open.grid_cell = Some(1);
+        crate::grid::key(open, crate::grid::GridKey::Edit);
+        assert!(open.data_edit.is_none());
+        assert!(open.note.as_ref().is_some_and(|n| n.refused));
+    }
+
+    /// DATA-14: the Edit menu offers the value commands, greyed where they do not apply.
+    #[test]
+    fn the_edit_menu_of_a_toml_table_greys_what_it_cannot_do() {
+        let mut bar = toml_bar("[server]\nport = 1\n");
+        mark_row(&mut bar, "[server]");
+        let lang = bar.app.lang();
+        let Item::Submenu { label, items, .. } = bar.app.element_item() else {
+            panic!("a submenu");
+        };
+        assert_eq!(label, lang.menu_edit_value());
+        let on: Vec<bool> = items
+            .iter()
+            .map(|i| matches!(i, Item::Entry { why: None, .. }))
+            .collect();
+        // Edit value, Rename, Delete, Duplicate, Move up, Move down.
+        assert_eq!(on, [false, true, true, false, false, false]);
+    }
+
     fn json_bar(src: &str) -> Bar {
         let mut bar = Bar::new();
         let doc = Document::from_bytes_as(DocKind::Json, src.as_bytes().to_vec());
@@ -3238,7 +3517,7 @@ text = false
     }
 
     /// Typing in a JSON document reads it again whole; the open rows and the selection stay
-    /// where they were in the text (DATA-13), and a broken text shows its error at once.
+    /// where they were in the text, and a broken text shows its error at once.
     #[test]
     fn typing_in_json_keeps_the_open_rows_and_the_selection() {
         let src = "{\n  \"a\": [1, 2],\n  \"b\": {\"c\": true}\n}\n";

@@ -5,13 +5,14 @@ use std::ops::Range;
 
 use egui::KeyboardShortcut;
 use egui::{Align2, Color32, FontId, Key, Rect, Sense, Shape, Ui, pos2, vec2};
+use xml_atlas_engine::Document;
 use xml_atlas_engine::command::{self, Direction};
+use xml_atlas_engine::command_data;
 use xml_atlas_engine::diff::Change;
 use xml_atlas_engine::references::{self, RefKind, Rules};
 use xml_atlas_engine::tree::{self, Label, Row, RowKind, TreeOptions, ValueName, ValueShown};
 use xml_atlas_engine::tree_rows::Rows;
 use xml_atlas_engine::xml::{NONE, NodeId, NodeKind, NodeSplice, ROOT};
-use xml_atlas_engine::{DocKind, Document};
 
 use crate::app::{Note, Open, Shift, What};
 use crate::compare_view::Mark;
@@ -44,6 +45,8 @@ pub enum TreeKey {
 pub enum TreeCommand {
     /// F2: rename the element in place.
     Rename,
+    /// Enter, or a double-click: change a JSON or TOML value in place (DATA-14).
+    EditValue,
     /// Delete: the element, comment or text; on an attribute row, the attribute.
     Delete,
     /// Ctrl+D.
@@ -61,6 +64,8 @@ pub enum TreeCommand {
 /// An element being renamed in place. Enter saves, Escape or a click elsewhere cancels.
 struct Rename {
     id: NodeId,
+    /// The field changes the value, not the name (DATA-14).
+    value: bool,
     name: String,
     /// Keyboard focus has been asked for.
     focused: bool,
@@ -348,16 +353,22 @@ pub struct Clicks<C> {
     pub chosen: Option<(Row, C)>,
     /// The rename editor was closed: saved (true) or cancelled.
     renamed: Option<bool>,
+    /// A row with nothing to expand was double-clicked.
+    double: Option<Row>,
 }
 
 /// Draws the tree; `font` is the one chosen in View > Font… (TEXT-25), if any.
 pub fn show(ui: &mut Ui, open: &mut Open, font: Option<&FontId>, lang: Lang) {
     let stale = open.doc.stale().unwrap_or(NONE);
     let rules = open.rules().cloned();
-    let menu =
-        |ui: &mut Ui, doc: &Document, row| context_menu(ui, lang, doc, rules.as_deref(), row);
-    // Only XML has commands in the tree; a JSON document is edited in the text (DATA-13).
-    let menu: Option<Menu<'_, TreeCommand>> = (open.doc.kind == DocKind::Xml).then_some(&menu);
+    let menu = |ui: &mut Ui, doc: &Document, row| {
+        if doc.kind.is_data() {
+            data_menu(ui, lang, doc, row)
+        } else {
+            context_menu(ui, lang, doc, rules.as_deref(), row)
+        }
+    };
+    let menu: Option<Menu<'_, TreeCommand>> = Some(&menu);
     let clicks = draw(
         ui,
         &open.doc,
@@ -382,6 +393,13 @@ pub fn show(ui: &mut Ui, open: &mut Open, font: Option<&FontId>, lang: Lang) {
     }
     if let Some(save) = clicks.renamed {
         finish_rename(open, save);
+    }
+    if let Some(row) = clicks.double
+        && let Row::Node(id) = row
+        && open.doc.kind.is_data()
+        && command_data::has_value(&open.doc, id)
+    {
+        run(open, row, TreeCommand::EditValue);
     }
     if let Some((row, command)) = clicks.chosen {
         select_row(open, row);
@@ -416,6 +434,7 @@ pub fn draw<C>(
         clicked: None,
         chosen: None,
         renamed: None,
+        double: None,
     };
     let mut rename_shown = false;
     area.show_rows(ui, row_h, state.rows.len(), |ui, range| {
@@ -488,7 +507,17 @@ pub fn draw<C>(
             let renaming = state.rename.as_mut().filter(|r| row == Row::Node(r.id));
             if let Some(rename) = renaming {
                 rename_shown = true;
-                let at = Rect::from_min_max(pos2(left.x - 2.0, rect.top()), rect.max);
+                // A value's field stands after its name, where the value was.
+                let mut from = left.x;
+                if rename.value
+                    && let Label::Value { name, .. } = &shown.label
+                {
+                    let name = value_name(name);
+                    if !name.is_empty() {
+                        from = text(left, &name, strong).right() + 8.0;
+                    }
+                }
+                let at = Rect::from_min_max(pos2(from - 2.0, rect.top()), rect.max);
                 if let Some(save) = rename_editor(ui, at, rename) {
                     clicks.renamed = Some(save);
                 }
@@ -513,11 +542,7 @@ pub fn draw<C>(
                 }
                 Label::Text(s) => text(left, s, weak).right(),
                 Label::Value { name, shown: what } => {
-                    let name = match name {
-                        ValueName::Key(key) => key.clone(),
-                        ValueName::Item(item) => format!("[{item}]"),
-                        ValueName::Top => String::new(),
-                    };
+                    let name = value_name(name);
                     let at = if name.is_empty() {
                         left.x
                     } else {
@@ -559,8 +584,11 @@ pub fn draw<C>(
                     _ => clicks.clicked = Some(row),
                 }
             }
-            if let (true, true, Row::Node(id)) = (resp.double_clicked(), expandable, row) {
-                clicks.toggle = Some(id);
+            if resp.double_clicked() {
+                match row {
+                    Row::Node(id) if expandable => clicks.toggle = Some(id),
+                    _ => clicks.double = Some(row),
+                }
             }
         }
     });
@@ -574,12 +602,8 @@ pub fn draw<C>(
 /// Runs `command` on `row` (TREE-9). Each edit is one undo step; the selection follows a
 /// moved element, goes to a copy, and after a delete to the element that took its place.
 pub fn run(open: &mut Open, row: Row, command: TreeCommand) {
-    // The other commands change elements: a JSON document has none (DATA-13).
-    if open.doc.kind != DocKind::Xml {
-        if matches!(command, TreeCommand::CollapseAll) {
-            open.tree.collapse_all(&open.doc);
-        }
-        return;
+    if open.doc.kind.is_data() {
+        return run_data(open, row, command);
     }
     let doc = &open.doc;
     let element = match row {
@@ -589,6 +613,8 @@ pub fn run(open: &mut Open, row: Row, command: TreeCommand) {
     let position = element.map(|id| doc.index.element_position(id));
     match (command, row) {
         (TreeCommand::CollapseAll, _) => open.tree.collapse_all(&open.doc),
+        // XML's values are edited in the grid.
+        (TreeCommand::EditValue, _) => {}
         // The app opens the Find bar on the selection, which the click made this element.
         (TreeCommand::FindIn, _) => open.find_requested = element.is_some(),
         (TreeCommand::GoToReference, _) => crate::ref_preview::go_to_target(open),
@@ -597,6 +623,7 @@ pub fn run(open: &mut Open, row: Row, command: TreeCommand) {
                 let name = String::from_utf8_lossy(doc.index.name(&doc.src, id)).into_owned();
                 open.tree.rename = Some(Rename {
                     id,
+                    value: false,
                     name,
                     focused: false,
                 });
@@ -662,6 +689,124 @@ pub fn run(open: &mut Open, row: Row, command: TreeCommand) {
     }
 }
 
+/// [`run`] for a JSON or TOML document (DATA-14).
+fn run_data(open: &mut Open, row: Row, command: TreeCommand) {
+    if command == TreeCommand::CollapseAll {
+        return open.tree.collapse_all(&open.doc);
+    }
+    let Row::Node(id) = row else { return };
+    match command {
+        TreeCommand::Rename | TreeCommand::EditValue => {
+            // An item of an array has no name: F2 changes its value.
+            let value = command == TreeCommand::EditValue || !command_data::has_name(&open.doc, id);
+            let (text, what) = if value {
+                (command_data::value_text(&open.doc, id), What::ChangeValue)
+            } else {
+                (command_data::name_text(&open.doc, id), What::Rename)
+            };
+            match text {
+                Ok(name) => {
+                    open.tree.rename = Some(Rename {
+                        id,
+                        value,
+                        name,
+                        focused: false,
+                    });
+                }
+                Err(e) => open.data_command(what, |_| Err(e), None),
+            }
+        }
+        TreeCommand::Delete => open.data_command(
+            What::Delete,
+            |d| command_data::delete(d, id).map(Some),
+            None,
+        ),
+        TreeCommand::Duplicate => open.data_command(
+            What::Duplicate,
+            |d| command_data::duplicate(d, id).map(Some),
+            None,
+        ),
+        TreeCommand::Move(direction) => open.data_command(
+            What::Move,
+            |d| command_data::move_value(d, id, direction).map(Some),
+            None,
+        ),
+        TreeCommand::CollapseAll | TreeCommand::FindIn | TreeCommand::GoToReference => {}
+    }
+}
+
+/// The right-click menu of a row of a JSON or TOML tree.
+fn data_menu(ui: &mut Ui, lang: Lang, doc: &Document, row: Row) -> Option<TreeCommand> {
+    let Row::Node(id) = row else { return None };
+    let allowed = command_data::allowed(doc, id);
+    let mut chosen = None;
+    let mut item =
+        |ui: &mut Ui, enabled: bool, text: &str, shortcut: &KeyboardShortcut, command| {
+            let shortcut = keys::text(ui.ctx(), lang, shortcut);
+            let button = egui::Button::new(text).shortcut_text(shortcut);
+            if ui.add_enabled(enabled, button).clicked() {
+                chosen = Some(command);
+            }
+        };
+    let value = allowed.value;
+    item(
+        ui,
+        value,
+        lang.tree_edit_value(),
+        &keys::ENTER,
+        TreeCommand::EditValue,
+    );
+    item(
+        ui,
+        allowed.name,
+        lang.tree_rename(),
+        &keys::EDIT,
+        TreeCommand::Rename,
+    );
+    item(
+        ui,
+        allowed.delete,
+        lang.tree_delete(),
+        &keys::DELETE,
+        TreeCommand::Delete,
+    );
+    item(
+        ui,
+        allowed.duplicate,
+        lang.tree_duplicate(),
+        &keys::DUPLICATE,
+        TreeCommand::Duplicate,
+    );
+    ui.separator();
+    item(
+        ui,
+        allowed.up,
+        lang.tree_move_up(),
+        &keys::MOVE_UP,
+        TreeCommand::Move(Direction::Up),
+    );
+    item(
+        ui,
+        allowed.down,
+        lang.tree_move_down(),
+        &keys::MOVE_DOWN,
+        TreeCommand::Move(Direction::Down),
+    );
+    ui.separator();
+    if ui.button(lang.tree_collapse_all()).clicked() {
+        chosen = Some(TreeCommand::CollapseAll);
+    }
+    chosen
+}
+
+fn value_name(name: &ValueName) -> String {
+    match name {
+        ValueName::Key(key) => key.clone(),
+        ValueName::Item(item) => format!("[{item}]"),
+        ValueName::Top => String::new(),
+    }
+}
+
 /// The rename field, over the row's label. `Some(true)` when Enter saves it, `Some(false)`
 /// when Escape or a click elsewhere closes it.
 fn rename_editor(ui: &mut Ui, at: Rect, rename: &mut Rename) -> Option<bool> {
@@ -685,6 +830,20 @@ fn finish_rename(open: &mut Open, save: bool) {
     };
     if !save {
         return;
+    }
+    if open.doc.kind.is_data() {
+        let Rename {
+            id, value, name, ..
+        } = rename;
+        return if value {
+            open.data_command(
+                What::ChangeValue,
+                |d| command_data::set_value(d, id, &name),
+                None,
+            );
+        } else {
+            open.data_command(What::Rename, |d| command_data::rename(d, id, &name), None);
+        };
     }
     let unchanged = open.doc.index.name(&open.doc.src, rename.id) == rename.name.as_bytes();
     open.command(

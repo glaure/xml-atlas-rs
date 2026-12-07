@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use egui::{Key, KeyboardShortcut, Modifiers, RichText, ThemePreference, Ui};
 use xml_atlas_engine::command::CommandError;
+use xml_atlas_engine::command_data::DataEdit;
 use xml_atlas_engine::diff::Side;
 use xml_atlas_engine::rules_folder::Unusable;
 use xml_atlas_engine::xml::{NodeId, NodeKind, ROOT};
@@ -347,6 +348,8 @@ pub struct Open {
     pub grid_cell: Option<usize>,
     /// The grid cell being edited (GRID-10).
     pub grid_edit: Option<crate::grid::CellEditor>,
+    /// The cell being edited in the grid of a JSON or TOML document.
+    pub data_edit: Option<crate::json_grid::CellEditor>,
     /// What the last edit command did, or why it could not; the app shows it.
     pub note: Option<Note>,
     /// What the pane beside the grid shows for the clicked cell (GRID-16).
@@ -444,6 +447,8 @@ pub struct Note {
 #[derive(Clone, Copy, Debug)]
 pub enum What {
     EditCell,
+    /// A value of a JSON or TOML document.
+    ChangeValue,
     RemoveAttribute,
     DeleteText,
     Delete,
@@ -457,6 +462,7 @@ impl What {
     fn cannot(self, lang: Lang) -> &'static str {
         match self {
             What::EditCell => lang.status_cannot_edit_cell(),
+            What::ChangeValue => lang.status_cannot_change_value(),
             What::RemoveAttribute => lang.status_cannot_remove_attribute(),
             What::DeleteText => lang.status_cannot_delete_text(),
             What::Delete => lang.status_cannot_delete(),
@@ -3373,6 +3379,7 @@ impl Open {
             grid_reveal_cell: false,
             grid_cell: None,
             grid_edit: None,
+            data_edit: None,
             note: None,
             cell_pane: None,
             text_click_expands: true,
@@ -3547,6 +3554,63 @@ impl Open {
         );
     }
 
+    /// Runs a structured edit of a JSON or TOML document (DATA-14) as one undo step and
+    /// notes what it did. `cell` is the grid column it came from: the grid then stays and
+    /// marks the value; else what the edit worked on becomes the selection.
+    pub fn data_command(
+        &mut self,
+        what: What,
+        make: impl FnOnce(&Document) -> Result<Option<DataEdit>, CommandError>,
+        cell: Option<usize>,
+    ) {
+        self.settle();
+        let lang = self.lang;
+        let refused = |why: &str| Note::refused(lang.status_refused(what.cannot(lang), why));
+        if let Some(e) = &self.doc.index.error {
+            let why = crate::engine_words::parse_error(lang, e);
+            self.note = Some(refused(&lang.status_not_well_formed(&why)));
+            return;
+        }
+        let change = match make(&self.doc) {
+            Ok(Some(change)) => change,
+            Ok(None) => return,
+            Err(e) => {
+                self.note = Some(refused(&crate::engine_words::command_error(lang, &e)));
+                return;
+            }
+        };
+        let label = crate::engine_words::step_name(lang, change.edit.label());
+        let edit = change.edit.clone();
+        let note = match self.edit_json(|doc| doc.apply(edit).map(|()| true), Some(&change)) {
+            Ok(_) => Note::info(label),
+            // Two equal values swapped: the bytes stay, but the selection moves as asked.
+            Err(EditError::Empty) => Note::info(lang.status_nothing_to_change(&label)),
+            Err(e) => {
+                self.note = Some(refused(&crate::engine_words::edit_error(lang, &e)));
+                return;
+            }
+        };
+        self.note = Some(note);
+        let at = self.element_at(change.select as u64);
+        let Some(id) = at.or_else(|| xml_atlas_engine::tree::root(&self.doc)) else {
+            return;
+        };
+        match cell {
+            Some(column) => {
+                self.focus(id);
+                self.grid_cell = Some(column);
+                self.grid_scroll_to = self
+                    .json_grid
+                    .as_ref()
+                    .and_then(|g| g.rows.iter().position(|&r| g.holds(&self.doc, r, id)));
+            }
+            None => {
+                self.select(id);
+                self.tree.mark(xml_atlas_engine::tree::Row::Node(id));
+            }
+        }
+    }
+
     /// [`Open::edit`], with positions moved by `shift`. When nothing is at the selection's
     /// position any more (it was deleted), the selection goes to the element after it, else
     /// the one before, else its parent. A marked grid row and cell stay marked.
@@ -3556,7 +3620,7 @@ impl Open {
         shift: &Shift,
     ) -> Result<bool, EditError> {
         if self.doc.kind.is_data() {
-            return self.edit_json(change);
+            return self.edit_json(change, None);
         }
         let idx = &self.doc.index;
         let selected = self.selected.map(|id| {
@@ -3665,11 +3729,13 @@ impl Open {
     }
 
     /// [`Open::edit_with`] for a JSON document, which is read again whole after a change
-    /// (DATA-13): the tree's open rows and the selection are found again by where they start
+    /// (DATA-17): the tree's open rows and the selection are found again by where they start
     /// in the text, moved by what the change inserted or removed before them.
+    /// After a structured edit, `command` says where each place went.
     fn edit_json(
         &mut self,
         change: impl FnOnce(&mut Document) -> Result<bool, EditError>,
+        command: Option<&DataEdit>,
     ) -> Result<bool, EditError> {
         let idx = &self.doc.index;
         let expanded: Vec<u64> = self
@@ -3683,6 +3749,9 @@ impl Open {
         }
         self.views.follow(&self.doc);
         let moved = |start: u64| match self.doc.last_change() {
+            _ if command.is_some() => {
+                command.map_or(start, |c| c.position_after(start as usize) as u64)
+            }
             Some(c) if start >= (c.at + c.removed) as u64 => {
                 start + c.inserted as u64 - c.removed as u64
             }
@@ -3706,6 +3775,7 @@ impl Open {
         self.mark = None;
         self.grid = None;
         self.grid_edit = None;
+        self.data_edit = None;
         self.grid_cell = None;
         match selected {
             Some(id) => self.select_data_grid(id),
@@ -3727,7 +3797,7 @@ impl Open {
     pub fn type_edit(&mut self, edit: Edit) -> Result<(), EditError> {
         if self.doc.kind.is_data() {
             return self
-                .edit_json(|doc| doc.apply_typed(edit).map(|()| true))
+                .edit_json(|doc| doc.apply_typed(edit).map(|()| true), None)
                 .map(|_| ());
         }
         let selected_start = self.selected.map(|id| self.doc.index.node(id).start);
@@ -3790,6 +3860,7 @@ impl Open {
             self.grid_cell = None;
         }
         self.grid_edit = None;
+        self.data_edit = None;
         // Checking every reference per key costs too much on a large file: after a pause.
         self.reference_problems.clear();
         self.update_problems();
@@ -3930,6 +4001,7 @@ impl Open {
         }
         self.grid_cell = None;
         self.grid_edit = None;
+        self.data_edit = None;
         if expand {
             self.tree.reveal(&self.doc, id);
         } else {

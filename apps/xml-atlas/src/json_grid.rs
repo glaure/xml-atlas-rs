@@ -1,11 +1,12 @@
 //! The grid view of a JSON or TOML document: the items of an array or the members of an
 //! object as rows (`docs/spec/data.md`, DATA-9). It reads only the rows in sight, each frame.
 
-use egui::{Color32, RichText, Ui};
+use egui::{Color32, Key, RichText, Ui, vec2};
+use xml_atlas_engine::command_data;
 use xml_atlas_engine::grid_json::{JsonCell, JsonColumn, JsonGrid, JsonSort, Shape};
 use xml_atlas_engine::xml::{NodeId, NodeKind};
 
-use crate::app::{Open, Pane};
+use crate::app::{Note, Open, Pane, What};
 use crate::grid::{hatch, nested_text, outline, path_line};
 use crate::keys;
 use crate::lang::Lang;
@@ -18,8 +19,28 @@ const COLUMN_MIN: f32 = 40.0;
 /// Rows moved by Page Up and Page Down.
 const PAGE_ROWS: usize = 20;
 
+/// A cell being edited in place (DATA-14). Enter saves, Escape or a click elsewhere
+/// cancels.
+pub struct CellEditor {
+    row: NodeId,
+    column: usize,
+    /// The value, or the key's member.
+    node: NodeId,
+    /// The field changes the key, not the value.
+    rename: bool,
+    text: String,
+    /// Keyboard focus has been asked for.
+    focused: bool,
+}
+
 /// What a click or key in the grid asks for.
 enum Action {
+    /// Start editing a cell of a row.
+    Edit(NodeId, usize),
+    /// The editor closed: save its text, or not.
+    Close {
+        save: bool,
+    },
     /// Mark a row, and a cell of it, and highlight the value in the text.
     Focus(NodeId, Option<usize>),
     /// Make a value the selection; the grid shows its items or members.
@@ -56,8 +77,13 @@ pub fn key(open: &mut Open, key: crate::grid::GridKey) {
             return;
         }
         (GridKey::Left | GridKey::Right, None, _) => return,
-        // Nothing is edited in the grid in step 1 (DATA-13).
-        (GridKey::Edit, ..) => return,
+        (GridKey::Edit, Some(c), Some(column)) => {
+            return start_edit(open, grid.rows[c], column);
+        }
+        (GridKey::Edit, ..) => {
+            open.note = Some(Note::refused(open.lang.status_mark_cell()));
+            return;
+        }
         (GridKey::Enter, Some(c), cell) => {
             let row = grid.rows[c];
             let shown = cell.map(|i| grid.cells(&open.doc, row)[i].node);
@@ -111,13 +137,97 @@ pub fn show(ui: &mut Ui, open: &mut Open, lang: Lang) {
             .inner
     });
     if let Some(action) = action.inner {
-        open.keys = Pane::Grid;
+        // Closing the editor is not a click into the grid.
+        if !matches!(action, Action::Close { .. }) {
+            open.keys = Pane::Grid;
+        }
         run(open, action);
     }
 }
 
+/// Opens the editor on a cell, or says why the cell cannot be edited.
+fn start_edit(open: &mut Open, row: NodeId, column: usize) {
+    let Some(grid) = &open.json_grid else { return };
+    if column >= grid.columns.len() {
+        return;
+    }
+    let rename = grid.columns[column] == JsonColumn::Key;
+    let Some(node) = grid.cells(&open.doc, row)[column].node else {
+        open.note = Some(Note::refused(open.lang.grid_why_no_value()));
+        return;
+    };
+    let (text, what) = if rename {
+        (command_data::name_text(&open.doc, node), What::Rename)
+    } else {
+        (command_data::value_text(&open.doc, node), What::ChangeValue)
+    };
+    match text {
+        Ok(text) => {
+            open.focus(node);
+            open.grid_cell = Some(column);
+            open.data_edit = Some(CellEditor {
+                row,
+                column,
+                node,
+                rename,
+                text,
+                focused: false,
+            });
+        }
+        Err(e) => open.data_command(what, |_| Err(e), Some(column)),
+    }
+}
+
+fn close_edit(open: &mut Open, save: bool) {
+    let Some(editor) = open.data_edit.take() else {
+        return;
+    };
+    if !save {
+        return;
+    }
+    let CellEditor {
+        column,
+        node,
+        rename,
+        text,
+        ..
+    } = editor;
+    if rename {
+        open.data_command(
+            What::Rename,
+            |d| command_data::rename(d, node, &text),
+            Some(column),
+        );
+    } else {
+        open.data_command(
+            What::ChangeValue,
+            |d| command_data::set_value(d, node, &text),
+            Some(column),
+        );
+    }
+}
+
+/// The in-place editor. `Some(true)` when Enter saves it, `Some(false)` when Escape or a
+/// click elsewhere closes it.
+fn cell_editor(ui: &mut Ui, editor: &mut CellEditor) -> Option<bool> {
+    let resp = ui.add(
+        egui::TextEdit::singleline(&mut editor.text)
+            .id_salt("data-cell-editor")
+            .desired_width(f32::INFINITY)
+            .margin(vec2(2.0, 0.0)),
+    );
+    if !editor.focused {
+        resp.request_focus();
+        editor.focused = true;
+    }
+    resp.lost_focus()
+        .then(|| ui.input(|i| i.key_pressed(Key::Enter)))
+}
+
 fn run(open: &mut Open, action: Action) {
     match action {
+        Action::Edit(row, column) => start_edit(open, row, column),
+        Action::Close { save } => close_edit(open, save),
         Action::Focus(id, column) => {
             open.focus(id);
             open.grid_cell = column;
@@ -203,11 +313,13 @@ fn table(
         doc,
         focus,
         grid_cell,
+        data_edit,
         ..
     } = open;
     let grid = json_grid.as_ref()?;
     let doc = &*doc;
     let mut action = None;
+    let mut editor_shown = false;
     let shown: Vec<usize> = (0..grid.columns.len())
         .filter(|&i| !grid.is_hidden(&grid.columns[i]))
         .collect();
@@ -272,6 +384,13 @@ fn table(
                 .node
                 .filter(|&n| doc.index.node(n).kind.is_container() && n != grid.parent);
             let resp = row.col(|ui| {
+                if let Some(editor) = data_edit.as_mut().filter(|e| e.row == id && e.column == ci) {
+                    editor_shown = true;
+                    if let Some(save) = cell_editor(ui, editor) {
+                        cell_action = Some(Action::Close { save });
+                    }
+                    return;
+                }
                 draw_cell(ui, lang, &cell.cell);
                 if marked && *grid_cell == Some(ci) {
                     outline(ui);
@@ -281,12 +400,31 @@ fn table(
                 }
             });
             let target = cell.node.unwrap_or(id);
-            if resp.double_clicked() && container.is_some() {
+            let editable = cell.node.is_some_and(|n| {
+                if grid.columns[ci] == JsonColumn::Key {
+                    command_data::has_name(doc, n)
+                } else {
+                    command_data::has_value(doc, n)
+                }
+            });
+            if resp.double_clicked() && container.is_some() && grid.columns[ci] != JsonColumn::Key {
                 cell_action = container.map(Action::Enter);
+            } else if resp.double_clicked() && editable {
+                cell_action = Some(Action::Edit(id, ci));
             } else if resp.clicked() || resp.secondary_clicked() {
                 cell_action = Some(Action::Focus(target, Some(ci)));
             }
             resp.context_menu(|ui| {
+                if editable {
+                    let button = egui::Button::new(lang.grid_edit()).shortcut_text(keys::text(
+                        ui.ctx(),
+                        lang,
+                        &keys::EDIT,
+                    ));
+                    if ui.add(button).clicked() {
+                        cell_action = Some(Action::Edit(id, ci));
+                    }
+                }
                 if let Some(c) = container {
                     let button = egui::Button::new(lang.grid_open()).shortcut_text(keys::text(
                         ui.ctx(),
@@ -312,6 +450,10 @@ fn table(
     });
     if let Some(rect) = reveal_rect {
         ui.scroll_to_rect(rect, None);
+    }
+    // The edited row scrolled out of view: its editor is gone, so the edit is cancelled.
+    if data_edit.is_some() && !editor_shown && action.is_none() {
+        action = Some(Action::Close { save: false });
     }
     action
 }

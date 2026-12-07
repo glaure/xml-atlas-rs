@@ -72,6 +72,36 @@ pub(crate) fn array_of(doc: &Document, at: NodeId) -> (Vec<NodeId>, HashMap<Node
     (rows, added.collect())
 }
 
+/// The header `at` and the headers of the tables under it, in file order. Under a `[[table]]`
+/// they are those up to the array's next one; a `[table]`'s may also stand before it.
+pub(crate) fn family(doc: &Document, at: NodeId) -> Vec<NodeId> {
+    let mut names = Names::new(doc);
+    let path = names.owned(at);
+    let item = doc.index.node(at).kind == NodeKind::TableArray;
+    let mut family = Vec::new();
+    let mut found = false;
+    for id in headers(doc) {
+        if id == at {
+            found = true;
+            family.push(id);
+            continue;
+        }
+        let array = doc.index.node(id).kind == NodeKind::TableArray;
+        let name = names.of(id);
+        if array && name.len() < path.len() && starts(&path, name) {
+            if found {
+                break;
+            }
+            family.clear();
+        } else if item && array && found && name.len() == path.len() && starts(name, &path) {
+            break;
+        } else if (found || !item) && name.len() > path.len() && starts(name, &path) {
+            family.push(id);
+        }
+    }
+    family
+}
+
 /// What other headers add to the table of the `[header]` `at`. They may stand before it.
 pub(crate) fn under(doc: &Document, at: NodeId) -> Vec<Sub> {
     let mut names = Names::new(doc);

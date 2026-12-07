@@ -19,7 +19,8 @@ hosts = ["a", "b"]
 Built so far: the reader, the engine's open, edit, problems and Format, and the window's JSON
 tree, text, status bar and problems. The window is checked by tests that draw it headless,
 not yet by eye on a real screen. The grid (DATA-9) is built for both. TOML has the same as
-JSON, the comparison included (DATA-23); tree edits are not built for either.
+JSON, the comparison included (DATA-23). Both are edited in the tree and grid (DATA-14),
+except for inserting.
 
 - **DATA-1** `[built]` A file opens as JSON when its name ends in `.json`, `.geojson`,
   `.jsonld` or `.webmanifest`, and as TOML when it ends in `.toml` or is named `Cargo.lock`,
@@ -82,7 +83,7 @@ JSON, the comparison included (DATA-23); tree edits are not built for either.
   numbers (by value, as written), strings (by text), objects and arrays (by size) in that
   order; column hiding, widths, the cell pane and the row count work as in GRID-1 to
   GRID-20 where they make sense: hiding empty columns, and hiding the columns of an object's members, are not built. A row without the key sorts before all others. Per frame only the rows and columns in sight cost
-  something (rule 2). Editing in the grid is DATA-14; in step 1 it is off (DATA-13).
+  something (rule 2). Editing in the grid is DATA-14.
   Measured on the 100 MiB file of DATA-17 (245,884 rows, release build, Windows): the grid is
   shown in 27 ms, the columns of the other rows are found in 57 ms over 122 frames of under
   a millisecond, 50 rows of cells take 0.1 ms, and a sort by one column takes 102 ms.
@@ -109,22 +110,45 @@ JSON, the comparison included (DATA-23); tree edits are not built for either.
   References, the preview and schema validation are off for these kinds, and their menu
   entries and tabs say why in a tooltip. The comparison works (DATA-18 to DATA-23). Bookmarks,
   split view, Go to line, Find, undo and redo, and the tabs work as for XML.
-- **DATA-13** `[planned]` **Step 1 edits only the text.** The tree and the grid show the data
-  and select, but their commands that change the document (rename, delete, move, insert,
-  edit a cell) are off, with the reason in their tooltip. Typing, paste, undo, redo and Save
-  are as for XML; Save is atomic, and the bytes the user did not change stay as they were
-  (AGENTS.md rule 7, EDIT-1 to EDIT-4).
-- **DATA-14** `[planned]` **Step 2 edits in the tree and grid.** Each one is an engine edit,
-  one undo step, that changes only the bytes it needs:
-  - *Rename a key*: the key's text is replaced, quoted again as needed (`a b` in TOML becomes
-    `"a b"`). A name that is already used in the same object is refused.
-  - *Change a value*: typed as text and read as its kind. A string is quoted and escaped,
-    not read as a number. A value that is not valid is refused and the document stays.
-  - *Insert a member or an item*, and *Delete* one: the comma is added or removed with it
-    (JSON), and the line with its comment (TOML).
-  - Duplicate, and Move up and down, as in TREE-9 where they make sense.
-  Whether a TOML table can be moved and how its dotted keys are renamed is settled in the
-  second step's spec, with the first step's experience.
+- **DATA-13** `[built]` **Editing the text.** Typing, paste, undo, redo and Save are as for
+  XML; Save is atomic, and the bytes the user did not change stay as they were (AGENTS.md rule
+  7, EDIT-1 to EDIT-4). The first step had this only.
+- **DATA-14** `[built]`, except *Insert* **Edits in the tree and grid.** Each one is an engine
+  edit, one undo step, that changes only the bytes it needs. A document with a syntax error
+  refuses them, saying where it is.
+  - *Change a value* (a string, number, `true`, `false`, `null` or date-time). In the tree by
+    Enter, a double-click or the menus; in the grid by F2, a double-click or the cell's menu.
+    A string is edited without its quotes and stays a string: `7` typed there is `"7"`. A TOML
+    `'literal'` string stays one when the new text allows it. Another value takes any literal
+    of its format, so `null` can become `5`, `true` or `"text"` typed with its quotes; an
+    object or array cannot be typed. A value that is not valid is refused and the document
+    stays. Confirming a field unchanged keeps the bytes, escapes included. A string with line
+    breaks, or over 10,000 bytes, is changed in the text.
+  - *Rename a key* (F2; an array item has no key, so F2 changes its value). A JSON key is
+    typed as its text and escaped as needed; a TOML key or header name is typed as written,
+    dotted names included, and quoted when it is no key (`a b` becomes `"a b"`). A name that
+    is already used in the same object, or that would define something twice in TOML, is
+    refused. Only the row renamed changes: `[server]` renamed leaves `[server.limits]` and
+    dotted keys that start with `server` as they are.
+  - *Delete*: a member or item with its comma (JSON); a key's line with the comment at its
+    end, and an item of a multi-line array with its lines (TOML). A `[table]` or `[[table]]`
+    goes with its keys, the tables under it wherever they stand, and the comment lines right
+    above each; a comment at the very top of the file stays. The top value stays.
+  - *Duplicate*: items of an array, and a `[[table]]` with the tables under it. A key or
+    `[table]` is not copied: the name would be used twice.
+  - *Move up and down*: members, items and key lines swap with their neighbour, a comment at
+    the end of a line going with its key or item. A `[[table]]` swaps with the one before or
+    after it in the same array, each with the tables under it; if another table stands in the
+    middle of them, it is refused. A `[table]` is not moved.
+  The selection follows what was moved or copied, and after a delete goes to what took its
+  place, else the one before, else the parent. After an edit in the grid the grid stays, with
+  the cell marked. Edit > Value holds the same commands.
+  *Insert a member or an item* is not built, and so an empty cell of the grid cannot be
+  filled; both are done in the text.
+  Measured on a 100 MiB TOML file (522,786 tables, release build, Windows, three runs), before
+  the document is read again (DATA-17): changing a value or deleting a key takes under 0.1 ms,
+  deleting, copying or moving a table 8 to 35 ms, and a rename 340 to 425 ms, as it reads the
+  file with the new name to see that nothing is defined twice.
 - **DATA-15** `[built]` File > New has *New JSON* and *New TOML* next to New XML and New
   DTD (OPEN-22). Each opens an untitled tab, as XML Marker does (XM-69). The file's name is
   `Untitled.json` or `Untitled.toml`. New JSON holds `{}`, not an empty text: an empty text
@@ -227,8 +251,11 @@ JSON, the comparison included (DATA-23); tree edits are not built for either.
 - Select an array of three objects, two with key `a` and one with `b`: the grid has the
   columns `a`, `b` and three rows; an object without `b` has an empty cell.
 - Open a file called `data.json` that holds XML: it is a JSON file with an error at the `<`.
-- Step 2: rename a key to one used in the same object: refused, the document unchanged.
-  Delete the last item of an array: the comma before it goes too, and Ctrl+Z restores it.
+- Rename a key to one used in the same object: refused, the document unchanged. Delete the
+  last item of an array: the comma before it goes too, and Ctrl+Z restores it.
+- Change the string `"7"` to `8`: it is `"8"`. Change the number `7` to `abc`: refused.
+- In TOML with comments, move the second of two `[[item]]` up: each keeps its keys, its
+  sub-tables and the comment above it, and every other line stays.
 
 - Compare `{"a":1,"b":[1,2,3]}` with `{"b":[1,2,3],"a":1}`: equal. With `{"a":"1","b":[1,3]}`:
   `$.a` differs in kind (`1` against `"1"`) and `$.b[1]` (`2`) is only on the left.
@@ -253,6 +280,8 @@ JSON, the comparison included (DATA-23); tree edits are not built for either.
 - The same index, a reader for each format (D57). (Owner.)
 - One spec for both formats, JSON built first and TOML second. (Owner.)
 - Text edits first, tree and grid edits second (DATA-13, DATA-14). (Owner.)
+- Of the TOML tables only `[[items]]` move; renaming changes only the row named; a string
+  stays a string, other values take any literal (DATA-14). (Owner.)
 - Strict JSON, without comments and trailing commas (DATA-4). (Owner.)
 - The TOML tree follows the file's layout (DATA-7). (Owner.)
 - The grid on arrays is part of step 1 (DATA-9). (Owner.)

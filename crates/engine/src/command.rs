@@ -36,6 +36,25 @@ pub enum CommandError {
     AmbiguousPath { path: String, count: usize },
     #[error("\"{0}\" is not a path like /root/child[2]")]
     BadPath(String),
+    // JSON and TOML (`command_data`).
+    #[error("only a string, number, true, false, null or date can be changed")]
+    NotScalar,
+    #[error("the value has several lines or is very long; change it in the text")]
+    LongValue,
+    #[error("\"{0}\" is not a value")]
+    BadValue(String),
+    #[error("it has no name to change")]
+    NoName,
+    #[error("\"{0}\" is already used there")]
+    NameTaken(String),
+    #[error("the top value stays")]
+    TopValue,
+    #[error("only items of an array can be copied, and of the tables only [[tables]] moved")]
+    OnlyItems,
+    #[error("{0} has no neighbour in that direction")]
+    NoNeighbour(String),
+    #[error("the tables of {0} are spread over the file")]
+    SpreadTable(String),
 }
 
 /// Which way [`move_element`] moves.
