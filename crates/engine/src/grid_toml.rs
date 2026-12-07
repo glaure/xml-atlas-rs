@@ -240,7 +240,8 @@ fn join<S: AsRef<str>>(segments: &[S]) -> String {
     parts.join(".")
 }
 
-fn written(segment: &str) -> Cow<'_, str> {
+/// A segment of a key as a path names it: quoted when it is no bare key.
+pub(crate) fn written(segment: &str) -> Cow<'_, str> {
     if !segment.is_empty() && segment.chars().all(is_bare) {
         segment.into()
     } else {

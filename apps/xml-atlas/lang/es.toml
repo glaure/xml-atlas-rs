@@ -530,7 +530,7 @@ editor_in_contexts = "En contexts {{ }}"
 count_errors = { one = "1 error", other = "{count} errores", many = "{count} errores" }
 count_warnings = { one = "1 advertencia", other = "{count} advertencias", many = "{count} advertencias" }
 
-welcome_drop = "Suelte aquí un archivo XML o pulse {key}"
+welcome_drop = "Suelte aquí un archivo XML, JSON o TOML o pulse {key}"
 tabs_untitled = "sin título"
 status_loading_stopped = "carga detenida"
 
@@ -971,8 +971,7 @@ tool_compare_tabs = "Comparar pestañas"
 tab_compare_with = "Comparar con"
 why_choose_two_tabs = "Elija una segunda pestaña con Ctrl+clic"
 why_not_comparable_tab = "Una comparación o una fusión no se puede comparar"
-why_kinds_differ = "Las dos pestañas son de distinto tipo: XML y JSON no se comparan"
-why_toml_not_compared = "Los documentos TOML aún no se comparan"
+why_kinds_differ = "Las dos pestañas son de tipos distintos: solo se comparan documentos del mismo tipo"
 why_toml_no_format = "TOML no tiene formato: cada comentario y cada línea en blanco se queda donde está"
 why_no_other_tab = "No hay otro documento abierto"
 why_no_document_here = "Una comparación no tiene documento propio"

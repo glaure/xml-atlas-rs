@@ -752,13 +752,7 @@ impl App {
         let lang = self.lang();
         let document = self.needs_document();
         let xml = self.needs_xml();
-        // TOML's comparison is not built (DATA-18).
-        let compare = document.or_else(|| {
-            self.docs
-                .active()
-                .is_some_and(|o| !o.doc.kind.compares())
-                .then_some(self.lang().why_toml_not_compared())
-        });
+        let compare = document;
         // Format and Compact change white space, which TOML's comments and blank lines
         // must keep (DATA-11).
         let format = document.or_else(|| {
@@ -2936,11 +2930,11 @@ text = false
         let lang = bar.app.lang();
         assert_eq!(why(lang.why_xml_only()), 1, "XPath");
         assert_eq!(why(lang.why_toml_no_format()), 2, "Format and Compact");
-        assert_eq!(
-            why(lang.why_toml_not_compared()),
-            3,
-            "Compare, Compare tabs and Compare with revision"
-        );
+        // Compare with… is on (DATA-23).
+        assert!(tools.iter().any(|i| matches!(
+            i,
+            Item::Entry { label, why: None, .. } if label == lang.menu_tools_compare()
+        )));
     }
 
     /// DATA-9: selecting one `[[products]]` shows them all as rows, with that one in sight;

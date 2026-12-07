@@ -184,22 +184,28 @@ fn diff_compares_json_files() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-/// DATA-18: TOML files are not compared yet, and the command says so.
+/// DATA-23: TOML files are compared by their data: another layout is no difference, and a
+/// changed value is named by its path.
 #[test]
-fn diff_refuses_toml_files() {
+fn diff_compares_toml_files() {
     let dir = std::env::temp_dir().join(format!("xml-atlas-cli-diff-toml-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let (a, b) = (dir.join("a.toml"), dir.join("b.toml"));
-    std::fs::write(&a, "\u{feff}name = \"Größe\"\r\n").unwrap();
-    std::fs::write(&b, "name = \"Größe\"\n").unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_xml-atlas-cli"))
-        .arg("diff")
-        .arg(&a)
-        .arg(&b)
-        .output()
-        .unwrap();
-    assert_ne!(out.status.code(), Some(0));
-    let err = String::from_utf8(out.stderr).unwrap();
-    assert!(err.contains("TOML documents cannot be compared"), "{err}");
+    let (a, b, c) = (dir.join("a.toml"), dir.join("b.toml"), dir.join("c.toml"));
+    std::fs::write(&a, "\u{feff}[shop]\r\nname = \"Größe\"\r\n").unwrap();
+    std::fs::write(&b, "# moved\nshop.name = 'Größe'\n").unwrap();
+    std::fs::write(&c, "shop = { name = \"Menge\" }\n").unwrap();
+    let run = |other: &std::path::Path| {
+        Command::new(env!("CARGO_BIN_EXE_xml-atlas-cli"))
+            .arg("diff")
+            .arg(&a)
+            .arg(other)
+            .output()
+            .unwrap()
+    };
+    assert_eq!(run(&b).status.code(), Some(0));
+    let changed = run(&c);
+    assert_eq!(changed.status.code(), Some(1));
+    let out = String::from_utf8(changed.stdout).unwrap();
+    assert!(out.contains("~ shop.name"), "{out}");
     std::fs::remove_dir_all(dir).unwrap();
 }

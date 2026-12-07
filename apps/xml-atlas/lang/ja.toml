@@ -553,7 +553,7 @@ count_errors = { one = "エラー1件", other = "エラー{count}件" }
 count_warnings = { one = "警告1件", other = "警告{count}件" }
 
 # The empty window and an untitled tab.
-welcome_drop = "XMLファイルをここにドロップするか、{key}を押してください"
+welcome_drop = "XML、JSON、TOMLのファイルをここにドロップするか、{key}を押してください"
 tabs_untitled = "無題"
 status_loading_stopped = "読み込みを停止しました"
 
@@ -1009,8 +1009,7 @@ tool_compare_tabs = "タブを比較"
 tab_compare_with = "比較する相手"
 why_choose_two_tabs = "Ctrl+クリックで 2 つ目のタブを選んでください"
 why_not_comparable_tab = "比較やマージは比較できません"
-why_kinds_differ = "2 つのタブの種類が異なります。XML と JSON は比較できません"
-why_toml_not_compared = "TOML ドキュメントはまだ比較できません"
+why_kinds_differ = "2つのタブは種類が異なります。比較できるのは同じ種類のドキュメントだけです"
 why_toml_no_format = "TOML には整形がありません。コメントと空行はすべてそのまま残ります"
 why_no_other_tab = "ほかに開いているドキュメントがありません"
 why_no_document_here = "比較には独自のドキュメントがありません"

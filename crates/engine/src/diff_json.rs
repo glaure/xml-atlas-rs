@@ -1,4 +1,6 @@
-//! Compares two JSON documents as trees of values (`docs/spec/data.md`, DATA-19 and DATA-20).
+//! Compares two JSON or two TOML documents as trees of values (`docs/spec/data.md`, DATA-19,
+//! DATA-20 and DATA-23). JSON's tree is its index; TOML's is put together in `diff_toml`. The
+//! pairing is one, over [`Values`].
 //!
 //! Every value gets a hash of its normalized content, children before parents, so equal
 //! subtrees are found without looking inside them. An object's hash does not depend on the
@@ -6,9 +8,11 @@
 //! members of two objects whose hashes differ are paired by key; the items of two arrays by
 //! DIFF-3's two steps. Nothing recurses.
 
-use std::collections::HashMap;
+use std::borrow::Cow;
 use std::collections::hash_map::DefaultHasher;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::hash::Hasher;
+use std::ops::Range;
 
 use xml_atlas_xml::{NodeId, NodeKind, ROOT};
 
@@ -19,15 +23,57 @@ use crate::diff::{
 use crate::grid_json::{key_text, segment};
 use crate::tree::{child_count, json_unescape, root, scalar_text};
 
-/// What a difference shows of a value that is not a scalar.
-const CHARS: usize = 200;
+/// A scalar in a difference is cut at this many characters.
+pub(crate) const CHARS: usize = 200;
+
+/// A document as a tree of values, each with a number; a child's is larger than its parent's.
+pub(crate) trait Values: Sync {
+    /// How many numbers there are.
+    fn len(&self) -> usize;
+    /// The value that is the whole document.
+    fn top(&self) -> Option<u32>;
+    /// Its kind, `None` for a number that stands for no value.
+    fn kind(&self, id: u32) -> Option<NodeKind>;
+    fn children(&self, id: u32) -> impl Iterator<Item = u32>;
+    fn parent(&self, id: u32) -> Option<u32>;
+    /// The key of a member of an object.
+    fn key(&self, id: u32) -> Cow<'_, str>;
+    /// Where the value is written, with its key.
+    fn span(&self, id: u32) -> Range<usize>;
+    /// Where a first member or item of the container would be written.
+    fn content(&self, id: u32) -> usize;
+    /// What a scalar says, for its hash; its kind is in the hash already.
+    fn hash_scalar(&self, id: u32, h: &mut DefaultHasher);
+    /// What a difference says of a value: a scalar as written, a container by its size.
+    fn describe(&self, id: u32) -> String;
+    /// The path of the whole document, and of the member `key` of the value at `path`.
+    fn top_path(&self) -> String;
+    fn member_path(&self, path: &str, key: &str) -> String;
+    /// The node of the document's index that stands for a value.
+    fn node(&self, id: u32) -> NodeId;
+    /// The value that a node of the index stands for.
+    fn value_of(&self, node: NodeId) -> Option<u32>;
+}
+
+/// A JSON document: its values are the nodes of its index.
+struct Json<'a>(&'a Document);
 
 /// Compares two JSON documents.
 pub(crate) fn compare(left: &Document, right: &Document, options: &DiffOptions) -> Comparison {
+    compare_values(&Json(left), &Json(right), (left, right), options)
+}
+
+/// Compares two trees of values, of the documents `docs`.
+pub(crate) fn compare_values<T: Values>(
+    left: &T,
+    right: &T,
+    docs: (&Document, &Document),
+    options: &DiffOptions,
+) -> Comparison {
     // Each side is hashed by one thread; both only read (D25).
     let ((lh, lf), (rh, rf)) = std::thread::scope(|s| {
-        let right_side = s.spawn(|| (hashes(right), Fingerprint::of(&right.src)));
-        let left_side = (hashes(left), Fingerprint::of(&left.src));
+        let right_side = s.spawn(|| (hashes(right), Fingerprint::of(&docs.1.src)));
+        let left_side = (hashes(left), Fingerprint::of(&docs.0.src));
         (
             left_side,
             right_side.join().expect("hashing the right document"),
@@ -39,15 +85,15 @@ pub(crate) fn compare(left: &Document, right: &Document, options: &DiffOptions) 
         lh,
         rh,
         out: Comparison {
-            left_error: left.index.error.clone(),
-            right_error: right.index.error.clone(),
+            left_error: docs.0.index.error.clone(),
+            right_error: docs.1.index.error.clone(),
             left_fingerprint: lf,
             right_fingerprint: rf,
             ..Comparison::default()
         },
         max: options.max_differences,
     };
-    if let (Some(a), Some(b)) = (root(left), root(right)) {
+    if let (Some(a), Some(b)) = (left.top(), right.top()) {
         run.start(a, b);
     }
     // In document order: a part only on the right stands where it would go on the left.
@@ -64,10 +110,6 @@ pub(crate) fn compare(left: &Document, right: &Document, options: &DiffOptions) 
 /// The node on the other side that the comparison paired with `node` on side `from`, so
 /// that selecting one selects the other (DIFF-46). `None` when the value, or one of its
 /// ancestors, is only on its side, or when the comparison was cut short.
-///
-/// The pairs are not kept. Members are paired by key, in order of appearance; the items of an
-/// array that are not told of as additions or removals are paired in order. Costs the
-/// siblings of each ancestor, once per call; nothing per frame.
 pub(crate) fn counterpart(
     result: &Comparison,
     left: &Document,
@@ -75,18 +117,34 @@ pub(crate) fn counterpart(
     from: Side,
     node: NodeId,
 ) -> Option<NodeId> {
+    counterpart_values(result, &Json(left), &Json(right), from, node)
+}
+
+/// [`counterpart`] over trees of values.
+///
+/// The pairs are not kept. Members are paired by key, in order of appearance; the items of an
+/// array that are not told of as additions or removals are paired in order. Costs the
+/// siblings of each ancestor, once per call; nothing per frame.
+pub(crate) fn counterpart_values<T: Values>(
+    result: &Comparison,
+    left: &T,
+    right: &T,
+    from: Side,
+    node: NodeId,
+) -> Option<NodeId> {
     if result.truncated {
         return None;
     }
-    let one_sided = |side: Side| -> std::collections::HashSet<usize> {
+    let one_sided = |side: Side| -> HashSet<(usize, usize)> {
         result
             .differences
             .iter()
             .filter_map(|d| match (side, d.change) {
-                (Side::Left, Change::Removed) => d.left.as_ref().map(|r| r.start),
-                (Side::Right, Change::Added) => d.right.as_ref().map(|r| r.start),
+                (Side::Left, Change::Removed) => d.left.as_ref(),
+                (Side::Right, Change::Added) => d.right.as_ref(),
                 _ => None,
             })
+            .map(|r| (r.start, r.end))
             .collect()
     };
     let (this, other) = match from {
@@ -94,80 +152,152 @@ pub(crate) fn counterpart(
         Side::Right => (right, left),
     };
     let (this_only, other_only) = (one_sided(from), one_sided(from.other()));
+    let only = |tree: &T, id: u32, set: &HashSet<(usize, usize)>| {
+        let span = tree.span(id);
+        set.contains(&(span.start, span.end))
+    };
+    // The value and its ancestors, from the top.
+    let top = this.top()?;
     let mut chain = Vec::new();
-    let mut at = node;
-    while at != ROOT {
-        if at == xml_atlas_xml::NONE || !this.index.node(at).kind.is_value() {
-            return None;
-        }
+    let mut at = this.value_of(node)?;
+    while at != top {
         chain.push(at);
-        at = this.index.node(at).parent;
+        at = this.parent(at)?;
     }
-    let mut here = ROOT;
-    let mut there = ROOT;
+    let (mut here, mut there) = (top, other.top()?);
+    if only(this, here, &this_only) {
+        return None;
+    }
     for &c in chain.iter().rev() {
-        if this_only.contains(&(this.index.node(c).start as usize)) {
+        if only(this, c, &this_only) {
             return None;
         }
-        let parent_kind = (here != ROOT).then(|| this.index.node(here).kind);
-        let next = match parent_kind {
-            Some(NodeKind::Object) => {
-                // The same key, the same number of times before it.
-                let key = key_text(&this.src[this.index.node(c).name_span()]).into_owned();
-                let before = this
-                    .index
-                    .children(here)
-                    .take_while(|&m| m != c)
-                    .filter(|&m| key_text(&this.src[this.index.node(m).name_span()]) == key)
-                    .count();
-                other
-                    .index
-                    .children(there)
-                    .filter(|&m| key_text(&other.src[other.index.node(m).name_span()]) == key)
-                    .nth(before)
-            }
-            _ => {
-                let paired =
-                    |doc: &Document, parent: NodeId, only: &std::collections::HashSet<usize>| {
-                        doc.index
-                            .children(parent)
-                            .filter(|&m| doc.index.node(m).kind.is_value())
-                            .filter(|&m| !only.contains(&(doc.index.node(m).start as usize)))
-                            .collect::<Vec<_>>()
-                    };
-                let k = paired(this, here, &this_only)
-                    .iter()
-                    .position(|&x| x == c)?;
-                paired(other, there, &other_only).get(k).copied()
-            }
+        let next = if this.kind(here) == Some(NodeKind::Object) {
+            // The same key, the same number of times before it.
+            let key = this.key(c);
+            let before = this
+                .children(here)
+                .take_while(|&m| m != c)
+                .filter(|&m| this.key(m) == key)
+                .count();
+            other
+                .children(there)
+                .filter(|&m| other.key(m) == key)
+                .nth(before)
+        } else {
+            let k = this
+                .children(here)
+                .filter(|&m| !only(this, m, &this_only))
+                .position(|m| m == c)?;
+            other
+                .children(there)
+                .filter(|&m| !only(other, m, &other_only))
+                .nth(k)
         }?;
         here = c;
         there = next;
     }
-    (there != ROOT).then_some(there)
+    Some(other.node(there))
 }
 
 // ---------------------------------------------------------------------------------------------
 
-/// The hash of every value, by node id; 0 elsewhere. Nodes follow their parent in the index,
-/// so the last node goes first and finds its children done.
-fn hashes(doc: &Document) -> Vec<u64> {
-    let idx = &doc.index;
-    let mut hashes = vec![0u64; idx.len()];
-    for id in (0..idx.len() as NodeId).rev() {
-        let n = idx.node(id);
-        if !n.kind.is_value() {
-            continue;
-        }
-        let mut h = DefaultHasher::new();
-        h.write_u8(n.kind as u8);
+impl Values for Json<'_> {
+    fn len(&self) -> usize {
+        self.0.index.len()
+    }
+
+    fn top(&self) -> Option<u32> {
+        root(self.0)
+    }
+
+    fn kind(&self, id: u32) -> Option<NodeKind> {
+        Some(self.0.index.node(id).kind).filter(|k| k.is_value())
+    }
+
+    fn children(&self, id: u32) -> impl Iterator<Item = u32> {
+        self.0.index.children(id)
+    }
+
+    fn parent(&self, id: u32) -> Option<u32> {
+        Some(self.0.index.node(id).parent).filter(|&p| p != ROOT && p != xml_atlas_xml::NONE)
+    }
+
+    fn key(&self, id: u32) -> Cow<'_, str> {
+        key_text(&self.0.src[self.0.index.node(id).name_span()])
+    }
+
+    fn span(&self, id: u32) -> Range<usize> {
+        self.0.index.node(id).span()
+    }
+
+    fn content(&self, id: u32) -> usize {
+        let n = self.0.index.node(id);
+        n.start as usize + n.head_len as usize + 1
+    }
+
+    fn hash_scalar(&self, id: u32, h: &mut DefaultHasher) {
+        let n = self.0.index.node(id);
+        let value = n.start as usize + n.head_len as usize;
         match n.kind {
+            NodeKind::String => {
+                let from = value + 1;
+                let to = (n.end as usize).saturating_sub(1).max(from);
+                let raw = &self.0.src[from..to];
+                if raw.contains(&b'\\') {
+                    h.write(json_unescape(raw).as_bytes());
+                } else {
+                    h.write(raw);
+                }
+            }
+            NodeKind::Number => h.write(&self.0.src[value..n.end as usize]),
+            // `true`, `false` and `null` are told by their kind.
+            _ => {}
+        }
+    }
+
+    fn describe(&self, id: u32) -> String {
+        match self.0.index.node(id).kind {
+            NodeKind::Object => format!("object ({} members)", child_count(self.0, id)),
+            NodeKind::Array => format!("array ({} items)", child_count(self.0, id)),
+            _ => shorten(&scalar_text(self.0, id, CHARS)),
+        }
+    }
+
+    fn top_path(&self) -> String {
+        "$".into()
+    }
+
+    fn member_path(&self, path: &str, key: &str) -> String {
+        format!("{path}{}", segment(key))
+    }
+
+    fn node(&self, id: u32) -> NodeId {
+        id
+    }
+
+    fn value_of(&self, node: NodeId) -> Option<u32> {
+        (node != ROOT && self.0.index.node(node).kind.is_value()).then_some(node)
+    }
+}
+
+/// The hash of every value, by number; 0 elsewhere. A child's number is larger than its
+/// parent's, so the last goes first and finds its children done.
+fn hashes<T: Values>(tree: &T) -> Vec<u64> {
+    let mut hashes = vec![0u64; tree.len()];
+    for id in (0..tree.len() as u32).rev() {
+        let Some(kind) = tree.kind(id) else {
+            continue;
+        };
+        let mut h = DefaultHasher::new();
+        h.write_u8(kind as u8);
+        match kind {
             NodeKind::Object => {
                 // Without an order: the sum of what each member says.
                 let (mut sum, mut count) = (0u64, 0usize);
-                for m in idx.children(id) {
+                for m in tree.children(id) {
                     let mut k = DefaultHasher::new();
-                    k.write(key_text(&doc.src[idx.node(m).name_span()]).as_bytes());
+                    k.write(tree.key(m).as_bytes());
                     k.write_u64(hashes[m as usize]);
                     sum = sum.wrapping_add(k.finish());
                     count += 1;
@@ -176,26 +306,11 @@ fn hashes(doc: &Document) -> Vec<u64> {
                 h.write_usize(count);
             }
             NodeKind::Array => {
-                for m in idx.children(id) {
+                for m in tree.children(id) {
                     h.write_u64(hashes[m as usize]);
                 }
             }
-            NodeKind::String => {
-                let from = n.start as usize + n.head_len as usize + 1;
-                let to = (n.end as usize).saturating_sub(1).max(from);
-                let raw = &doc.src[from..to];
-                if raw.contains(&b'\\') {
-                    h.write(json_unescape(raw).as_bytes());
-                } else {
-                    h.write(raw);
-                }
-            }
-            NodeKind::Number => {
-                let from = n.start as usize + n.head_len as usize;
-                h.write(&doc.src[from..n.end as usize]);
-            }
-            // `true`, `false` and `null` are told by their kind.
-            _ => {}
+            _ => tree.hash_scalar(id, &mut h),
         }
         hashes[id as usize] = h.finish();
     }
@@ -204,35 +319,36 @@ fn hashes(doc: &Document) -> Vec<u64> {
 
 enum Task {
     /// Two objects, or two arrays, of different hashes, and their paths in each document.
-    Pair(NodeId, NodeId, String, String),
+    Pair(u32, u32, String, String),
     Emit(Box<Difference>),
 }
 
 /// An item of an array.
 #[derive(Clone, Copy)]
 struct Item {
-    id: NodeId,
+    id: u32,
     hash: u64,
     kind: NodeKind,
 }
 
-struct Run<'a> {
-    l: &'a Document,
-    r: &'a Document,
+struct Run<'a, T> {
+    l: &'a T,
+    r: &'a T,
     lh: Vec<u64>,
     rh: Vec<u64>,
     out: Comparison,
     max: usize,
 }
 
-impl Run<'_> {
-    fn start(&mut self, a: NodeId, b: NodeId) {
+impl<T: Values> Run<'_, T> {
+    fn start(&mut self, a: u32, b: u32) {
         if self.lh[a as usize] == self.rh[b as usize] {
             return;
         }
         let mut stack = Vec::new();
         let mut tasks = Vec::new();
-        self.values(a, b, "$".into(), "$".into(), &mut tasks);
+        let (lp, rp) = (self.l.top_path(), self.r.top_path());
+        self.values(a, b, lp, rp, &mut tasks);
         stack.extend(tasks.into_iter().rev());
         while let Some(task) = stack.pop() {
             match task {
@@ -245,7 +361,7 @@ impl Run<'_> {
                 }
                 Task::Pair(a, b, lp, rp) => {
                     let mut tasks = Vec::new();
-                    if self.l.index.node(a).kind == NodeKind::Object {
+                    if self.l.kind(a) == Some(NodeKind::Object) {
                         self.objects(a, b, &lp, &rp, &mut tasks);
                     } else {
                         self.arrays(a, b, &lp, &rp, &mut tasks);
@@ -259,9 +375,9 @@ impl Run<'_> {
 
     /// Two values of different hashes: two containers of one kind are looked into; any
     /// other pair is one change (DATA-19).
-    fn values(&self, a: NodeId, b: NodeId, lp: String, rp: String, tasks: &mut Vec<Task>) {
-        let (x, y) = (self.l.index.node(a).kind, self.r.index.node(b).kind);
-        if x == y && matches!(x, NodeKind::Object | NodeKind::Array) {
+    fn values(&self, a: u32, b: u32, lp: String, rp: String, tasks: &mut Vec<Task>) {
+        let (x, y) = (self.l.kind(a), self.r.kind(b));
+        if x == y && matches!(x, Some(NodeKind::Object | NodeKind::Array)) {
             tasks.push(Task::Pair(a, b, lp, rp));
             return;
         }
@@ -269,59 +385,54 @@ impl Run<'_> {
             change: Change::Changed,
             part: Part::Value,
             path: lp,
-            left: Some(self.l.index.node(a).span()),
-            right: Some(self.r.index.node(b).span()),
-            old: Some(describe(self.l, a)),
-            new: Some(describe(self.r, b)),
+            left: Some(self.l.span(a)),
+            right: Some(self.r.span(b)),
+            old: Some(self.l.describe(a)),
+            new: Some(self.r.describe(b)),
             place: None,
         })));
     }
 
-    fn removed(&self, id: NodeId, path: String, place: Place) -> Task {
+    fn removed(&self, id: u32, path: String, place: Place) -> Task {
         Task::Emit(Box::new(Difference {
             change: Change::Removed,
             part: Part::Value,
             path,
-            left: Some(self.l.index.node(id).span()),
+            left: Some(self.l.span(id)),
             right: None,
-            old: Some(describe(self.l, id)),
+            old: Some(self.l.describe(id)),
             new: None,
             place: Some(place),
         }))
     }
 
-    fn added(&self, id: NodeId, path: String, place: Place) -> Task {
+    fn added(&self, id: u32, path: String, place: Place) -> Task {
         Task::Emit(Box::new(Difference {
             change: Change::Added,
             part: Part::Value,
             path,
             left: None,
-            right: Some(self.r.index.node(id).span()),
+            right: Some(self.r.span(id)),
             old: None,
-            new: Some(describe(self.r, id)),
+            new: Some(self.r.describe(id)),
             place: Some(place),
         }))
     }
 
     /// The members of two objects, paired by key (DATA-20): a key used twice is paired with
     /// the other side's occurrences in order.
-    fn objects(&self, a: NodeId, b: NodeId, lp: &str, rp: &str, tasks: &mut Vec<Task>) {
-        let (li, ri) = (&self.l.index, &self.r.index);
-        let right: Vec<NodeId> = ri.children(b).collect();
-        let mut by_key: HashMap<String, std::collections::VecDeque<usize>> = HashMap::new();
+    fn objects(&self, a: u32, b: u32, lp: &str, rp: &str, tasks: &mut Vec<Task>) {
+        let right: Vec<u32> = self.r.children(b).collect();
+        let mut by_key: HashMap<Cow<'_, str>, VecDeque<usize>> = HashMap::new();
         for (j, &m) in right.iter().enumerate() {
-            by_key
-                .entry(key_text(&self.r.src[ri.node(m).name_span()]).into_owned())
-                .or_default()
-                .push_back(j);
+            by_key.entry(self.r.key(m)).or_default().push_back(j);
         }
-        let mut partner: Vec<Option<NodeId>> = vec![None; right.len()];
+        let mut partner: Vec<Option<u32>> = vec![None; right.len()];
         // Where the previous paired member ends, on each side, for the places.
-        let mut prev_right: Option<NodeId> = None;
-        for m in li.children(a) {
-            let key = key_text(&self.l.src[li.node(m).name_span()]).into_owned();
-            let step = segment(&key);
-            match by_key.get_mut(&key).and_then(|q| q.pop_front()) {
+        let mut prev_right: Option<u32> = None;
+        for m in self.l.children(a) {
+            let key = self.l.key(m);
+            match by_key.get_mut(key.as_ref()).and_then(|q| q.pop_front()) {
                 Some(j) => {
                     partner[j] = Some(m);
                     prev_right = Some(right[j]);
@@ -329,40 +440,39 @@ impl Run<'_> {
                         self.values(
                             m,
                             right[j],
-                            format!("{lp}{step}"),
-                            format!("{rp}{step}"),
+                            self.l.member_path(lp, &key),
+                            self.r.member_path(rp, &key),
                             tasks,
                         );
                     }
                 }
                 None => {
-                    let place = self.after(self.r, b, prev_right);
-                    tasks.push(self.removed(m, format!("{lp}{step}"), place));
+                    let place = after(self.r, b, prev_right);
+                    tasks.push(self.removed(m, self.l.member_path(lp, &key), place));
                 }
             }
         }
-        let mut prev_left: Option<NodeId> = None;
+        let mut prev_left: Option<u32> = None;
         for (j, &m) in right.iter().enumerate() {
             match partner[j] {
                 Some(p) => prev_left = Some(p),
                 None => {
-                    let step = segment(&key_text(&self.r.src[ri.node(m).name_span()]));
-                    let place = self.after(self.l, a, prev_left);
-                    tasks.push(self.added(m, format!("{rp}{step}"), place));
+                    let path = self.r.member_path(rp, &self.r.key(m));
+                    let place = after(self.l, a, prev_left);
+                    tasks.push(self.added(m, path, place));
                 }
             }
         }
     }
 
     /// The items of two arrays, paired as DIFF-3 pairs children (DATA-20).
-    fn arrays(&self, a: NodeId, b: NodeId, lp: &str, rp: &str, tasks: &mut Vec<Task>) {
-        let items = |doc: &Document, hashes: &[u64], parent: NodeId| -> Vec<Item> {
-            doc.index
-                .children(parent)
+    fn arrays(&self, a: u32, b: u32, lp: &str, rp: &str, tasks: &mut Vec<Task>) {
+        let items = |tree: &T, hashes: &[u64], parent: u32| -> Vec<Item> {
+            tree.children(parent)
                 .map(|id| Item {
                     id,
                     hash: hashes[id as usize],
-                    kind: doc.index.node(id).kind,
+                    kind: tree.kind(id).unwrap_or(NodeKind::Null),
                 })
                 .collect()
         };
@@ -373,12 +483,12 @@ impl Run<'_> {
         let mut prev: Option<(usize, usize)> = None;
         for (i, j) in pairs {
             while next_l < i {
-                let place = self.after(self.r, b, prev.map(|(_, j)| ri[j].id));
+                let place = after(self.r, b, prev.map(|(_, j)| ri[j].id));
                 tasks.push(self.removed(li[next_l].id, format!("{lp}[{next_l}]"), place));
                 next_l += 1;
             }
             while next_r < j {
-                let place = self.after(self.l, a, prev.map(|(i, _)| li[i].id));
+                let place = after(self.l, a, prev.map(|(i, _)| li[i].id));
                 tasks.push(self.added(ri[next_r].id, format!("{rp}[{next_r}]"), place));
                 next_r += 1;
             }
@@ -396,28 +506,24 @@ impl Run<'_> {
             }
         }
         while next_l < li.len() {
-            let place = self.after(self.r, b, prev.map(|(_, j)| ri[j].id));
+            let place = after(self.r, b, prev.map(|(_, j)| ri[j].id));
             tasks.push(self.removed(li[next_l].id, format!("{lp}[{next_l}]"), place));
             next_l += 1;
         }
         while next_r < ri.len() {
-            let place = self.after(self.l, a, prev.map(|(i, _)| li[i].id));
+            let place = after(self.l, a, prev.map(|(i, _)| li[i].id));
             tasks.push(self.added(ri[next_r].id, format!("{rp}[{next_r}]"), place));
             next_r += 1;
         }
     }
+}
 
-    /// Where a part would go below `parent` of `doc`: after `prev`, or at the start of the
-    /// container's content.
-    fn after(&self, doc: &Document, parent: NodeId, prev: Option<NodeId>) -> Place {
-        let at = match prev {
-            Some(id) => doc.index.node(id).end as usize,
-            None => {
-                let n = doc.index.node(parent);
-                n.start as usize + n.head_len as usize + 1
-            }
-        };
-        Place { parent, at }
+/// Where a part would go below `parent` of `tree`: after `prev`, or at the start of the
+/// container's content.
+fn after<T: Values>(tree: &T, parent: u32, prev: Option<u32>) -> Place {
+    Place {
+        parent: tree.node(parent),
+        at: prev.map_or_else(|| tree.content(parent), |id| tree.span(id).end),
     }
 }
 
@@ -453,15 +559,6 @@ fn class(kind: NodeKind) -> NodeKind {
     match kind {
         NodeKind::False => NodeKind::True,
         k => k,
-    }
-}
-
-/// What a difference says of a value: a scalar as written, a container by its size.
-fn describe(doc: &Document, id: NodeId) -> String {
-    match doc.index.node(id).kind {
-        NodeKind::Object => format!("object ({} members)", child_count(doc, id)),
-        NodeKind::Array => format!("array ({} items)", child_count(doc, id)),
-        _ => shorten(&scalar_text(doc, id, CHARS)),
     }
 }
 

@@ -26,6 +26,7 @@ pub mod bookmarks;
 pub mod command;
 pub mod diff;
 mod diff_json;
+mod diff_toml;
 pub mod disk;
 pub mod edit;
 pub mod encoding;

@@ -553,7 +553,7 @@ count_errors = { one = "1 Fehler", other = "{count} Fehler" }
 count_warnings = { one = "1 Warnung", other = "{count} Warnungen" }
 
 # The empty window and an untitled tab.
-welcome_drop = "XML-Datei hier ablegen oder {key} drücken"
+welcome_drop = "XML-, JSON- oder TOML-Datei hier ablegen oder {key} drücken"
 tabs_untitled = "unbenannt"
 status_loading_stopped = "das Laden wurde abgebrochen"
 
@@ -1010,8 +1010,7 @@ tool_compare_tabs = "Tabs vergleichen"
 tab_compare_with = "Vergleichen mit"
 why_choose_two_tabs = "Einen zweiten Tab mit Strg+Klick dazu wählen"
 why_not_comparable_tab = "Ein Vergleich oder eine Zusammenführung kann nicht verglichen werden"
-why_kinds_differ = "Die beiden Tabs sind von verschiedener Art: XML und JSON werden nicht verglichen"
-why_toml_not_compared = "TOML-Dokumente werden noch nicht verglichen"
+why_kinds_differ = "Die beiden Tabs sind von verschiedener Art: Verglichen werden nur Dokumente derselben Art"
 why_toml_no_format = "TOML hat kein Format: Jeder Kommentar und jede Leerzeile bleibt, wo sie ist"
 why_no_other_tab = "Kein anderes Dokument ist geöffnet"
 why_no_document_here = "Ein Vergleich hat kein eigenes Dokument"

@@ -918,7 +918,7 @@ fn merge(
     anyhow::ensure!(
         target_doc.kind == xml_atlas_engine::DocKind::Xml
             && source_doc.kind == xml_atlas_engine::DocKind::Xml,
-        "merge is for XML files; JSON files can be compared with diff (DATA-22)"
+        "merge is for XML files; JSON and TOML files can be compared with diff (DATA-22)"
     );
     // Every difference listed: a merge of some of them would be a merge of the wrong ones.
     let options = DiffOptions {

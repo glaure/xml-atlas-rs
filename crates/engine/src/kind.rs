@@ -56,11 +56,6 @@ impl DocKind {
         self != Self::Xml
     }
 
-    /// Whether documents of this kind are compared (DATA-18). TOML's comparison is not built.
-    pub fn compares(self) -> bool {
-        self != Self::Toml
-    }
-
     /// The node index of `src`, read by the reader of this kind.
     pub fn index(self, src: &[u8]) -> Index {
         match self {
@@ -127,7 +122,7 @@ mod tests {
             assert_ne!(DocKind::of_path(Path::new(name)), DocKind::Toml, "{name}");
         }
         assert_eq!(DocKind::Toml.to_string(), "TOML");
-        assert!(DocKind::Toml.is_data() && !DocKind::Toml.compares());
+        assert!(DocKind::Toml.is_data());
     }
 
     /// A file in the temp folder, removed when dropped.

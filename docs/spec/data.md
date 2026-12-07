@@ -19,7 +19,7 @@ hosts = ["a", "b"]
 Built so far: the reader, the engine's open, edit, problems and Format, and the window's JSON
 tree, text, status bar and problems. The window is checked by tests that draw it headless,
 not yet by eye on a real screen. The grid (DATA-9) is built for both. TOML has the same as
-JSON, except the comparison (DATA-18); tree edits are not built for either.
+JSON, the comparison included (DATA-23); tree edits are not built for either.
 
 - **DATA-1** `[built]` A file opens as JSON when its name ends in `.json`, `.geojson`,
   `.jsonld` or `.webmanifest`, and as TOML when it ends in `.toml` or is named `Cargo.lock`,
@@ -107,7 +107,7 @@ JSON, except the comparison (DATA-18); tree edits are not built for either.
   are off for it, with the reason in their tooltip.
 - **DATA-12** `[built]` for JSON and TOML **Where the XML-only parts do not apply.** XPath, the diagram,
   References, the preview and schema validation are off for these kinds, and their menu
-  entries and tabs say why in a tooltip. The comparison works (DATA-18 to DATA-22). Bookmarks,
+  entries and tabs say why in a tooltip. The comparison works (DATA-18 to DATA-23). Bookmarks,
   split view, Go to line, Find, undo and redo, and the tabs work as for XML.
 - **DATA-13** `[planned]` **Step 1 edits only the text.** The tree and the grid show the data
   and select, but their commands that change the document (rename, delete, move, insert,
@@ -151,11 +151,10 @@ JSON, except the comparison (DATA-18); tree edits are not built for either.
   first version, which did, took 1.18 s. Opening such a file still shows the window at once
   (OPEN-2, OPEN-21), and a frame costs what is on screen, not the file (TREE-7).
 
-- **DATA-18** `[built]` for JSON; TOML is not compared yet: its menu entries are off, each with
-  the reason, and the CLI says so. **Comparing JSON.** *Tools > Compare with…*, *Compare with
-  revision…* and *Compare tabs* work for two JSON documents, and `xml-atlas-cli diff` and
-  the MCP tools with them (DIFF-6, DIFF-8, DIFF-12, DIFF-13, DIFF-42 to DIFF-44). A JSON
-  document against an XML one is refused, saying that the two are of different kinds. The
+- **DATA-18** `[built]` **Comparing JSON and TOML.** *Tools > Compare with…*, *Compare with
+  revision…* and *Compare tabs* work for two JSON or two TOML documents, and
+  `xml-atlas-cli diff` and the MCP tools with them (DIFF-6, DIFF-8, DIFF-12, DIFF-13,
+  DIFF-42 to DIFF-44). Documents of two different kinds are refused, saying so. The
   comparison is `diff::compare`, one implementation, which looks at the kind of the two
   documents.
 - **DATA-19** `[built]` **What is compared.** The two files are compared as trees of
@@ -193,7 +192,25 @@ JSON, except the comparison (DATA-18); tree edits are not built for either.
   side (DIFF-15 to DIFF-22), the three-way merge (DIFF-26 to DIFF-41) and `merge` and
   `merge3` are XML only until the second step; their entries say so in a tooltip. Both
   sides of a comparison with an open document are still editable as text, and the view
-  compares again after a change (DIFF-19).
+  compares again after a change (DIFF-19). TOML is read-only here in the same way.
+- **DATA-23** `[built]` **What is compared in TOML** is the data the file describes, not its
+  layout. A table written as `[a]`, as `a = { … }` or by dotted keys (`a.b = 1`) is the same
+  table, and `[[a]]` headers are the items of an array, equal to `a = [ { … } ]`. Not
+  differences: comments, white space, line endings, a byte order mark, the order of keys and
+  tables, and how a key or a string is quoted or escaped. Integers are compared by value
+  (`1_000`, `+1000` and `0x3E8` are one); floats as written, without `_` and a leading `+`,
+  so `1.5` and `1.50` differ, as do `1` and `1.0`; dates and times as written, except that
+  `T`, `t` and a space between date and time are one, and so are `Z` and `z`. Tables are
+  paired and arrays paired as DATA-19 and DATA-20 do objects and arrays. A difference is
+  named `server.port` or `products[1].name`. Its range is the line or the header that says
+  it; a table covers its header, its keys and the sub-tables that follow it, and a table
+  that a file spreads over several places is marked at the first. The view is DATA-21's, with
+  TOML's tree on each side. A comment that changed is not shown as a difference.
+  On the 100 MiB file of DATA-17 for TOML against a copy with two changes (release build,
+  Windows) the comparison takes 0.80 to 0.99 s, the medians of four runs of 5, without the
+  reading of the two files. Showing the match of a selected row (DIFF-46) puts both trees
+  together again, about 4 ms for each MiB of a side, so it is done only in files up to
+  16 MiB; in a larger one the other side stays where it is.
 
 ## Acceptance tests
 
