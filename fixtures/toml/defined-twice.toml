@@ -1,0 +1,11 @@
+[a]
+b = 1
+
+[a]
+c = 2
+
+[fruit]
+apple.color = "red"
+
+[fruit.apple]
+size = 1

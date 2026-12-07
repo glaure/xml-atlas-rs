@@ -513,6 +513,7 @@ font_not_found = "font {name} not found"
 font_not_monospaced = "font {name} is not monospaced"
 
 # The names of file types, in the system's file dialogs.
+files_supported = "All supported files"
 files_all = "All files"
 files_svg = "SVG image"
 

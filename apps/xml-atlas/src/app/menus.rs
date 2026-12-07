@@ -2943,6 +2943,48 @@ text = false
         );
     }
 
+    /// DATA-9: selecting one `[[products]]` shows them all as rows, with that one in sight;
+    /// the keys move the mark, and typing keeps the sort.
+    #[test]
+    fn selecting_a_toml_table_of_an_array_shows_the_grid_of_all() {
+        use xml_atlas_engine::grid_json::{JsonColumn, JsonSort};
+        let src = "[[products]]\r\nname = \"b\"\r\n\r\n[[products]]\r\nname = \"a\"\r\n\
+                   [products.size]\r\ncm = 3\r\n";
+        let mut bar = toml_bar(src);
+        let second = {
+            let doc = &bar.app.docs.active().unwrap().doc;
+            doc.index.children(0).nth(1).unwrap()
+        };
+        bar.app.docs.active_mut().unwrap().select(second);
+        assert_eq!(bar.app.docs.active().unwrap().grid_scroll_to, Some(1));
+        let texts = view_texts(&mut bar);
+        for expected in [
+            "products", "2 rows", "name", "size", "\"a\"", "\"b\"", "1 member",
+        ] {
+            assert!(
+                texts.iter().any(|t| t == expected),
+                "{expected:?} in {texts:?}"
+            );
+        }
+        let open = bar.app.docs.active_mut().unwrap();
+        crate::grid::key(open, crate::grid::GridKey::Up);
+        assert_eq!(open.focus, Some(open.json_grid.as_ref().unwrap().rows[0]));
+        let by_name = JsonSort {
+            column: JsonColumn::Member("name".into()),
+            descending: false,
+        };
+        let grid = open.json_grid.as_mut().unwrap();
+        grid.sort(&open.doc, Some(by_name.clone()));
+        let at = src.find('3').unwrap();
+        open.type_edit(
+            xml_atlas_engine::Edit::new(xml_atlas_engine::StepName::Other("Type".into()))
+                .replace(at..at + 1, "4"),
+        )
+        .unwrap();
+        let grid = open.json_grid.as_ref().expect("a grid after typing");
+        assert_eq!(grid.view().sort.as_ref(), Some(&by_name));
+    }
+
     /// DATA-5: what is wrong with a TOML file is in the problems list, in the window's words,
     /// and the lines that are right are still rows.
     #[test]
@@ -3090,6 +3132,39 @@ text = false
                 assert!(open.grid.is_none(), "{name}: no grid for JSON");
             }
         }
+    }
+
+    /// Every TOML fixture opens with the problems its name promises, draws its views and
+    /// answers a click on each of its first rows without a panic.
+    #[test]
+    fn every_toml_fixture_draws_and_selects() {
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/toml");
+        let mut seen = 0;
+        for entry in std::fs::read_dir(folder).expect("the fixtures") {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_str().unwrap().to_string();
+            let doc = Document::open(&path).expect("a fixture");
+            assert_eq!(doc.kind, DocKind::Toml, "{name}");
+            let problems = match name.as_str() {
+                "errors.toml" => 5,
+                "defined-twice.toml" => 2,
+                _ => 0,
+            };
+            assert_eq!(doc.problems().len(), problems, "{name}");
+            let mut bar = Bar::new();
+            bar.app.add_document(doc);
+            bar.settle();
+            view_texts(&mut bar);
+            let count = bar.app.docs.active().unwrap().doc.index.len().min(40) as u32;
+            for id in 1..count {
+                bar.app.docs.active_mut().unwrap().select(id);
+                view_texts(&mut bar);
+                let open = bar.app.docs.active().unwrap();
+                assert!(open.json_grid.is_some(), "{name} node {id}");
+            }
+            seen += 1;
+        }
+        assert_eq!(seen, 10);
     }
 
     /// The text follows a click in the tree, and the tree a click in the text (TREE-5,

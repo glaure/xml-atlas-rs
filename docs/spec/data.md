@@ -18,8 +18,8 @@ hosts = ["a", "b"]
 
 Built so far: the reader, the engine's open, edit, problems and Format, and the window's JSON
 tree, text, status bar and problems. The window is checked by tests that draw it headless,
-not yet by eye on a real screen. TOML has the same, except the grid (DATA-9) and the
-comparison (DATA-18); tree edits are not built for either.
+not yet by eye on a real screen. The grid (DATA-9) is built for both. TOML has the same as
+JSON, except the comparison (DATA-18); tree edits are not built for either.
 
 - **DATA-1** `[built]` A file opens as JSON when its name ends in `.json`, `.geojson`,
   `.jsonld` or `.webmanifest`, and as TOML when it ends in `.toml` or is named `Cargo.lock`,
@@ -64,7 +64,7 @@ comparison (DATA-18); tree edits are not built for either.
   the next line (DATA-3).
 - **DATA-8** `[planned]` Selecting a row selects its range in the text view, and the text
   view's cursor selects its row, as for XML (TREE-5, TREE-6, TEXT-11).
-- **DATA-9** `[built]` for JSON, not for TOML (its grid shows nothing yet). **The grid.** Selecting an array whose items are objects (JSON), or
+- **DATA-9** `[built]` **The grid.** Selecting an array whose items are objects (JSON), or
   an array of tables (TOML), shows one row for each item and one column for each key that
   any item has, in order of first use, as GRID-2 and GRID-3 do for XML: the first 1,000 rows
   are looked at at once, the rest over the next frames, and a key met only far down gets its
@@ -86,6 +86,18 @@ comparison (DATA-18); tree edits are not built for either.
   Measured on the 100 MiB file of DATA-17 (245,884 rows, release build, Windows): the grid is
   shown in 27 ms, the columns of the other rows are found in 57 ms over 122 frames of under
   a millisecond, 50 rows of cells take 0.1 ms, and a sort by one column takes 102 ms.
+  **In TOML** no tree row stands for an array of tables (DATA-7), so selecting any one
+  `[[name]]` row shows all of them, scrolled to that one. An array inside another
+  (`[[fruit.variety]]`) is that of one `[[fruit]]` only. What other headers add to a table
+  (`[fruit.physical]`, `[[fruit.variety]]`) is a column of its item, or a row of its
+  `[table]` after the keys, and double-clicking it goes there. A key is the same column
+  however it is written (`name`, `"name"`, `'name'`); a dotted key is one column (`size.cm`).
+  A value is shown as written, a string over several lines on one line; numbers sort by value
+  (`0x10`, `1_000`, `inf`), strings by what they say, date-times by their text. The path above
+  the grid is written `fruit[1].variety`. On the 100 MiB file of DATA-17 for TOML (486,932
+  tables, release build, Windows, five runs) the grid is shown in 27 to 30 ms, the columns of
+  the other rows are found in 130 to 153 ms over 242 frames, 50 rows of cells take under
+  0.2 ms, and a sort by one column takes 204 to 231 ms.
 - **DATA-10** `[planned]` Find and Find in all tabs search the text as for XML, and a hit selects its row
   in the tree (DATA-8).
 - **DATA-11** `[built]` **Format and Indent** work on JSON: they change the white space
@@ -117,6 +129,9 @@ comparison (DATA-18); tree edits are not built for either.
   DTD (OPEN-22). Each opens an untitled tab, as XML Marker does (XM-69). The file's name is
   `Untitled.json` or `Untitled.toml`. New JSON holds `{}`, not an empty text: an empty text
   is an error and an empty tree, which is a poor start. The grey hint is not built.
+  The dialogs that open a document start with the filter *All supported files*, every
+  ending of XML, JSON and TOML, and offer each kind alone and *All files*. A dialog filters
+  by ending, so `Cargo.lock` is shown through `.lock`, which shows other `.lock` files too.
 - **DATA-16** `[planned]` **One implementation per command** (AGENTS.md rule 4): the readers
   and the edits are in `crates/engine` and the index crate, and the CLI's `stats` and `format` work on
   these files with the same code the window uses.

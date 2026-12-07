@@ -513,6 +513,7 @@ font_not_found = "フォント{name}が見つかりません"
 font_not_monospaced = "フォント{name}は等幅ではありません"
 
 # The names of file types, in the system's file dialogs.
+files_supported = "対応するすべてのファイル"
 files_all = "すべてのファイル"
 files_svg = "SVG画像"
 

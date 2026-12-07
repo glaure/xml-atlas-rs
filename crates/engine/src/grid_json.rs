@@ -1,18 +1,20 @@
-//! The grid for JSON (`docs/spec/data.md`, DATA-9): the items of an array, or the members of
-//! an object, as table rows.
+//! The grid for JSON and TOML (`docs/spec/data.md`, DATA-9): the items of an array, or the
+//! members of an object or table, as table rows. What TOML's headers add up to is put together
+//! in `grid_toml`.
 //!
 //! [`JsonGrid::start`] finds the rows and the columns of the first [`COLUMN_SAMPLE`] of them;
 //! [`JsonGrid::scan`] finds the columns of the rest a step at a time, so a long array shows
 //! at once. Cells are read on demand for the rows on screen ([`JsonGrid::cells`]); sorting
 //! reads one column of every row, once, on request.
 
+use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::collections::HashMap;
 
-use xml_atlas_xml::{NodeId, NodeKind, ROOT};
+use xml_atlas_xml::{NodeId, NodeKind, ROOT, toml_string_text};
 
-use crate::Document;
 use crate::tree::{child_count, item_index, json_unescape, scalar_text};
+use crate::{DocKind, Document, grid_toml};
 
 /// Rows [`JsonGrid::start`] looks at for columns before it returns.
 pub const COLUMN_SAMPLE: usize = 1000;
@@ -96,6 +98,12 @@ pub struct JsonGrid {
     by_key: HashMap<String, usize>,
     /// Rows looked at for columns, in document order of `rows` before sorting.
     scanned: usize,
+    /// TOML, in a grid of tables: the keys other headers add to a row's table.
+    added: HashMap<NodeId, Vec<(String, NodeId)>>,
+    /// TOML, in a grid of a table's keys: the name of a row that is such a header.
+    names: HashMap<NodeId, String>,
+    /// TOML: how many tables the array has whose first header is the node.
+    arrays: HashMap<NodeId, usize>,
 }
 
 impl JsonGrid {
@@ -104,18 +112,42 @@ impl JsonGrid {
     pub fn start(doc: &Document, parent: NodeId) -> Self {
         let idx = &doc.index;
         let kind = idx.node(parent).kind;
+        let mut added = HashMap::new();
+        let mut names = HashMap::new();
+        let mut arrays = HashMap::new();
+        let members = || vec![JsonColumn::Key, JsonColumn::Value];
         let (shape, rows, columns) = match kind {
             NodeKind::Array => (Shape::Items, children(doc, parent), Vec::new()),
-            NodeKind::Object => (
-                Shape::Members,
-                children(doc, parent),
-                vec![JsonColumn::Key, JsonColumn::Value],
-            ),
+            NodeKind::Object => (Shape::Members, children(doc, parent), members()),
+            NodeKind::TableArray => {
+                let (rows, subs) = grid_toml::array_of(doc, parent);
+                for (row, subs) in subs {
+                    let keys = subs.into_iter().map(|sub| {
+                        arrays.extend(sub.tables.map(|n| (sub.node, n)));
+                        (sub.key, sub.node)
+                    });
+                    added.insert(row, keys.collect());
+                }
+                (Shape::Items, rows, Vec::new())
+            }
+            NodeKind::Table => {
+                let mut rows = children(doc, parent);
+                for sub in grid_toml::under(doc, parent) {
+                    rows.push(sub.node);
+                    arrays.extend(sub.tables.map(|n| (sub.node, n)));
+                    names.insert(sub.node, sub.key);
+                }
+                (Shape::Members, rows, members())
+            }
             _ => (Shape::Single, vec![parent], vec![JsonColumn::Value]),
+        };
+        let path = match kind {
+            NodeKind::TableArray => grid_toml::header_path(doc, parent, false),
+            _ => path(doc, parent),
         };
         let mut grid = Self {
             parent,
-            path: path(doc, parent),
+            path,
             shape,
             rows,
             columns,
@@ -123,6 +155,9 @@ impl JsonGrid {
             positions: Vec::new(),
             by_key: HashMap::new(),
             scanned: 0,
+            added,
+            names,
+            arrays,
         };
         if shape != Shape::Items {
             grid.scanned = grid.rows.len();
@@ -137,24 +172,23 @@ impl JsonGrid {
             return true;
         }
         let end = self.scanned.saturating_add(rows).min(self.rows.len());
-        let idx = &doc.index;
         for at in self.scanned..end {
             let row = self.rows[at];
-            if idx.node(row).kind != NodeKind::Object {
+            if !is_keyed(doc, row) {
                 if !self.columns.contains(&JsonColumn::Value) {
                     self.columns.push(JsonColumn::Value);
                 }
                 continue;
             }
-            for member in idx.children(row) {
-                let raw = &doc.src[idx.node(member).name_span()];
-                let key = key_text(raw);
+            let mut new: Vec<String> = Vec::new();
+            for (key, _) in members(&self.added, doc, row) {
                 if !self.by_key.contains_key(key.as_ref()) {
-                    let column = self.columns.len();
+                    let column = self.columns.len() + new.len();
                     self.by_key.insert(key.clone().into_owned(), column);
-                    self.columns.push(JsonColumn::Member(key.into_owned()));
+                    new.push(key.into_owned());
                 }
             }
+            self.columns.extend(new.into_iter().map(JsonColumn::Member));
         }
         self.scanned = end;
         end >= self.rows.len()
@@ -168,6 +202,17 @@ impl JsonGrid {
     /// The number shown for row `i`: its place in the document, also when sorted.
     pub fn number(&self, i: usize) -> usize {
         self.positions.get(i).map_or(i, |&p| p as usize)
+    }
+
+    /// Whether `node` is the row `row`, a value in it, or in TOML what a header adds to it.
+    pub fn holds(&self, doc: &Document, row: NodeId, node: NodeId) -> bool {
+        let parent = doc.index.node(node).parent;
+        let of = |id| id == node || id == parent;
+        of(row)
+            || self
+                .added
+                .get(&row)
+                .is_some_and(|keys| keys.iter().any(|&(_, id)| of(id)))
     }
 
     pub fn view(&self) -> &JsonView {
@@ -219,7 +264,7 @@ impl JsonGrid {
         let keys: Vec<SortKey> = self
             .rows
             .iter()
-            .map(|&row| sort_key(doc, self.shape, row, &sort.column))
+            .map(|&row| self.sort_key(doc, row, &sort.column))
             .collect();
         let mut order: Vec<u32> = (0..self.rows.len() as u32).collect();
         order.sort_by(|&a, &b| {
@@ -232,7 +277,6 @@ impl JsonGrid {
 
     /// The cells of one row, a cell for each column and the value it stands for.
     pub fn cells(&self, doc: &Document, row: NodeId) -> Vec<Shown> {
-        let idx = &doc.index;
         let mut cells = vec![
             Shown {
                 cell: JsonCell::Absent,
@@ -240,33 +284,142 @@ impl JsonGrid {
             };
             self.columns.len()
         ];
-        let is_object = idx.node(row).kind == NodeKind::Object;
+        let keyed = is_keyed(doc, row);
         for (i, column) in self.columns.iter().enumerate() {
             match column {
                 JsonColumn::Key => {
-                    let raw = &doc.src[idx.node(row).name_span()];
-                    cells[i].cell = JsonCell::Text(json_unescape(raw));
+                    cells[i].cell = JsonCell::Text(self.row_name(doc, row));
                     cells[i].node = Some(row);
                 }
-                JsonColumn::Value if self.shape != Shape::Items || !is_object => {
-                    cells[i] = shown(doc, row);
+                JsonColumn::Value if self.shape != Shape::Items || !keyed => {
+                    cells[i] = self.shown(doc, row);
                 }
                 _ => {}
             }
         }
-        if is_object && self.shape == Shape::Items {
-            for member in idx.children(row) {
-                let raw = &doc.src[idx.node(member).name_span()];
-                let Some(&at) = self.by_key.get(key_text(raw).as_ref()) else {
+        if keyed && self.shape == Shape::Items {
+            for (key, member) in members(&self.added, doc, row) {
+                let Some(&at) = self.by_key.get(key.as_ref()) else {
                     continue;
                 };
                 // A key used twice shows the first (DATA-9).
                 if cells[at].node.is_none() {
-                    cells[at] = shown(doc, member);
+                    cells[at] = self.shown(doc, member);
                 }
             }
         }
         cells
+    }
+
+    /// The name of a row of a grid of members.
+    fn row_name(&self, doc: &Document, row: NodeId) -> String {
+        match self.names.get(&row) {
+            Some(name) => name.clone(),
+            None => name(doc, row).into_owned(),
+        }
+    }
+
+    /// The cell for a value.
+    fn shown(&self, doc: &Document, id: NodeId) -> Shown {
+        let kind = doc.index.node(id).kind;
+        let cell = match (self.arrays.get(&id), kind) {
+            (Some(&tables), _) => JsonCell::Items(tables),
+            (None, NodeKind::Object | NodeKind::Table) => JsonCell::Members(child_count(doc, id)),
+            (None, NodeKind::Array) => JsonCell::Items(child_count(doc, id)),
+            _ => JsonCell::Scalar {
+                text: scalar_text(doc, id, CELL_CHARS),
+                kind,
+            },
+        };
+        Shown {
+            cell,
+            node: Some(id),
+        }
+    }
+
+    /// What `column` of `row` sorts by.
+    fn sort_key(&self, doc: &Document, row: NodeId, column: &JsonColumn) -> SortKey {
+        let idx = &doc.index;
+        let value = match column {
+            JsonColumn::Key => return SortKey::Text(self.row_name(doc, row)),
+            JsonColumn::Value => {
+                Some(row).filter(|&r| self.shape != Shape::Items || !is_keyed(doc, r))
+            }
+            // Without the chain of `members`: a sort looks this up in every row.
+            JsonColumn::Member(key) if is_keyed(doc, row) => idx
+                .children(row)
+                .find(|&m| name(doc, m) == key.as_str())
+                .or_else(|| {
+                    let added = self.added.get(&row)?;
+                    added.iter().find(|(k, _)| k == key).map(|&(_, id)| id)
+                }),
+            JsonColumn::Member(_) => None,
+        };
+        let Some(id) = value else {
+            return SortKey::Absent;
+        };
+        if let Some(&tables) = self.arrays.get(&id) {
+            return SortKey::Size(tables);
+        }
+        let n = idx.node(id);
+        let toml = doc.kind == DocKind::Toml;
+        match n.kind {
+            NodeKind::Object | NodeKind::Array | NodeKind::Table => {
+                SortKey::Size(child_count(doc, id))
+            }
+            NodeKind::Null => SortKey::Null,
+            NodeKind::False => SortKey::False,
+            NodeKind::True => SortKey::True,
+            NodeKind::Number => {
+                let text = scalar_text(doc, id, 64);
+                SortKey::Number(if toml {
+                    grid_toml::number(&text)
+                } else {
+                    text.parse().unwrap_or(f64::NAN)
+                })
+            }
+            _ => {
+                let from = n.start as usize + n.head_len as usize;
+                let to = (n.end as usize).min(from + CELL_CHARS * 4);
+                let raw = &doc.src[from..to];
+                SortKey::Text(match n.kind {
+                    _ if toml => toml_string_text(raw),
+                    _ => {
+                        let inner = raw.strip_prefix(b"\"").unwrap_or(raw);
+                        json_unescape(inner.strip_suffix(b"\"").unwrap_or(inner))
+                    }
+                })
+            }
+        }
+    }
+}
+
+/// The keys of an object or a table and their values: the lines under it, then what other
+/// headers add to it.
+fn members<'a>(
+    added: &'a HashMap<NodeId, Vec<(String, NodeId)>>,
+    doc: &'a Document,
+    row: NodeId,
+) -> impl Iterator<Item = (Cow<'a, str>, NodeId)> {
+    let written = doc.index.children(row).map(|m| (name(doc, m), m));
+    let added = added.get(&row).map_or(&[][..], Vec::as_slice);
+    written.chain(added.iter().map(|(k, id)| (Cow::from(k.as_str()), *id)))
+}
+
+/// Whether a row's cells are found by key.
+fn is_keyed(doc: &Document, row: NodeId) -> bool {
+    matches!(
+        doc.index.node(row).kind,
+        NodeKind::Object | NodeKind::Table | NodeKind::TableArray
+    )
+}
+
+/// The name of a member.
+fn name(doc: &Document, id: NodeId) -> Cow<'_, str> {
+    let raw = &doc.src[doc.index.node(id).name_span()];
+    match doc.kind {
+        DocKind::Toml => grid_toml::key_name(raw),
+        _ => key_text(raw),
     }
 }
 
@@ -287,26 +440,12 @@ pub(crate) fn key_text(raw: &[u8]) -> std::borrow::Cow<'_, str> {
     }
 }
 
-/// The cell for a value.
-fn shown(doc: &Document, id: NodeId) -> Shown {
-    let kind = doc.index.node(id).kind;
-    let cell = match kind {
-        NodeKind::Object => JsonCell::Members(child_count(doc, id)),
-        NodeKind::Array => JsonCell::Items(child_count(doc, id)),
-        _ => JsonCell::Scalar {
-            text: scalar_text(doc, id, CELL_CHARS),
-            kind,
-        },
-    };
-    Shown {
-        cell,
-        node: Some(id),
-    }
-}
-
-/// Where a value is, as `$.orders[3].price`. A key that is not a plain name is written
-/// `["a b"]`.
+/// Where a value is: in JSON as `$.orders[3].price`, with a key that is not a plain name
+/// written `["a b"]`; in TOML as `fruit[1].name`.
 pub fn path(doc: &Document, id: NodeId) -> String {
+    if doc.kind == DocKind::Toml {
+        return grid_toml::path(doc, id);
+    }
     let idx = &doc.index;
     let mut parts = Vec::new();
     let mut at = id;
@@ -372,46 +511,9 @@ impl SortKey {
     }
 }
 
-fn sort_key(doc: &Document, shape: Shape, row: NodeId, column: &JsonColumn) -> SortKey {
-    let idx = &doc.index;
-    let value = match column {
-        JsonColumn::Key => {
-            let raw = &doc.src[idx.node(row).name_span()];
-            return SortKey::Text(json_unescape(raw));
-        }
-        JsonColumn::Value => {
-            Some(row).filter(|&r| shape != Shape::Items || idx.node(r).kind != NodeKind::Object)
-        }
-        JsonColumn::Member(key) => idx.children(row).find(|&m| {
-            idx.node(row).kind == NodeKind::Object
-                && key_text(&doc.src[idx.node(m).name_span()]) == key.as_str()
-        }),
-    };
-    let Some(id) = value else {
-        return SortKey::Absent;
-    };
-    let n = idx.node(id);
-    match n.kind {
-        NodeKind::Object | NodeKind::Array => SortKey::Size(child_count(doc, id)),
-        NodeKind::Null => SortKey::Null,
-        NodeKind::False => SortKey::False,
-        NodeKind::True => SortKey::True,
-        NodeKind::Number => {
-            let text = scalar_text(doc, id, 64);
-            SortKey::Number(text.parse().unwrap_or(f64::NAN))
-        }
-        _ => {
-            let from = n.start as usize + n.head_len as usize + 1;
-            let to = (n.end as usize).saturating_sub(1).max(from);
-            SortKey::Text(json_unescape(&doc.src[from..to.min(from + CELL_CHARS * 4)]))
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::DocKind;
     use crate::tree::root;
 
     fn json(src: &str) -> Document {
@@ -605,6 +707,152 @@ mod tests {
         assert_eq!(path(&d, x), r#"$.orders[0]["a b"][1].x"#);
     }
 
+    fn toml(src: &str) -> Document {
+        Document::from_bytes_as(DocKind::Toml, src.as_bytes().to_vec())
+    }
+
+    /// The `n`th header of a TOML document.
+    fn header(doc: &Document, n: usize) -> NodeId {
+        doc.index
+            .children(ROOT)
+            .filter(|&id| {
+                matches!(
+                    doc.index.node(id).kind,
+                    NodeKind::Table | NodeKind::TableArray
+                )
+            })
+            .nth(n)
+            .expect("a header")
+    }
+
+    fn names(grid: &JsonGrid) -> Vec<&str> {
+        grid.columns
+            .iter()
+            .map(|c| match c {
+                JsonColumn::Key => "key",
+                JsonColumn::Value => "value",
+                JsonColumn::Member(k) => k,
+            })
+            .collect()
+    }
+
+    const FRUIT: &str = r#"[[fruit]]
+name = "apple"
+"größe" = 1_000
+
+[fruit.physical]
+color = "red"
+
+[[fruit.variety]]
+name = "gala"
+
+[fruit.variety.origin]
+country = "NZ"
+
+[[fruit.variety]]
+name = "fuji"
+
+[[ fruit ]]
+'name' = "banana"
+size.cm = 0x14
+
+[[fruit.variety]]
+name = "plantain"
+"#;
+
+    /// DATA-9: every `[[fruit]]` is a row, whichever is selected, with a byte order mark and
+    /// CRLF too; sub-tables are keys of their item, and keys are one however written.
+    #[test]
+    fn an_array_of_tables_is_a_grid_of_its_tables() {
+        let crlf = format!("\u{feff}{}", FRUIT.replace('\n', "\r\n"));
+        for src in [FRUIT, crlf.as_str()] {
+            let d = toml(src);
+            assert!(d.index.error.is_none(), "{:?}", d.index.error);
+            let grid = JsonGrid::start(&d, header(&d, 5));
+            assert_eq!(grid.shape, Shape::Items);
+            assert_eq!(grid.path, "fruit");
+            assert_eq!(
+                names(&grid),
+                ["name", "\"größe\"", "physical", "variety", "size.cm"]
+            );
+            assert_eq!(
+                table(&d, &grid),
+                [
+                    ["\"apple\"", "1_000", "{1}", "[2]", "-"],
+                    ["\"banana\"", "-", "-", "[1]", "0x14"],
+                ]
+            );
+        }
+    }
+
+    /// DATA-9: an array inside a table of an array is that table's alone, and the cell of a
+    /// sub-table or sub-array leads to it.
+    #[test]
+    fn a_nested_array_of_tables_is_of_one_item() {
+        let d = toml(FRUIT);
+        let outer = JsonGrid::start(&d, header(&d, 0));
+        let cells = outer.cells(&d, outer.rows[0]);
+        let varieties = JsonGrid::start(&d, cells[3].node.expect("the first variety"));
+        assert_eq!(varieties.path, "fruit[0].variety");
+        assert_eq!(names(&varieties), ["name", "origin"]);
+        assert_eq!(
+            table(&d, &varieties),
+            [["\"gala\"", "{1}"], ["\"fuji\"", "-"]]
+        );
+        let last = JsonGrid::start(&d, header(&d, 6));
+        assert_eq!(last.path, "fruit[1].variety");
+        assert_eq!(table(&d, &last), [["\"plantain\""]]);
+        // A value of a row, and of a sub-table of it, is that row's.
+        let color = d.index.children(cells[2].node.unwrap()).next().unwrap();
+        assert!(outer.holds(&d, outer.rows[0], color));
+        assert!(!outer.holds(&d, outer.rows[1], color));
+        assert_eq!(path(&d, color), "fruit[0].physical.color");
+    }
+
+    /// DATA-9: a `[table]` shows its keys, then the tables other headers add to it, also ones
+    /// that stand before it.
+    #[test]
+    fn a_table_shows_its_keys_and_sub_tables() {
+        let d = toml(
+            "[server.limits]\nmax = 1\n[server]\nhost = 'a'\ntls = { on = true }\n\
+             [[server.route]]\n[server.route.match]\n[[server.route]]\n[other]\n",
+        );
+        assert!(d.index.error.is_none(), "{:?}", d.index.error);
+        let grid = JsonGrid::start(&d, header(&d, 1));
+        assert_eq!(grid.path, "server");
+        assert_eq!(
+            table(&d, &grid),
+            [
+                ["host", "'a'"],
+                ["tls", "{1}"],
+                ["limits", "{1}"],
+                ["route", "[2]"]
+            ]
+        );
+        let tls = JsonGrid::start(&d, grid.rows[1]);
+        assert_eq!(tls.path, "server.tls");
+        assert_eq!(table(&d, &tls), [["on", "true"]]);
+    }
+
+    /// DATA-9: TOML's numbers sort by value and its strings by what they say; a string over
+    /// several lines takes one line of a cell.
+    #[test]
+    fn toml_values_sort_by_what_they_say() {
+        let d =
+            toml("a = [{v = 'b'}, {v = 0x10}, {v = 1_5}, {v = \"\"\"\na\nz\"\"\"}, {v = -inf}]\n");
+        assert!(d.index.error.is_none(), "{:?}", d.index.error);
+        let mut grid = JsonGrid::start(&d, root(&d).unwrap());
+        grid.sort(
+            &d,
+            Some(JsonSort {
+                column: JsonColumn::Member("v".into()),
+                descending: false,
+            }),
+        );
+        let shown: Vec<_> = table(&d, &grid).iter().map(|r| r[0].clone()).collect();
+        assert_eq!(shown, ["-inf", "1_5", "0x10", "\"\"\" a z\"\"\"", "'b'"]);
+    }
+
     /// Times the grid of a large file: `XML_ATLAS_BENCH=path cargo test -p xml-atlas-engine
     /// --release grid_json::tests::measure -- --ignored --nocapture`.
     #[test]
@@ -615,7 +863,10 @@ mod tests {
         let path = std::env::var("XML_ATLAS_BENCH").expect("XML_ATLAS_BENCH");
         let doc = Document::open(&path).unwrap();
         let top = root(&doc).unwrap();
-        let orders = if doc.index.node(top).kind == NodeKind::Array {
+        let orders = if matches!(
+            doc.index.node(top).kind,
+            NodeKind::Array | NodeKind::TableArray
+        ) {
             top
         } else {
             doc.index.children(top).next().unwrap()

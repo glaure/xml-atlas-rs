@@ -1,0 +1,10 @@
+﻿# Ümlauts, 日本語 and emoji, with a byte order mark and CRLF line ends.
+"größe" = "klein"
+'日本語' = "テキスト"
+emoji = "🚀"
+
+[["städte"]]
+name = "Zürich"
+
+[["städte"]]
+name = "São Paulo"

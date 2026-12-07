@@ -1,0 +1,9 @@
+name.first = "Ada"
+name.last = "Lovelace"
+"a.b" = "one key with a dot"
+points = [
+    { x = 1, y = 2 },
+    { x = 3, y = 4, label = "far" },   # a trailing comma is fine in an array
+]
+nested = [[1, 2], ["a", "b"], [{ deep = [true] }]]
+site."example.org".enabled = true

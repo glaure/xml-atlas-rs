@@ -490,6 +490,7 @@ font_default = "Par défaut"
 font_not_found = "police {name} introuvable"
 font_not_monospaced = "la police {name} n’est pas à chasse fixe"
 
+files_supported = "Tous les fichiers pris en charge"
 files_all = "Tous les fichiers"
 files_svg = "Image SVG"
 
