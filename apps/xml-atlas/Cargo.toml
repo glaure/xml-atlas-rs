@@ -1,6 +1,6 @@
 [package]
 name = "xml-atlas"
-description = "Fast XML viewer and editor"
+description = "Fast XML, JSON and TOML viewer and editor"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

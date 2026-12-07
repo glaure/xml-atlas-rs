@@ -177,7 +177,8 @@ latest release, 2013) on 2026-11-21; the entries it adds to 1.x are below:
 
 - [x] Bookmarks in text, tree and grid: set (Ctrl+F2), cycle (F2 in the text, F4 anywhere);
       they follow edits. Navigate menu: Toggle, Next, Last, Clear all (TREE-15)
-- [ ] New Text and New Json in File > New, next to New DTD (OPEN-22 has New XML; XM-69)
+- [ ] New Text in File > New, next to New DTD (OPEN-22 has New XML; XM-69). New JSON and
+      New TOML are there (DATA-15)
 - [ ] Save as with Encoding: a Save As that asks for the encoding, with and without BOM
       (OPEN-8, D23; XM-64 to XM-67). Do better than XML Marker: ask before characters are
       lost, and add no line break
@@ -202,13 +203,10 @@ latest release, 2013) on 2026-11-21; the entries it adds to 1.x are below:
 - [ ] Test cases from 2.1's crash fixes: very large paste, typing in the tree with an
       empty document, deeply nested files, sorting numbers that start with 9
 - [ ] Test case from 2.2: Format must never delete comments
-- [ ] JSON and TOML: browse and edit them as document kinds, on the same index with a reader
-      for each (D57). Decided: strict JSON, JSON first, text edits first and tree edits
-      second. Next: a spec in `docs/spec/`. XML Marker shows every JSON value as a string and
-      has one root (XM-70). Spec merged (`docs/spec/data.md`, DATA-1 to DATA-17). Built: the JSON
-      reader in `crates/xml` with recovery and repeated keys, and in the engine the kind by
-      file name, problems and Format and Compact; the CLI reads them. Left: the window (tree,
-      text, grid, errors in words), then TOML
+- [x] JSON and TOML: browse and edit them as document kinds (D57, `docs/spec/data.md`):
+      tree, text, grid, errors, Format for JSON, comparison, and edits in the tree and grid
+- [ ] JSON and TOML, later: insert a member or an item in the tree and grid (DATA-14), take
+      differences and merge (DATA-22)
 - [ ] JSON Schema check: validate a JSON file against a schema, and give the rules file of
       D39 (step 4) one. Later, as its own spec (owner, 2026-12-06)
 - [ ] Plain text mode: the editor without highlighting or navigation (low priority; XM-69:

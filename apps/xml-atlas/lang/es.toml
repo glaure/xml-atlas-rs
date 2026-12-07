@@ -301,7 +301,7 @@ rules_no_folder = "no hay carpeta de configuración"
 
 about_title = "Acerca de XML Atlas"
 about_version = "Versión {version}"
-about_tagline = "Visor y editor rápido para archivos XML grandes."
+about_tagline = "Visor y editor rápido para archivos XML, JSON y TOML grandes."
 about_project_page = "Página del proyecto"
 about_releases = "Versiones publicadas"
 about_copy = "Copiar información de la versión"

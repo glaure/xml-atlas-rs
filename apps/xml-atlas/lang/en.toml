@@ -309,7 +309,7 @@ rules_no_folder = "there is no configuration folder"
 # Help > About XML Atlas (WIN-4).
 about_title = "About XML Atlas"
 about_version = "Version {version}"
-about_tagline = "Fast viewer and editor for large XML files."
+about_tagline = "Fast viewer and editor for large XML, JSON and TOML files."
 about_project_page = "Project page"
 about_releases = "Releases"
 about_copy = "Copy version info"

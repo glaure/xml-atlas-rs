@@ -21,7 +21,7 @@
            UpgradeCode="7DA64DFB-4246-4B3A-B6E3-9860CABB8C81"
            Scope="perUserOrMachine"
            Compressed="yes">
-    <SummaryInformation Description="XML Atlas $(Version), fast viewer and editor for large XML files" />
+    <SummaryInformation Description="XML Atlas $(Version), fast viewer and editor for large XML, JSON and TOML files" />
     <MajorUpgrade DowngradeErrorMessage="A newer version of XML Atlas is already installed." />
     <MediaTemplate EmbedCab="yes" />
 
@@ -60,7 +60,7 @@
     </StandardDirectory>
 
     <Feature Id="Main" Title="XML Atlas" Level="1" AllowAbsent="no"
-             Description="The window and the command line, with the Start menu entry and Open with for XML files.">
+             Description="The window and the command line, with the Start menu entry and Open with for XML, JSON and TOML files.">
       <ComponentGroupRef Id="Program" />
       <ComponentRef Id="OpenWith" />
     </Feature>
@@ -78,7 +78,7 @@
       <Component>
         <File Source="$(SourceDir)\xml-atlas.exe" KeyPath="yes">
           <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="XML Atlas"
-                    Description="View and edit large XML files"
+                    Description="View and edit large XML, JSON and TOML files"
                     WorkingDirectory="APPLICATIONFOLDER" Icon="XmlAtlas.ico" Advertise="yes" />
         </File>
       </Component>
@@ -157,7 +157,7 @@
       </RegistryKey>
       <RegistryKey Root="HKMU" Key="Software\XML Atlas\Capabilities">
         <RegistryValue Name="ApplicationName" Type="string" Value="XML Atlas" />
-        <RegistryValue Name="ApplicationDescription" Type="string" Value="View and edit large XML files" />
+        <RegistryValue Name="ApplicationDescription" Type="string" Value="View and edit large XML, JSON and TOML files" />
         <RegistryKey Key="FileAssociations">
           <RegistryValue Name=".xml" Type="string" Value="XmlAtlas.xml" />
           <RegistryValue Name=".json" Type="string" Value="XmlAtlas.json" />

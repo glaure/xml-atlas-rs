@@ -13,6 +13,29 @@ Las tres vistas muestran el mismo documento: los cambios que haga en una se refl
 - Si otro programa modifica el archivo abierto, un aviso sobre las vistas ofrece recargarlo.
 - Si el archivo está minificado y tiene los elementos en una sola línea larga, se abre con el ajuste de línea activado y un aviso que ofrece darle formato o mostrarlo con formato sin cambiarlo.
 
+## Archivos JSON y TOML
+
+- Un archivo terminado en `.json`, `.geojson`, `.jsonld` o `.webmanifest` se abre como JSON;
+  uno terminado en `.toml`, y `Cargo.lock`, como TOML. Archivo > Nuevo JSON y Nuevo TOML
+  crean un documento vacío.
+- JSON es estricto: un comentario o una coma final son un error. Un archivo con errores se
+  abre de todos modos.
+- El árbol de un archivo TOML sigue su disposición: cada `[table]` y `[[table]]` es una fila.
+- Al seleccionar una matriz de objetos, o una `[[table]]`, la cuadrícula muestra una columna
+  por clave.
+- En el árbol, Intro o un doble clic cambia un valor y F2 cambia el nombre de una clave;
+  Supr, Ctrl+D y Alt+Mayús+Arriba y Abajo eliminan, duplican y mueven. Editar > Valor ofrece
+  las mismas acciones. En la cuadrícula, F2 o un doble clic editan una celda.
+- Una cadena sigue siendo una cadena. Otro valor admite cualquier valor que escriba, como
+  `null`, `5` o `"text"` entre comillas. Los miembros y elementos nuevos se añaden en el
+  texto fuente.
+- Al eliminar una tabla TOML se van sus claves, las tablas que contiene y el comentario que
+  está justo encima. De las tablas, solo las `[[tables]]` se pueden duplicar y mover.
+- Dar formato y Compactar funcionan con JSON, no con TOML. XPath, el diagrama, las
+  referencias, los esquemas, aplicar diferencias y fusionar son solo para XML.
+- Al comparar dos archivos JSON o TOML se comparan sus datos: el formato y el orden de las
+  claves no son diferencias, y un comentario TOML tampoco.
+
 ## Los menús
 
 - Archivo: crear, abrir, guardar y cerrar archivos, abrir la configuración y salir.
@@ -100,6 +123,9 @@ Bajo el menú están Nuevo, Abrir, Guardar, Cortar, Copiar, Pegar, Deshacer, Reh
 ## Comparar archivos
 
 - Herramientas > Comparar con… compara la estructura del documento con la de otro archivo. Un archivo y su copia con formato no presentan diferencias: se ignoran los espacios en blanco entre etiquetas, el orden de los atributos, las comillas, los finales de línea, la codificación y las distintas maneras de escribir un mismo carácter.
+- Herramientas > Comparar pestañas (Ctrl+Mayús+M) compara dos pestañas abiertas: elija la
+  segunda con Ctrl+clic, o use Comparar con en el menú contextual de una pestaña. En XML, una
+  diferencia se puede aplicar en cualquiera de los dos sentidos.
 - Herramientas > Comparar con una revisión… compara el documento con una versión anterior del archivo en Git. Elija el índice, el archivo en el disco o un commit de la lista, ordenada del más reciente al más antiguo. Solo se lee de Git; el repositorio no se modifica.
 - Las diferencias se enumeran a la izquierda y se marcan en ambos árboles y textos fuente: un signo más verde para lo que solo está a la derecha, un signo menos rojo para lo que solo está a la izquierda y una virgulilla ámbar para lo que ha cambiado. Haga clic en una diferencia o pulse F8 para ir a la siguiente y Mayús+F8 para ir a la anterior. Los árboles se expanden hasta mostrarla.
 - Ignorar comentarios e Ignorar instrucciones de procesamiento, encima de los textos fuente, repiten la comparación sin incluir esos contenidos.

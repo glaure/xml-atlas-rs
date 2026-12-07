@@ -299,7 +299,7 @@ rules_no_folder = "aucun dossier de configuration"
 
 about_title = "À propos de XML Atlas"
 about_version = "Version {version}"
-about_tagline = "Consultez et modifiez rapidement de grands fichiers XML."
+about_tagline = "Consultez et modifiez rapidement de grands fichiers XML, JSON et TOML."
 about_project_page = "Page du projet"
 about_releases = "Versions publiées"
 about_copy = "Copier les informations de version"

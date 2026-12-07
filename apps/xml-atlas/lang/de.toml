@@ -309,7 +309,7 @@ rules_no_folder = "es gibt keinen Konfigurationsordner"
 # Help > About XML Atlas (WIN-4).
 about_title = "Über XML Atlas"
 about_version = "Version {version}"
-about_tagline = "Schnelles Programm zum Ansehen und Bearbeiten großer XML-Dateien."
+about_tagline = "Schnelles Programm zum Ansehen und Bearbeiten großer XML-, JSON- und TOML-Dateien."
 about_project_page = "Projektseite"
 about_releases = "Versionen"
 about_copy = "Versionsinfo kopieren"

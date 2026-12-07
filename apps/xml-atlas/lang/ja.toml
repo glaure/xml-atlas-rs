@@ -309,7 +309,7 @@ rules_no_folder = "設定フォルダーがありません"
 # Help > About XML Atlas (WIN-4).
 about_title = "XML Atlasについて"
 about_version = "バージョン {version}"
-about_tagline = "大きなXMLファイル向けの高速なビューアー兼エディターです。"
+about_tagline = "大きなXML・JSON・TOMLファイル向けの高速なビューアー兼エディターです。"
 about_project_page = "プロジェクトページ"
 about_releases = "リリース"
 about_copy = "バージョン情報をコピー"

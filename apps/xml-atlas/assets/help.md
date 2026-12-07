@@ -1,7 +1,8 @@
 # XML Atlas Help
 
 XML Atlas opens large XML files quickly and shows each as a tree, a grid and the source text.
-All three show the same document, and a change in one shows in the others.
+All three show the same document, and a change in one shows in the others. JSON and TOML
+files open in the same way.
 
 ## Opening files
 
@@ -17,6 +18,25 @@ All three show the same document, and a change in one shows in the others.
 - When another program changes the open file, a notice above the views offers to reload it.
 - A minified file, its elements on one long line, opens with word wrap on and a notice that
   offers to format it, or to show it formatted without changing it.
+
+## JSON and TOML files
+
+- A file ending in `.json`, `.geojson`, `.jsonld` or `.webmanifest` opens as JSON; one ending
+  in `.toml`, and `Cargo.lock`, as TOML. File > New JSON and New TOML start an empty one.
+- JSON is strict: a comment or a trailing comma is an error. A file with errors still opens.
+- The tree of a TOML file follows its layout: each `[table]` and `[[table]]` is a row.
+- Selecting an array of objects, or a `[[table]]`, shows a grid with a column for each key.
+- In the tree, Enter or a double-click changes a value and F2 renames a key; Del, Ctrl+D and
+  Alt+Shift+Up and Down delete, duplicate and move. Edit > Value has the same commands. In the
+  grid, F2 or a double-click edits a cell.
+- A string stays a string. Another value takes any value you type, such as `null`, `5` or
+  `"text"` in quotes. New members and items are added in the text.
+- Deleting a TOML table takes its keys, the tables under it and the comment right above it.
+  Of the tables only `[[tables]]` can be duplicated and moved.
+- Format and Compact work for JSON, not for TOML. XPath, the diagram, references, schemas,
+  taking differences and merging are for XML only.
+- Comparing two JSON or two TOML files compares their data: layout and the order of keys are
+  not differences, and neither is a TOML comment.
 
 ## The menus
 
@@ -156,6 +176,9 @@ Format and Diagram. Resting the pointer on a button names it. View > Toolbar hid
   a difference, so a file and its formatted copy have none. Whitespace between tags, the
   order of attributes, quotes, line endings, the encoding and how a character is written
   are ignored.
+- Tools > Compare tabs (Ctrl+Shift+M) compares two open tabs: choose the second with
+  Ctrl+click, or use Compare with in a tab's right-click menu. For XML, a difference can be
+  taken in either direction.
 - Tools > Compare with revision… compares the document with an earlier version of its file in
   git: pick the index, the file on disk or a commit from the list, newest first. Git is only
   read; nothing in the repository changes.
