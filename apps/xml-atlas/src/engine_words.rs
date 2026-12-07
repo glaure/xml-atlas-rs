@@ -57,6 +57,12 @@ pub fn step_name(lang: Lang, step: &StepName) -> String {
         StepName::Duplicate { element } => lang.step_duplicate(element),
         StepName::MoveUp { element } => lang.step_move_up(element),
         StepName::MoveDown { element } => lang.step_move_down(element),
+        StepName::SetValue { name } => lang.step_set_value(name),
+        StepName::RenameKey { from, to } => lang.step_rename_key(from, to),
+        StepName::DeleteValue { name } => lang.step_delete_value(name),
+        StepName::DuplicateValue { name } => lang.step_duplicate_value(name),
+        StepName::MoveValueUp { name } => lang.step_move_value_up(name),
+        StepName::MoveValueDown { name } => lang.step_move_value_down(name),
         StepName::Take(part) => match part {
             TakenPart::Element(element) => lang.step_take_element(element),
             TakenPart::Comment => lang.step_take_comment().into(),
@@ -176,6 +182,15 @@ pub fn command_error(lang: Lang, error: &CommandError) -> String {
             lang.refused_ambiguous_path(path, &count.to_string())
         }
         CommandError::BadPath(path) => lang.refused_bad_path(path),
+        CommandError::NotScalar => lang.refused_not_scalar().into(),
+        CommandError::LongValue => lang.refused_long_value().into(),
+        CommandError::BadValue(value) => lang.refused_bad_value(value),
+        CommandError::NoName => lang.refused_no_name().into(),
+        CommandError::NameTaken(name) => lang.refused_name_taken(name),
+        CommandError::TopValue => lang.refused_top_value().into(),
+        CommandError::OnlyItems => lang.refused_only_items().into(),
+        CommandError::NoNeighbour(name) => lang.refused_no_neighbour(name),
+        CommandError::SpreadTable(name) => lang.refused_spread_table(name),
     }
 }
 
@@ -618,6 +633,15 @@ mod tests {
             StepName::Duplicate { element: element() },
             StepName::MoveUp { element: element() },
             StepName::MoveDown { element: element() },
+            StepName::SetValue { name: element() },
+            StepName::RenameKey {
+                from: element(),
+                to: "Länge".into(),
+            },
+            StepName::DeleteValue { name: element() },
+            StepName::DuplicateValue { name: element() },
+            StepName::MoveValueUp { name: element() },
+            StepName::MoveValueDown { name: element() },
             StepName::Take(TakenPart::Element(element())),
             StepName::Take(TakenPart::Comment),
             StepName::Take(TakenPart::ProcessingInstruction),
@@ -830,6 +854,15 @@ mod tests {
                 CommandError::BadPath("Maß".into()),
                 &["Maß", "/root/child[2]"],
             ),
+            (CommandError::NotScalar, &[]),
+            (CommandError::LongValue, &[]),
+            (CommandError::BadValue("1 {x}".into()), &["1 {x}"]),
+            (CommandError::NoName, &[]),
+            (CommandError::NameTaken(name()), &["Größe"]),
+            (CommandError::TopValue, &[]),
+            (CommandError::OnlyItems, &[]),
+            (CommandError::NoNeighbour(name()), &["Größe"]),
+            (CommandError::SpreadTable("[[Maß]]".into()), &["[[Maß]]"]),
         ] {
             refusal(command_error, error, given);
         }

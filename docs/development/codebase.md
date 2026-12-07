@@ -46,6 +46,7 @@ This map is the overview; the `//!` comments are the detail.
 | `grid.rs`        | The grid: an element's children as rows and columns (GRID)                 |
 | `grid_cells.rs`  | The grid's cells on screen, cached (GRID-9)                                |
 | `command.rs`     | Structured edits: set text, attributes, rename, delete, duplicate, move; element paths (EDIT-5 to EDIT-10) |
+| `command_data.rs` | The same for JSON and TOML: change a value, rename, delete, duplicate, move (DATA-14) |
 | `find.rs`        | Find and replace (TEXT-12, TEXT-14)                                        |
 | `format.rs`      | Format and Compact (FMT, D12)                                              |
 | `formatted.rs`   | The formatted view's mapping, without changing the file (TEXT-24, D52)     |
@@ -145,6 +146,7 @@ tool. Some examples:
 |------------------|-----------------------|--------------------------------|--------------------------|--------------------------|
 | Open, stats      | `Document::open`      | `App::start_loading`           | `stats`                  | `open`                   |
 | Structured edits | `command.rs`          | `tree.rs`, `grid.rs` via `Open::command` | `set-text`, `rename`, … | `set_text`, `rename`, … |
+| JSON and TOML edits | `command_data.rs` | `tree.rs`, `json_grid.rs` via `Open::data_command` | – | – |
 | Format, Compact  | `format.rs`           | `app/menus.rs` (Tools)         | `format`, `compact`      | `format`, `compact`      |
 | Find, Replace    | `find.rs`             | `find_bar.rs`                  | `find`, `replace`        | `find`, `replace`        |
 | XPath            | `xpath/`              | `xpath_bar.rs`                 | `xpath`                  | `xpath`                  |

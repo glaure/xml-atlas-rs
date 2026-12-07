@@ -64,6 +64,26 @@ pub enum StepName {
     MoveDown {
         element: String,
     },
+    /// A value of a JSON or TOML document was changed; `name` is its key or `[2]`.
+    SetValue {
+        name: String,
+    },
+    RenameKey {
+        from: String,
+        to: String,
+    },
+    DeleteValue {
+        name: String,
+    },
+    DuplicateValue {
+        name: String,
+    },
+    MoveValueUp {
+        name: String,
+    },
+    MoveValueDown {
+        name: String,
+    },
     /// One difference taken from another document (`docs/spec/diff.md`, DIFF-18).
     Take(TakenPart),
     /// Every difference taken, with how many.
@@ -267,6 +287,12 @@ impl std::fmt::Display for StepName {
             StepName::Compact => f.write_str("Compact"),
             StepName::ConvertToUtf8 => f.write_str("Convert to UTF-8"),
             StepName::EditText { element } => write!(f, "Edit <{element}>"),
+            StepName::SetValue { name } => write!(f, "Change {name}"),
+            StepName::RenameKey { from, to } => write!(f, "Rename {from} to {to}"),
+            StepName::DeleteValue { name } => write!(f, "Delete {name}"),
+            StepName::DuplicateValue { name } => write!(f, "Duplicate {name}"),
+            StepName::MoveValueUp { name } => write!(f, "Move {name} up"),
+            StepName::MoveValueDown { name } => write!(f, "Move {name} down"),
             StepName::SetAttribute { attribute, element } => {
                 write!(f, "Set {attribute} of <{element}>")
             }

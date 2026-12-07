@@ -24,6 +24,7 @@ pub use xml_atlas_xml as xml;
 
 pub mod bookmarks;
 pub mod command;
+pub mod command_data;
 pub mod diff;
 mod diff_json;
 mod diff_toml;

@@ -89,6 +89,9 @@ pub fn handle(ctx: &egui::Context, open: &mut Open) {
             if keys::consume(ctx, &keys::DELETE) {
                 tree_command(open, TreeCommand::Delete);
             }
+            if open.doc.kind.is_data() && keys::consume(ctx, &keys::ENTER) {
+                tree_command(open, TreeCommand::EditValue);
+            }
             for (k, tk) in TREE_KEYS {
                 if pressed(Modifiers::NONE, k)
                     && let Some(row) = open.tree.key(&open.doc, tk)
