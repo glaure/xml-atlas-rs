@@ -237,6 +237,8 @@ jobs:
           Set-Content $right '{"b":[1,2],"a":2}'
           & $cli diff $left $right
           if ($LASTEXITCODE -ne 1) { throw "diff should find one difference" }
+          # pwsh ends the step with the last command's exit code, here the expected 1.
+          exit 0
       - name: The window opens a file and stays up
         shell: pwsh
         run: |
