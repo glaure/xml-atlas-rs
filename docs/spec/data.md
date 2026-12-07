@@ -130,11 +130,11 @@ comparison (DATA-18); tree edits are not built for either.
   JSON document is read again whole, as there is no update in place for it yet: at 100 MiB
   that is 274 ms after each change, and in a small file nothing you can see. The TOML
   reader indexes a 100 MiB file (486,932 `[[package]]` tables, 3.9 million nodes, 7 runs,
-  release build, Windows, one thread) in 1.18 s, the median, 85 MiB/s. It makes an owned
-  string for every key to find keys defined twice, which AGENTS.md rule 2 does not allow for
-  opening a file; its limit is set once that is gone. Opening such a file
-  still shows the window at once (OPEN-2, OPEN-21), and a frame costs what is on screen, not
-  the file (TREE-7).
+  release build, Windows, one thread) in 350 to 395 ms, the median of three such runs. Its
+  limit is 450 ms for that file. Keys are compared as the bytes of the file, and no key or
+  table is allocated on its own (AGENTS.md rule 2), except a quoted key with an escape; the
+  first version, which did, took 1.18 s. Opening such a file still shows the window at once
+  (OPEN-2, OPEN-21), and a frame costs what is on screen, not the file (TREE-7).
 
 - **DATA-18** `[built]` for JSON; TOML is not compared yet: its menu entries are off, each with
   the reason, and the CLI says so. **Comparing JSON.** *Tools > Compare with…*, *Compare with

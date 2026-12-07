@@ -13,6 +13,7 @@
 //! next line (DATA-3), so lines that are right are still nodes. What it checks beyond the
 //! syntax: a key used twice, a table defined twice, a key that is no table.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fmt;
 
@@ -28,6 +29,9 @@ const BACKSLASH: u8 = 92;
 
 /// Arrays and inline tables inside one another, deepest allowed.
 const MAX_NESTING: usize = 128;
+
+/// A table with more keys than this finds them with a hash map, not by comparing.
+const FEW_KEYS: u32 = 16;
 
 /// What is wrong with text that is not TOML 1.0.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -116,13 +120,25 @@ enum Origin {
 enum Slot {
     Value,
     Table(usize),
-    /// An array of tables, with the tables so far.
-    Tables(Vec<usize>),
+    /// An array of tables, with the newest of them: the only one that can be added to.
+    Tables(usize),
 }
 
 struct Table {
     origin: Origin,
-    slots: HashMap<String, Slot>,
+    /// Its newest key in [`Reader::entries`], or [`NONE`].
+    newest: u32,
+    keys: u32,
+}
+
+/// One key of a table. The keys of all tables are in one list, so that a file of many tables
+/// allocates for none of them (AGENTS.md rule 2).
+struct Entry<'s> {
+    /// The key as read: the file's own bytes, unless an escape had to be read.
+    key: Cow<'s, [u8]>,
+    slot: Slot,
+    /// The key before it in the same table, or [`NONE`].
+    before: u32,
 }
 
 /// What a key found, copied out so that the table can be changed.
@@ -151,6 +167,11 @@ struct Reader<'s> {
     /// The header node open, and the byte where its last line ends.
     table: Option<(NodeId, u64)>,
     tables: Vec<Table>,
+    entries: Vec<Entry<'s>>,
+    /// The entry of each key of the tables with more than [`FEW_KEYS`].
+    wide: HashMap<(usize, Cow<'s, [u8]>), u32>,
+    /// The segments of the key being read, kept to be used again.
+    path: Vec<Cow<'s, [u8]>>,
     /// The table the key-value lines now add to.
     current: usize,
     values: u32,
@@ -183,8 +204,12 @@ pub fn index(src: &[u8]) -> Index {
         table: None,
         tables: vec![Table {
             origin: Origin::Header,
-            slots: HashMap::new(),
+            newest: NONE,
+            keys: 0,
         }],
+        entries: Vec::new(),
+        wide: HashMap::new(),
+        path: Vec::new(),
         current: 0,
         values: 0,
         max_depth: 0,
@@ -214,7 +239,7 @@ pub fn index(src: &[u8]) -> Index {
     }
 }
 
-impl Reader<'_> {
+impl<'s> Reader<'s> {
     fn read(&mut self, base: usize) {
         let src = self.src;
         let mut i = base;
@@ -268,7 +293,7 @@ impl Reader<'_> {
         let src = self.src;
         let array = src.get(i + 1) == Some(&b'[');
         let open = if array { 2 } else { 1 };
-        let (path, key_end) = self.key(i + open)?;
+        let key_end = self.key(i + open)?;
         let at = skip_inline(src, key_end);
         let close: &[u8] = if array { b"]]" } else { b"]" };
         if !src[at..].starts_with(close) {
@@ -280,7 +305,10 @@ impl Reader<'_> {
             return Err((i, TomlError::KeyTooLong { max: MAX_NAME_LEN }));
         }
         // A header that cannot be defined still starts a table: what follows is its own.
-        let (target, wrong) = match self.open_table(&path, array) {
+        let path = std::mem::take(&mut self.path);
+        let opened = self.open_table(&path, array);
+        self.path = path;
+        let (target, wrong) = match opened {
             Ok(target) => (target, None),
             Err(reason) => (self.new_table(Origin::Header), Some(reason)),
         };
@@ -303,7 +331,7 @@ impl Reader<'_> {
     /// The key and value at `i`, added to table `table`; returns where the value ends.
     fn key_value(&mut self, i: usize, table: usize) -> Result<usize, Fail> {
         let src = self.src;
-        let (path, key_end) = self.key(i)?;
+        let key_end = self.key(i)?;
         let len = key_end - i;
         if len > MAX_NAME_LEN {
             return Err((i, TomlError::KeyTooLong { max: MAX_NAME_LEN }));
@@ -314,7 +342,11 @@ impl Reader<'_> {
         }
         let value = skip_inline(src, at + 1);
         let inline = src.get(value) == Some(&b'{');
-        let made = self.claim(table, &path, i, inline)?;
+        // Taken while in use; an inline table's keys come after, in `value`.
+        let path = std::mem::take(&mut self.path);
+        let claimed = self.claim(table, &path, i, inline);
+        self.path = path;
+        let made = claimed?;
         self.value(value, Some(Key { start: i, len }), made)
     }
 
@@ -334,39 +366,43 @@ impl Reader<'_> {
         }
     }
 
-    /// A key, possibly dotted, at `i`: its segments, read, and where its last one ends.
-    fn key(&self, i: usize) -> Result<(Vec<String>, usize), Fail> {
+    /// A key, possibly dotted, at `i`: its segments are read into [`Reader::path`]. Returns
+    /// where its last one ends.
+    fn key(&mut self, i: usize) -> Result<usize, Fail> {
         let src = self.src;
-        let mut path = Vec::new();
+        self.path.clear();
         let mut at = skip_inline(src, i);
         loop {
             let (segment, end) = match src.get(at) {
                 Some(b'"') => {
                     let end = basic(src, at)?;
-                    (unescape(&src[at + 1..end - 1]), end)
+                    let inner = &src[at + 1..end - 1];
+                    let read = if memchr::memchr(BACKSLASH, inner).is_some() {
+                        Cow::Owned(unescape(inner).into_bytes())
+                    } else {
+                        Cow::Borrowed(inner)
+                    };
+                    (read, end)
                 }
                 Some(b'\'') => {
                     let end = literal(src, at)?;
-                    (
-                        String::from_utf8_lossy(&src[at + 1..end - 1]).into_owned(),
-                        end,
-                    )
+                    (Cow::Borrowed(&src[at + 1..end - 1]), end)
                 }
                 Some(&b) if is_bare(b) => {
                     let mut end = at;
                     while src.get(end).is_some_and(|&b| is_bare(b)) {
                         end += 1;
                     }
-                    (String::from_utf8_lossy(&src[at..end]).into_owned(), end)
+                    (Cow::Borrowed(&src[at..end]), end)
                 }
                 _ => return Err((at, TomlError::ExpectedKey)),
             };
-            path.push(segment);
+            self.path.push(segment);
             let after = skip_inline(src, end);
             if src.get(after) == Some(&b'.') {
                 at = skip_inline(src, after + 1);
             } else {
-                return Ok((path, end));
+                return Ok(end);
             }
         }
     }
@@ -480,31 +516,75 @@ impl Reader<'_> {
     fn new_table(&mut self, origin: Origin) -> usize {
         self.tables.push(Table {
             origin,
-            slots: HashMap::new(),
+            newest: NONE,
+            keys: 0,
         });
         self.tables.len() - 1
     }
 
-    fn find(&self, table: usize, key: &str) -> Found {
-        match self.tables[table].slots.get(key) {
+    /// The entry of `key` in `table`.
+    fn entry(&self, table: usize, key: &[u8]) -> Option<u32> {
+        let t = &self.tables[table];
+        if t.keys > FEW_KEYS {
+            return self.wide.get(&(table, Cow::Borrowed(key))).copied();
+        }
+        let mut at = t.newest;
+        while at != NONE {
+            let entry = &self.entries[at as usize];
+            if *entry.key == *key {
+                return Some(at);
+            }
+            at = entry.before;
+        }
+        None
+    }
+
+    /// Adds `key`, which `table` does not have yet.
+    fn insert(&mut self, table: usize, key: Cow<'s, [u8]>, slot: Slot) {
+        let id = self.entries.len() as u32;
+        let t = &mut self.tables[table];
+        let before = std::mem::replace(&mut t.newest, id);
+        t.keys += 1;
+        let keys = t.keys;
+        self.entries.push(Entry {
+            key: key.clone(),
+            slot,
+            before,
+        });
+        if keys == FEW_KEYS + 1 {
+            // It grew past comparing: all its keys so far go into the map.
+            let mut at = id;
+            while at != NONE {
+                let entry = &self.entries[at as usize];
+                self.wide.insert((table, entry.key.clone()), at);
+                at = entry.before;
+            }
+        } else if keys > FEW_KEYS {
+            self.wide.insert((table, key.clone()), id);
+        }
+    }
+
+    fn find(&self, table: usize, key: &[u8]) -> Found {
+        match self
+            .entry(table, key)
+            .map(|e| &self.entries[e as usize].slot)
+        {
             None => Found::Nothing,
             Some(Slot::Value) => Found::Value,
             Some(Slot::Table(t)) => Found::Table(*t),
-            Some(Slot::Tables(list)) => Found::Tables(*list.last().expect("one table")),
+            Some(Slot::Tables(t)) => Found::Tables(*t),
         }
     }
 
     /// The table a `[header]` or `[[header]]` of `path` stands for, made when new.
-    fn open_table(&mut self, path: &[String], array: bool) -> Result<usize, TomlError> {
+    fn open_table(&mut self, path: &[Cow<'s, [u8]>], array: bool) -> Result<usize, TomlError> {
         let (last, parents) = path.split_last().expect("a key has a segment");
         let mut table = 0;
         for segment in parents {
             table = match self.find(table, segment) {
                 Found::Nothing => {
                     let made = self.new_table(Origin::Implicit);
-                    self.tables[table]
-                        .slots
-                        .insert(segment.clone(), Slot::Table(made));
+                    self.insert(table, segment.clone(), Slot::Table(made));
                     made
                 }
                 Found::Table(t) if self.tables[t].origin == Origin::Inline => {
@@ -517,16 +597,12 @@ impl Reader<'_> {
         match (self.find(table, last), array) {
             (Found::Nothing, false) => {
                 let made = self.new_table(Origin::Header);
-                self.tables[table]
-                    .slots
-                    .insert(last.clone(), Slot::Table(made));
+                self.insert(table, last.clone(), Slot::Table(made));
                 Ok(made)
             }
             (Found::Nothing, true) => {
                 let made = self.new_table(Origin::Header);
-                self.tables[table]
-                    .slots
-                    .insert(last.clone(), Slot::Tables(vec![made]));
+                self.insert(table, last.clone(), Slot::Tables(made));
                 Ok(made)
             }
             (Found::Table(t), false) if self.tables[t].origin == Origin::Implicit => {
@@ -535,8 +611,8 @@ impl Reader<'_> {
             }
             (Found::Tables(_), true) => {
                 let made = self.new_table(Origin::Header);
-                if let Some(Slot::Tables(list)) = self.tables[table].slots.get_mut(last) {
-                    list.push(made);
+                if let Some(e) = self.entry(table, last) {
+                    self.entries[e as usize].slot = Slot::Tables(made);
                 }
                 Ok(made)
             }
@@ -551,7 +627,7 @@ impl Reader<'_> {
     fn claim(
         &mut self,
         table: usize,
-        path: &[String],
+        path: &[Cow<'s, [u8]>],
         at: usize,
         inline: bool,
     ) -> Result<Option<usize>, Fail> {
@@ -561,9 +637,7 @@ impl Reader<'_> {
             table = match self.find(table, segment) {
                 Found::Nothing => {
                     let made = self.new_table(Origin::Dotted);
-                    self.tables[table]
-                        .slots
-                        .insert(segment.clone(), Slot::Table(made));
+                    self.insert(table, segment.clone(), Slot::Table(made));
                     made
                 }
                 Found::Table(t) if self.tables[t].origin == Origin::Dotted => t,
@@ -582,7 +656,7 @@ impl Reader<'_> {
         } else {
             (Slot::Value, None)
         };
-        self.tables[table].slots.insert(last.clone(), slot);
+        self.insert(table, last.clone(), slot);
         Ok(made)
     }
 
@@ -1395,6 +1469,50 @@ p = 1979-05-27 07:32:00Z
             times[0],
             times[3]
         );
+    }
+
+    #[test]
+    fn a_key_used_twice_is_found_in_a_table_of_many_keys() {
+        // More keys than are compared one by one, with a byte order mark, CRLF and non-ASCII.
+        let nl = [char::from(CR), char::from(LF)].iter().collect::<String>();
+        for table in ["t", "u"] {
+            let mut text = format!("\u{feff}[{table}]{nl}");
+            for n in 0..40 {
+                text.push_str(&format!("\"schlüssel{n}\" = {n}{nl}"));
+            }
+            assert!(index(text.as_bytes()).error.is_none());
+            for again in [0, 16, 17, 39] {
+                let twice = format!("{text}'schlüssel{again}' = 1{nl}");
+                let error = index(twice.as_bytes()).error.expect("a key used twice");
+                assert_eq!(error.offset, text.len() as u64);
+                assert_eq!(error.reason, ParseReason::Toml(TomlError::DuplicateKey));
+            }
+        }
+    }
+
+    #[test]
+    fn a_key_is_what_it_says_however_it_is_written() {
+        for text in [
+            r#"a = 1
+"a" = 2"#,
+            r#""ü" = 1
+"ü" = 2"#,
+            r#"x = { a = 1, 'a' = 2 }"#,
+        ] {
+            let error = index(text.as_bytes()).error.expect("a key used twice");
+            assert_eq!(error.reason, ParseReason::Toml(TomlError::DuplicateKey));
+        }
+        // Each table of an array has keys of its own.
+        let text = "[[p]]
+a = 1
+[p.q]
+b = 1
+[[p]]
+a = 2
+[p.q]
+b = 2
+";
+        assert!(index(text.as_bytes()).error.is_none());
     }
 
     #[test]
