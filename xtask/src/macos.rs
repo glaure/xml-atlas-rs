@@ -85,8 +85,9 @@ pub fn package(root: &Path, skip_build: bool) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The app's `Info.plist`. XML files are declared with the rank Alternate, so the app is
-/// listed in *Open with* without becoming the default (PKG-4); it takes them from Finder as
+/// The app's `Info.plist`. XML, JSON and TOML files are declared with the rank Alternate, so
+/// the app is listed in *Open with* without becoming the default (PKG-4). TOML is declared by
+/// its ending, as the system names no type for it; it takes them from Finder as
 /// `docs/decisions.md`, D26, describes.
 pub(crate) fn info_plist(version: &str) -> String {
     format!(
@@ -130,6 +131,30 @@ pub(crate) fn info_plist(version: &str) -> String {
             <key>LSItemContentTypes</key>
             <array>
                 <string>public.xml</string>
+            </array>
+        </dict>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>JSON document</string>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>LSHandlerRank</key>
+            <string>Alternate</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>public.json</string>
+            </array>
+        </dict>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>TOML document</string>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>LSHandlerRank</key>
+            <string>Alternate</string>
+            <key>CFBundleTypeExtensions</key>
+            <array>
+                <string>toml</string>
             </array>
         </dict>
     </array>
@@ -185,9 +210,12 @@ mod tests {
         );
         assert!(plist.contains("<key>CFBundleExecutable</key>\n    <string>xml-atlas</string>"));
         assert!(plist.contains("<string>12.0</string>"));
-        // XML files, listed in Open with but not taken as the default (PKG-4).
-        assert!(plist.contains("<string>public.xml</string>"));
-        assert!(plist.contains("<key>LSHandlerRank</key>\n            <string>Alternate</string>"));
+        // XML, JSON and TOML files, listed in Open with but not taken as the default (PKG-4).
+        for declared in ["public.xml", "public.json", "toml"] {
+            assert!(plist.contains(&format!("<string>{declared}</string>")));
+        }
+        let alternate = "<key>LSHandlerRank</key>\n            <string>Alternate</string>";
+        assert_eq!(plist.matches(alternate).count(), 3);
         assert_eq!(
             plist.matches("<dict>").count(),
             plist.matches("</dict>").count()

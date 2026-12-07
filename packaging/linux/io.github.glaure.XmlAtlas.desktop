@@ -7,6 +7,6 @@ Exec=xml-atlas %F
 Icon=io.github.glaure.XmlAtlas
 Terminal=false
 Categories=Utility;TextEditor;
-MimeType=application/xml;text/xml;
+MimeType=application/xml;text/xml;application/json;application/toml;
 Keywords=XML;viewer;editor;tree;grid;
 StartupWMClass=io.github.glaure.XmlAtlas

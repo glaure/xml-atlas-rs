@@ -204,6 +204,16 @@ jobs:
           $dir = Join-Path $env:LOCALAPPDATA 'Programs\XML Atlas'
           Get-ChildItem $dir | Format-Table Name, Length
           "APP_DIR=$dir" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+      - name: Open with lists XML, JSON and TOML
+        shell: pwsh
+        run: |
+          foreach ($ext in 'xml', 'json', 'toml') {
+            $key = "HKCU:\Software\Classes\.$ext\OpenWithProgids"
+            if ((Get-Item $key).Property -notcontains "XmlAtlas.$ext") { throw "no Open with for .$ext" }
+            $command = (Get-Item "HKCU:\Software\Classes\XmlAtlas.$ext\shell\open\command").GetValue('')
+            "$ext -> $command"
+            if ($command -notlike '*xml-atlas.exe*') { throw "no command for .$ext" }
+          }
       - name: The command line program runs
         shell: pwsh
         run: |

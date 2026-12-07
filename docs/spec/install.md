@@ -33,10 +33,14 @@ Version 1.0 has packages for Windows and Linux; the macOS package follows after 
   (WIN-4), and `xml-atlas-cli --version` prints it.
 - **PKG-3** `[planned]` The installed program starts as fast as a local build: a small file is
   on screen within the start-up target (OPEN-21).
-- **PKG-4** `[planned]` After installing, an XML file can be opened with XML Atlas from the
-  file manager: *Open with* lists it for `.xml` files (and for `application/xml` and
-  `text/xml` on Linux). Installing does not make XML Atlas the default program for `.xml`;
-  the user chooses that.
+- **PKG-4** `[planned]` After installing, an XML, JSON or TOML file can be opened with XML
+  Atlas from the file manager: *Open with* lists it for `.xml`, `.json` and `.toml` files
+  (on Linux for `application/xml`, `text/xml`, `application/json` and `application/toml`).
+  Installing does not make XML Atlas the default program for any of them; the user chooses
+  that. The other endings that open as JSON or TOML (DATA-1) are not listed, and neither is
+  `.lock`, which many programs use for other things. A Linux system whose MIME database does
+  not know TOML calls such a file plain text and does not list XML Atlas for it; which
+  distributions do has not been checked.
 - **PKG-5** `[built]` Installing a newer version replaces the older one in place, and
   keeps the user's settings and recent files (WIN-3). Uninstalling removes the program,
   its shortcuts and its file associations, and leaves the settings file, so a later install
@@ -92,13 +96,13 @@ Version 1.0 has packages for Windows and Linux; the macOS package follows after 
 
 - **PKG-10** `[done]` An MSI installer for Windows 10 and 11. It offers to install for the
   current user (no administrator rights needed) or for all users. It adds a Start menu entry
-  "XML Atlas", an entry in Settings > Apps for uninstalling, and *Open with* for `.xml`
-  (PKG-4). A checkbox, off by default, adds `xml-atlas-cli` to the PATH.
+  "XML Atlas", an entry in Settings > Apps for uninstalling, and *Open with* for `.xml`,
+  `.json` and `.toml` (PKG-4). A checkbox, off by default, adds `xml-atlas-cli` to the PATH.
   `cargo xtask package-windows` builds it on Windows with WiX 5.0.2 from
   `packaging/windows/xml-atlas.wxs`. The installer's dialogs (WiX's Advanced set) ask for
   the current user or all users; the PATH is a feature under Customize, off unless chosen
-  (`ADDLOCAL=AddToPath` on the command line). *Open with* comes from a ProgId of its own
-  under `.xml`'s OpenWithProgids, and Settings > Default apps can choose it through
+  (`ADDLOCAL=AddToPath` on the command line). *Open with* comes from a ProgId of its own for
+  each ending, under that ending's OpenWithProgids, and Settings > Default apps can choose it through
   RegisteredApplications; the default program stays as it was. It installs to
   `%LocalAppData%\Programs\XML Atlas` for the current user and to `C:\Program Files\XML Atlas`
   for all users. The icon is built into `xml-atlas.exe` too, for Explorer. On the owner's
@@ -158,7 +162,7 @@ Version 1.0 has packages for Windows and Linux; the macOS package follows after 
 
 - **PKG-20** `[built]` (after 1.0, D20) A disk image (DMG) holding `XML Atlas.app`, to drag
   into Applications. One universal app for Apple silicon and Intel, for macOS 12 and later.
-  The app registers for XML files (PKG-4) and opens a file dropped on its Dock icon.
+  The app registers for XML, JSON and TOML files (PKG-4) and opens a file dropped on its Dock icon.
   `cargo xtask package-macos` builds it on macOS: both programs for both targets, joined
   with `lipo`, in an app bundle with `packaging/macos/xml-atlas.icns`, the license texts
   and `xml-atlas-cli`, signed ad hoc (no identity), in a disk image with a link to
@@ -166,8 +170,8 @@ Version 1.0 has packages for Windows and Linux; the macOS package follows after 
   image: both executables hold both architectures, the signature verifies, the command line
   prints the version. Files from Finder, the Dock and `open` arrive as an Apple event that
   winit 0.30 does not pass on; `apps/xml-atlas/src/macos_open.rs` handles it (D26) and
-  opens each file as a tab, also while the app runs. The `Info.plist` declares XML files
-  with the rank Alternate, so XML Atlas is in *Open with* without becoming the default. The
+  opens each file as a tab, also while the app runs. The `Info.plist` declares XML, JSON
+  and TOML files with the rank Alternate, so XML Atlas is in *Open with* without becoming the default. The
   release workflow opens two files with `open -a`, one at launch and one while running,
   with a space and non-ASCII letters in their names, and checks that both open in one
   process. Run on a Mac by the owner (2026-11-18): the 1.0.0 DMG works. That DMG predates
@@ -225,7 +229,7 @@ On a fresh virtual machine of each supported system, for each package:
 - Install without errors. No warning about the publisher once signing is in place (PKG-13,
   after 1.0; PKG-21). XML Atlas appears in the Start menu, Applications or the application
   menu.
-- Right-click an XML file, *Open with* > XML Atlas: it opens. Double-clicking it still opens
+- Right-click an XML, a JSON and a TOML file, *Open with* > XML Atlas: each opens. Double-clicking it still opens
   the previous default program.
 - `xml-atlas-cli --version` in a terminal prints the release's version (Windows: after
   ticking the PATH option).
