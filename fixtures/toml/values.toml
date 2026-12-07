@@ -1,0 +1,28 @@
+# Every kind of value.
+basic = "tab\there, quote \" and \u00e9"
+literal = 'C:\Users\no\escapes'
+multi = """
+first line
+second line \
+still the second"""
+multi_literal = '''
+kept \as written
+and "quotes"'''
+integer = +42
+negative = -17
+underscored = 5_349_221
+hex = 0xDEAD_beef
+octal = 0o755
+binary = 0b1101
+float = 6.626e-34
+infinity = -inf
+not_a_number = nan
+yes = true
+no = false
+offset_date_time = 1979-05-27T07:32:00-07:00
+local_date_time = 1979-05-27 07:32:00.999
+local_date = 1979-05-27
+local_time = 07:32:00
+empty_string = ""
+empty_array = []
+empty_table = {}

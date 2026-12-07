@@ -513,6 +513,7 @@ font_not_found = "Schrift {name} nicht gefunden"
 font_not_monospaced = "Schrift {name} hat keine feste Zeichenbreite"
 
 # The names of file types, in the system's file dialogs.
+files_supported = "Alle unterstützten Dateien"
 files_all = "Alle Dateien"
 files_svg = "SVG-Bild"
 

@@ -1,0 +1,16 @@
+# A small configuration.
+title = "Atlas demo"
+enabled = true
+
+[server]
+host = "localhost"
+port = 8080
+timeouts = [5, 30, 120]
+
+[server.limits]
+connections = 1_000
+body_mb = 2.5
+
+[owner]
+name = "Alex"
+since = 2024-03-01

@@ -469,8 +469,15 @@ pub(crate) fn scalar_text(doc: &Document, id: NodeId, chars: usize) -> String {
     let n = doc.index.node(id);
     let value = n.start as usize + n.head_len as usize;
     let end = (value + 4 * chars + 4).min(n.end as usize);
-    let text = String::from_utf8_lossy(&doc.src[value..end]).into_owned();
-    truncate_chars(text.chars(), chars)
+    let text = String::from_utf8_lossy(&doc.src[value..end]);
+    // A multi-line string of TOML is shown on the one line a row has.
+    truncate_chars(
+        text.chars().map(|c| match c {
+            '\r' | '\n' => ' ',
+            c => c,
+        }),
+        chars,
+    )
 }
 
 /// How many members or items a JSON container has.

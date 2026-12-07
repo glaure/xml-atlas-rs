@@ -29,7 +29,10 @@ mod toml;
 
 pub use decode::{AttributeParts, Decoded};
 pub use json::{JsonError, index as index_json};
-pub use toml::{TomlError, index as index_toml};
+pub use toml::{
+    TomlError, index as index_toml, key_segments as toml_key_segments,
+    string_text as toml_string_text,
+};
 
 /// Index of a node in [`Index::nodes`].
 pub type NodeId = u32;

@@ -1,5 +1,5 @@
-//! The grid view of a JSON document: the items of an array or the members of an object as
-//! rows (`docs/spec/data.md`, DATA-9). It reads only the rows in sight, each frame.
+//! The grid view of a JSON or TOML document: the items of an array or the members of an
+//! object as rows (`docs/spec/data.md`, DATA-9). It reads only the rows in sight, each frame.
 
 use egui::{Color32, RichText, Ui};
 use xml_atlas_engine::grid_json::{JsonCell, JsonColumn, JsonGrid, JsonSort, Shape};
@@ -36,10 +36,9 @@ pub fn key(open: &mut Open, key: crate::grid::GridKey) {
     let Some(last) = grid.rows.len().checked_sub(1) else {
         return;
     };
-    let cur = open.focus.and_then(|f| {
-        let parent = open.doc.index.node(f).parent;
-        grid.rows.iter().position(|&r| r == f || r == parent)
-    });
+    let cur = open
+        .focus
+        .and_then(|f| grid.rows.iter().position(|&r| grid.holds(&open.doc, r, f)));
     let columns = grid.columns.len();
     let shown = |i: usize| !grid.is_hidden(&grid.columns[i]);
     match (key, cur, open.grid_cell) {
@@ -130,10 +129,8 @@ fn run(open: &mut Open, action: Action) {
             };
             grid.sort(&open.doc, sort);
             let focus = open.focus;
-            open.grid_scroll_to = grid
-                .rows
-                .iter()
-                .position(|&r| focus.is_some_and(|f| f == r || open.doc.index.node(f).parent == r));
+            open.grid_scroll_to =
+                focus.and_then(|f| grid.rows.iter().position(|&r| grid.holds(&open.doc, r, f)));
         }
         Action::Hide(column) => {
             if let Some(grid) = &mut open.json_grid {
@@ -255,7 +252,7 @@ fn table(
     body.rows(row_h, grid.rows.len(), |row| {
         let i = row.index();
         let id = grid.rows[i];
-        let marked = focus.is_some_and(|f| f == id || doc.index.node(f).parent == id);
+        let marked = focus.is_some_and(|f| grid.holds(doc, id, f));
         row.set_selected(marked);
         let cells = grid.cells(doc, id);
         let mut cell_action = None;

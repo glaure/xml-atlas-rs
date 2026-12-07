@@ -47,6 +47,9 @@ const XML_FILES: [&str; 8] = [
 /// What the file dialogs offer as JSON (DATA-1).
 const JSON_FILES: [&str; 4] = ["json", "geojson", "jsonld", "webmanifest"];
 
+/// The same for TOML. A dialog filters by ending, so `lock` is how `Cargo.lock` is offered.
+const TOML_FILES: [&str; 2] = ["toml", "lock"];
+
 /// Time a frame spends looking at a long grid's rows for columns (GRID-3).
 const GRID_SCAN_TIME: Duration = Duration::from_millis(6);
 
@@ -1422,11 +1425,7 @@ impl App {
     }
 
     fn pick_file(&mut self, ctx: &egui::Context) {
-        let dialog = rfd::FileDialog::new()
-            .add_filter("XML", &XML_FILES)
-            .add_filter("JSON", &JSON_FILES)
-            .add_filter(self.lang().files_all(), &["*"]);
-        if let Some(paths) = dialog.pick_files() {
+        if let Some(paths) = open_dialog(self.lang()).pick_files() {
             for path in paths {
                 self.open_file(ctx, path);
             }
@@ -1439,7 +1438,7 @@ impl App {
         if self.docs.is_empty() {
             return;
         }
-        let Some(path) = xml_file_dialog(self.lang()).pick_file() else {
+        let Some(path) = open_dialog(self.lang()).pick_file() else {
             return;
         };
         self.compare_file(ctx, path);
@@ -3941,26 +3940,24 @@ impl Open {
         self.text.scroll_to = Some(self.doc.index.node(id).start);
     }
 
-    /// The grid of `id` in a JSON or TOML document. TOML has none yet (DATA-9).
+    /// The grid of `id` in a JSON or TOML document. The sort and hidden columns stay when it
+    /// shows the same value again. One table of an array of tables is a row among the others,
+    /// and the grid scrolls to it (DATA-9).
     fn select_data_grid(&mut self, id: NodeId) {
-        match self.doc.kind {
-            DocKind::Json => self.select_json_grid(id),
-            _ => self.json_grid = None,
-        }
-    }
-
-    /// The JSON grid of `id`. The sort and hidden columns stay when it shows the same value
-    /// again (DATA-9).
-    fn select_json_grid(&mut self, id: NodeId) {
-        let view = self
+        let before = self
             .json_grid
             .as_ref()
-            .map(|g| (g.path.clone(), g.view().clone()));
+            .map(|g| (g.parent, g.path.clone(), g.view().clone()));
         let mut grid = xml_atlas_engine::grid_json::JsonGrid::start(&self.doc, id);
-        if let Some((path, view)) = view
+        let mut moved = true;
+        if let Some((parent, path, view)) = before
             && grid.path == path
         {
             grid.set_view(&self.doc, view);
+            moved = parent != id;
+        }
+        if moved {
+            self.grid_scroll_to = grid.rows.iter().position(|&r| r == id);
         }
         self.json_grid = Some(grid);
     }
@@ -4164,10 +4161,10 @@ fn follow_tabs(
 /// when a dialog comes through its portal). The dialog is asked for on this thread, as
 /// macOS wants it, and waited for on another.
 fn pick_file_on_a_thread(ctx: &egui::Context, lang: Lang) -> Receiver<Option<PathBuf>> {
-    let dialog = rfd::AsyncFileDialog::new()
-        .add_filter("XML", &XML_FILES)
-        .add_filter("JSON", &JSON_FILES)
-        .add_filter(lang.files_all(), &["*"]);
+    let mut dialog = rfd::AsyncFileDialog::new();
+    for (name, endings) in file_filters(lang) {
+        dialog = dialog.add_filter(name, &endings);
+    }
     let picked = dialog.pick_file();
     let (tx, rx) = channel();
     let ctx = ctx.clone();
@@ -4179,12 +4176,26 @@ fn pick_file_on_a_thread(ctx: &egui::Context, lang: Lang) -> Receiver<Option<Pat
     rx
 }
 
-/// The system's dialog to open an XML file.
-fn xml_file_dialog(lang: Lang) -> rfd::FileDialog {
-    rfd::FileDialog::new()
-        .add_filter("XML", &XML_FILES)
-        .add_filter("JSON", &JSON_FILES)
-        .add_filter(lang.files_all(), &["*"])
+/// The system's dialog to open a document.
+fn open_dialog(lang: Lang) -> rfd::FileDialog {
+    let mut dialog = rfd::FileDialog::new();
+    for (name, endings) in file_filters(lang) {
+        dialog = dialog.add_filter(name, &endings);
+    }
+    dialog
+}
+
+/// What a dialog that opens a document offers to show. The first is the one it starts with:
+/// every kind of document the app reads.
+fn file_filters(lang: Lang) -> [(String, Vec<&'static str>); 5] {
+    let supported = [&XML_FILES[..], &JSON_FILES, &TOML_FILES].concat();
+    [
+        (lang.files_supported().to_string(), supported),
+        ("XML".to_string(), XML_FILES.to_vec()),
+        ("JSON".to_string(), JSON_FILES.to_vec()),
+        ("TOML".to_string(), TOML_FILES.to_vec()),
+        (lang.files_all().to_string(), vec!["*"]),
+    ]
 }
 
 pub(crate) fn file_name(path: &Path) -> String {
@@ -6970,5 +6981,32 @@ mod tests {
             let native = styles.iter().find(|(s, ..)| *s == Style::Native).unwrap();
             assert_eq!(native.1.visuals.selection.bg_fill, fill);
         }
+    }
+
+    /// DATA-15: the filter a dialog starts with shows every kind of document, and each
+    /// filter of a kind holds endings that open as that kind.
+    #[test]
+    fn the_first_filter_shows_every_kind_of_document() {
+        let ctx = egui::Context::default();
+        let cc = eframe::CreationContext::_new_kittest(ctx);
+        let app = App::new(&cc, Vec::new(), None);
+        let filters = file_filters(app.lang());
+        let (supported, first) = &filters[0];
+        assert_eq!(supported, app.lang().files_supported());
+        for ending in ["xml", "xsd", "json", "geojson", "toml", "lock"] {
+            assert!(first.contains(&ending), "{ending}");
+        }
+        let name = |ending| match ending {
+            "lock" => "Cargo.lock".to_string(),
+            ending => format!("a.{ending}"),
+        };
+        for (filter, endings) in &filters[1..4] {
+            for ending in endings {
+                let kind = DocKind::of_path(Path::new(&name(ending)));
+                assert_eq!(&kind.to_string(), filter, "{ending}");
+                assert!(first.contains(ending), "{ending}");
+            }
+        }
+        assert_eq!(filters[4].1, ["*"]);
     }
 }

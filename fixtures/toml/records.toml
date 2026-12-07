@@ -1,0 +1,43 @@
+# An array of tables, for the grid: select any [[order]].
+[[order]]
+id = 1001
+customer = "Weber"
+total = 99.50
+paid = true
+placed = 2026-01-15T10:30:00Z
+
+[order.address]
+city = "Wien"
+zip = "1010"
+
+[[order.line]]
+sku = "A-1"
+qty = 2
+
+[[order.line]]
+sku = "B-7"
+qty = 1
+
+[[order]]
+id = 1002
+customer = "Nguyen"
+total = 12.00
+paid = false
+placed = 2026-01-16T08:00:00Z
+note = "leave at the door"
+
+[[order.line]]
+sku = "C-3"
+qty = 10
+
+[[order]]
+id = 1003
+"customer" = "García"
+total = 240.75
+paid = true
+placed = 2026-02-02
+tags = ["gift", "express"]
+
+[order.address]
+city = "Graz"
+zip = "8010"

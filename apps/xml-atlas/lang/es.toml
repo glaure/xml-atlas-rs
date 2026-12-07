@@ -493,6 +493,7 @@ font_default = "Predeterminada"
 font_not_found = "no se ha encontrado la fuente {name}"
 font_not_monospaced = "la fuente {name} no es monoespaciada"
 
+files_supported = "Todos los archivos compatibles"
 files_all = "Todos los archivos"
 files_svg = "Imagen SVG"
 

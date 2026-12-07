@@ -1,0 +1,9 @@
+# Five mistakes; every other line is still shown.
+good = 1
+missing =
+number = 1.2.3
+good = "used twice"
+[table]
+date = 2026-02-30
+text = "not closed
+last = true

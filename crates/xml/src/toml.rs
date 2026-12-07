@@ -239,6 +239,71 @@ pub fn index(src: &[u8]) -> Index {
     }
 }
 
+/// The segments of a key or a header's name as the file writes it (`a."b c".d`), each with
+/// its quotes taken off and its escapes read. Stops at text that is no key.
+pub fn key_segments(raw: &[u8]) -> Vec<Cow<'_, str>> {
+    let mut segments = Vec::new();
+    let mut at = skip_inline(raw, 0);
+    while let Ok((read, end)) = segment(raw, at) {
+        segments.push(match read {
+            Cow::Borrowed(bytes) => String::from_utf8_lossy(bytes),
+            Cow::Owned(bytes) => String::from_utf8_lossy(&bytes).into_owned().into(),
+        });
+        let after = skip_inline(raw, end);
+        if raw.get(after) != Some(&b'.') {
+            break;
+        }
+        at = skip_inline(raw, after + 1);
+    }
+    segments
+}
+
+/// The text a string stands for: `raw` is the whole value with its quotes, of any of the
+/// four kinds. Of a string cut short, what is there.
+pub fn string_text(raw: &[u8]) -> String {
+    let Some(&quote @ (b'"' | b'\'')) = raw.first() else {
+        return String::from_utf8_lossy(raw).into_owned();
+    };
+    let width = if raw.starts_with(&[quote; 3]) { 3 } else { 1 };
+    let mut inner = &raw[width.min(raw.len())..];
+    if inner.ends_with(&[quote; 3][..width]) {
+        inner = &inner[..inner.len() - width];
+    }
+    if width == 3 {
+        // A line break right after the opening quotes is not part of the text.
+        inner = inner.strip_prefix(&[CR]).unwrap_or(inner);
+        inner = inner.strip_prefix(&[LF]).unwrap_or(inner);
+    }
+    if quote != b'"' {
+        return String::from_utf8_lossy(inner).into_owned();
+    }
+    if width == 1 {
+        return unescape(inner);
+    }
+    // A backslash at the end of a line takes the break and the white space after it.
+    let mut joined = Vec::with_capacity(inner.len());
+    let mut at = 0;
+    while at < inner.len() {
+        if inner[at] != BACKSLASH {
+            joined.push(inner[at]);
+            at += 1;
+            continue;
+        }
+        let after = skip_inline(inner, at + 1);
+        if matches!(inner.get(after), Some(&LF | &CR)) {
+            at = after;
+            while matches!(inner.get(at), Some(b' ' | &TAB | &LF | &CR)) {
+                at += 1;
+            }
+        } else {
+            let end = (at + 2).min(inner.len());
+            joined.extend_from_slice(&inner[at..end]);
+            at = end;
+        }
+    }
+    unescape(&joined)
+}
+
 impl<'s> Reader<'s> {
     fn read(&mut self, base: usize) {
         let src = self.src;
@@ -373,30 +438,7 @@ impl<'s> Reader<'s> {
         self.path.clear();
         let mut at = skip_inline(src, i);
         loop {
-            let (segment, end) = match src.get(at) {
-                Some(b'"') => {
-                    let end = basic(src, at)?;
-                    let inner = &src[at + 1..end - 1];
-                    let read = if memchr::memchr(BACKSLASH, inner).is_some() {
-                        Cow::Owned(unescape(inner).into_bytes())
-                    } else {
-                        Cow::Borrowed(inner)
-                    };
-                    (read, end)
-                }
-                Some(b'\'') => {
-                    let end = literal(src, at)?;
-                    (Cow::Borrowed(&src[at + 1..end - 1]), end)
-                }
-                Some(&b) if is_bare(b) => {
-                    let mut end = at;
-                    while src.get(end).is_some_and(|&b| is_bare(b)) {
-                        end += 1;
-                    }
-                    (Cow::Borrowed(&src[at..end]), end)
-                }
-                _ => return Err((at, TomlError::ExpectedKey)),
-            };
+            let (segment, end) = segment(src, at)?;
             self.path.push(segment);
             let after = skip_inline(src, end);
             if src.get(after) == Some(&b'.') {
@@ -739,6 +781,35 @@ impl<'s> Reader<'s> {
         let n = &mut self.nodes[id as usize];
         n.end = end;
         n.descendants = descendants;
+    }
+}
+
+/// One segment of a key at `at`: bare, `"basic"` or `'literal'`, and where it ends. It
+/// borrows the file's bytes unless an escape had to be read.
+fn segment(src: &[u8], at: usize) -> Result<(Cow<'_, [u8]>, usize), Fail> {
+    match src.get(at) {
+        Some(b'"') => {
+            let end = basic(src, at)?;
+            let inner = &src[at + 1..end - 1];
+            let read = if memchr::memchr(BACKSLASH, inner).is_some() {
+                Cow::Owned(unescape(inner).into_bytes())
+            } else {
+                Cow::Borrowed(inner)
+            };
+            Ok((read, end))
+        }
+        Some(b'\'') => {
+            let end = literal(src, at)?;
+            Ok((Cow::Borrowed(&src[at + 1..end - 1]), end))
+        }
+        Some(&b) if is_bare(b) => {
+            let mut end = at;
+            while src.get(end).is_some_and(|&b| is_bare(b)) {
+                end += 1;
+            }
+            Ok((Cow::Borrowed(&src[at..end]), end))
+        }
+        _ => Err((at, TomlError::ExpectedKey)),
     }
 }
 
@@ -1513,6 +1584,19 @@ a = 2
 b = 2
 ";
         assert!(index(text.as_bytes()).error.is_none());
+    }
+
+    #[test]
+    fn keys_and_strings_are_read_as_what_they_say() {
+        let key = r#" a . "b.c" .'d e'. "ü" "#;
+        assert_eq!(key_segments(key.as_bytes()), ["a", "b.c", "d e", "ü"]);
+        // A basic string reads its escapes, a literal one does not.
+        assert_eq!(string_text(br#""a\tb""#), "a\tb");
+        assert_eq!(string_text(br#"'a\tb'"#), r"a\tb");
+        let multi = "\"\"\"\r\none \\\r\n   two\"\"\"";
+        assert_eq!(string_text(multi.as_bytes()), "one two");
+        assert_eq!(string_text(b"\"cut"), "cut");
+        assert_eq!(string_text(b"\""), "");
     }
 
     #[test]
