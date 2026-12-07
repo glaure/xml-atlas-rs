@@ -308,6 +308,28 @@ mod tests {
         assert!(rtf("😀").contains("\\u-10179?\\u-8704?"));
     }
 
+    /// PKG-4: each ending has a ProgId, is listed for *Open with*, and can be chosen under
+    /// Default apps. The Linux entry names the same types.
+    #[test]
+    fn the_packages_offer_xml_json_and_toml() {
+        let wxs = include_str!("../../packaging/windows/xml-atlas.wxs");
+        for ext in ["xml", "json", "toml"] {
+            for line in [
+                format!(r"Software\Classes\.{ext}\OpenWithProgids"),
+                format!(r"Software\Classes\XmlAtlas.{ext}"),
+                format!(r#"Name=".{ext}" Type="string" Value="""#),
+                format!(r#"Name=".{ext}" Type="string" Value="XmlAtlas.{ext}""#),
+            ] {
+                assert!(wxs.contains(&line), "{line}");
+            }
+        }
+        let desktop = include_str!("../../packaging/linux/io.github.glaure.XmlAtlas.desktop");
+        assert!(
+            desktop
+                .contains("MimeType=application/xml;text/xml;application/json;application/toml;")
+        );
+    }
+
     #[test]
     fn zip_holds_the_files_in_a_folder() {
         let dir = std::env::temp_dir().join(format!("xtask-zip-{}", std::process::id()));

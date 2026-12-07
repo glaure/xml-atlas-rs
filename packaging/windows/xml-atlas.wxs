@@ -101,9 +101,9 @@
   </Fragment>
 
   <!--
-    Open with for .xml (PKG-4): a ProgId of XML Atlas's own, listed under the extension's
-    OpenWithProgids, and the application's entry. The default program for .xml is left as it
-    is; Settings > Default apps can choose XML Atlas through RegisteredApplications.
+    Open with for .xml, .json and .toml (PKG-4): a ProgId of XML Atlas's own for each, listed
+    under the extension's OpenWithProgids, and the application's entry. The default programs
+    are left as they are; Settings > Default apps can choose XML Atlas through RegisteredApplications.
     HKMU is HKEY_CURRENT_USER for a per-user install, HKEY_LOCAL_MACHINE for all users.
   -->
   <Fragment>
@@ -120,10 +120,36 @@
           <RegistryValue Type="string" Value="&quot;[APPLICATIONFOLDER]xml-atlas.exe&quot; &quot;%1&quot;" />
         </RegistryKey>
       </RegistryKey>
+      <RegistryValue Root="HKMU" Key="Software\Classes\.json\OpenWithProgids"
+                     Name="XmlAtlas.json" Type="string" Value="" />
+      <RegistryKey Root="HKMU" Key="Software\Classes\XmlAtlas.json">
+        <RegistryValue Type="string" Value="JSON document" />
+        <RegistryValue Name="FriendlyTypeName" Type="string" Value="JSON document" />
+        <RegistryKey Key="DefaultIcon">
+          <RegistryValue Type="string" Value="[APPLICATIONFOLDER]xml-atlas.ico" />
+        </RegistryKey>
+        <RegistryKey Key="shell\open\command">
+          <RegistryValue Type="string" Value="&quot;[APPLICATIONFOLDER]xml-atlas.exe&quot; &quot;%1&quot;" />
+        </RegistryKey>
+      </RegistryKey>
+      <RegistryValue Root="HKMU" Key="Software\Classes\.toml\OpenWithProgids"
+                     Name="XmlAtlas.toml" Type="string" Value="" />
+      <RegistryKey Root="HKMU" Key="Software\Classes\XmlAtlas.toml">
+        <RegistryValue Type="string" Value="TOML document" />
+        <RegistryValue Name="FriendlyTypeName" Type="string" Value="TOML document" />
+        <RegistryKey Key="DefaultIcon">
+          <RegistryValue Type="string" Value="[APPLICATIONFOLDER]xml-atlas.ico" />
+        </RegistryKey>
+        <RegistryKey Key="shell\open\command">
+          <RegistryValue Type="string" Value="&quot;[APPLICATIONFOLDER]xml-atlas.exe&quot; &quot;%1&quot;" />
+        </RegistryKey>
+      </RegistryKey>
       <RegistryKey Root="HKMU" Key="Software\Classes\Applications\xml-atlas.exe">
         <RegistryValue Name="FriendlyAppName" Type="string" Value="XML Atlas" />
         <RegistryKey Key="SupportedTypes">
           <RegistryValue Name=".xml" Type="string" Value="" />
+          <RegistryValue Name=".json" Type="string" Value="" />
+          <RegistryValue Name=".toml" Type="string" Value="" />
         </RegistryKey>
         <RegistryKey Key="shell\open\command">
           <RegistryValue Type="string" Value="&quot;[APPLICATIONFOLDER]xml-atlas.exe&quot; &quot;%1&quot;" />
@@ -134,6 +160,8 @@
         <RegistryValue Name="ApplicationDescription" Type="string" Value="View and edit large XML files" />
         <RegistryKey Key="FileAssociations">
           <RegistryValue Name=".xml" Type="string" Value="XmlAtlas.xml" />
+          <RegistryValue Name=".json" Type="string" Value="XmlAtlas.json" />
+          <RegistryValue Name=".toml" Type="string" Value="XmlAtlas.toml" />
         </RegistryKey>
       </RegistryKey>
       <RegistryValue Root="HKMU" Key="Software\RegisteredApplications" Name="XML Atlas"
