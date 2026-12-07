@@ -1,6 +1,7 @@
 # XML Atlas
 
-A fast, cross-platform XML viewer and editor in pure Rust. It succeeds the
+A fast, cross-platform XML viewer and editor in pure Rust, which also opens JSON and TOML.
+It succeeds the
 [Qt/C++ XML Atlas](https://github.com/glaure/xml-atlas).
 
 XML Atlas is an independent project. Its behaviour is inspired by XML Marker
@@ -51,7 +52,7 @@ Things to try:
 
 ## Status
 
-Version 1.5, for Windows, Linux and macOS. What it does:
+Version 1.6, for Windows, Linux and macOS. What it does:
 
 - Opens large files on background threads: a 100 MiB file with 2.3 M elements is indexed in
   about 0.1 s (`xml-atlas-cli stats`). Views are virtualized: their work per frame depends on
@@ -59,6 +60,10 @@ Version 1.5, for Windows, Linux and macOS. What it does:
 - Tree, grid and text views of the same document. The grid shows the selected element's
   children as rows, with their attributes and children as columns; it sorts, hides columns
   and edits cells.
+- JSON and TOML files in the same tree, grid and text views: edit the text, or in the tree
+  and grid change values, rename, delete, duplicate and move. Comments and layout stay as
+  they were. Strict JSON and TOML 1.0, with errors listed; Format for JSON. Two JSON or two
+  TOML files are compared by their data.
 - Editing: the text as in any editor, with undo and input methods; in the tree and grid,
   rename, delete, duplicate, move and set values. Tree and grid follow typing.
 - Find and Replace, Go to line (Ctrl+G), bookmarks that follow edits, an error list with
@@ -68,12 +73,14 @@ Version 1.5, for Windows, Linux and macOS. What it does:
 - Files in other encodings (Latin-1, UTF-16 and others) open and are saved in their own.
 - Word wrap, very long lines, and minified files, which open wrapped with an offer to format
   them, or to show them formatted without changing the file (View > Formatted view).
+- Split view: up to four views of one document, each scrolled on its own.
 - Several documents as tabs, recent files, light and dark theme, a notice when a file changes
   on disk.
 - Save is atomic: a crash while saving leaves the old file intact.
 - Compare two files, or a file with an earlier version in git, by structure, so that a file
   and its formatted copy have no difference. Take single differences, or all of them, into
-  the open document. Also `xml-atlas-cli diff` and `merge`.
+  the open document. Two open tabs can be compared too, and differences taken either way.
+  Also `xml-atlas-cli diff` and `merge`.
 - Merge two files into a new one, or three with the version both were changed from
   (Tools > Merge files…), choosing at each conflict. Works as git's merge tool and merge
   driver (see the built-in guide); also `xml-atlas-cli merge3`.
@@ -94,7 +101,8 @@ Version 1.5, for Windows, Linux and macOS. What it does:
   expanded. Off until you turn them on.
 - AI agents such as Claude Code can read and edit files, or the documents open in the window,
   through `xml-atlas-cli mcp` (MCP).
-- File > Settings… with every setting; a softer light theme, and an example of each theme; a
+- File > Settings… with every setting; light and dark themes in several styles, one that
+  looks like your system, and theme files of your own; a
   font of your choice for text, tree and grid; a toolbar; a built-in guide (F1). The sizes
   of the window and its panes are remembered.
 - The window and built-in guide in English, German, French, Spanish or Japanese (File > Settings > Localization).
@@ -103,15 +111,15 @@ Version 1.5, for Windows, Linux and macOS. What it does:
   there fetches the package, checks it and opens the system's installer; nothing is
   downloaded without that click. Turn the check off in File > Settings > Updates.
 
-See [ROADMAP.md](ROADMAP.md) for what comes next: schema validation, signed packages.
+See [ROADMAP.md](ROADMAP.md) for what comes next: RELAX NG validation, signed packages.
 
 ## Install
 
 Download a package from the [releases page](https://github.com/glaure/xml-atlas-rs/releases):
 
 - Windows 10 and 11: the `-x64.msi`, or the `-windows-x64.zip` to run without installing.
-  Windows on ARM: the `-arm64.msi` or the `-windows-arm64.zip` (not tried on ARM hardware
-  yet). The files are not signed yet, so SmartScreen may warn: *More info*, then *Run
+  Windows on ARM: the `-arm64.msi` or the `-windows-arm64.zip` (installed and run on
+  Windows on ARM by the build, not yet tried by a person). The files are not signed yet, so SmartScreen may warn: *More info*, then *Run
   anyway*.
 - Ubuntu 22.04 and later, Debian 12 and later: `sudo apt install ./xml-atlas_….deb`
 - RHEL 9 and its rebuilds, Fedora: `sudo dnf install ./xml-atlas-….rpm`

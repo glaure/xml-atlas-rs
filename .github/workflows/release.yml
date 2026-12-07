@@ -430,7 +430,7 @@ jobs:
           Windows: \`xml-atlas-${VERSION}-x64.msi\` to install, or
           \`xml-atlas-${VERSION}-windows-x64.zip\` to use without installing. Windows on
           ARM: \`xml-atlas-${VERSION}-arm64.msi\` and \`xml-atlas-${VERSION}-windows-arm64.zip\`
-          (built, not yet tried on ARM hardware).
+          (installed and run on Windows on ARM by the build, not yet tried by a person).
           macOS 12 and later, Apple silicon and Intel:
           \`xml-atlas-${VERSION}-macos-universal.dmg\`; drag XML Atlas into Applications.
           SHA256SUMS holds the checksum of each file.

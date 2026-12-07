@@ -1,12 +1,12 @@
 [Desktop Entry]
 Type=Application
 Name=XML Atlas
-GenericName=XML Viewer
-Comment=View and edit large XML files
+GenericName=XML, JSON and TOML Viewer
+Comment=View and edit large XML, JSON and TOML files
 Exec=xml-atlas %F
 Icon=io.github.glaure.XmlAtlas
 Terminal=false
 Categories=Utility;TextEditor;
 MimeType=application/xml;text/xml;application/json;application/toml;
-Keywords=XML;viewer;editor;tree;grid;
+Keywords=XML;JSON;TOML;viewer;editor;tree;grid;
 StartupWMClass=io.github.glaure.XmlAtlas

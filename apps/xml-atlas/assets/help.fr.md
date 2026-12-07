@@ -13,6 +13,31 @@ Les trois vues montrent le même document : toute modification dans l’une se r
 - Si un autre programme modifie le fichier ouvert, un avis au-dessus des vues propose de le recharger.
 - Un fichier minifié, dont les éléments occupent une seule longue ligne, s’ouvre avec le retour à la ligne automatique. Un avis propose de le mettre en forme, ou de l’afficher mis en forme sans le modifier.
 
+## Les fichiers JSON et TOML
+
+- Un fichier en `.json`, `.geojson`, `.jsonld` ou `.webmanifest` s’ouvre comme JSON ; un
+  fichier en `.toml`, ainsi que `Cargo.lock`, comme TOML. Fichier > Nouveau JSON et Nouveau
+  TOML créent un document vide.
+- Le JSON est strict : un commentaire ou une virgule finale est une erreur. Un fichier
+  comportant des erreurs s’ouvre quand même.
+- L’arbre d’un fichier TOML suit sa disposition : chaque `[table]` et `[[table]]` est une
+  ligne.
+- La sélection d’un tableau d’objets, ou d’une `[[table]]`, affiche une grille avec une
+  colonne par clé.
+- Dans l’arbre, Entrée ou un double-clic modifie une valeur et F2 renomme une clé ; Suppr,
+  Ctrl+D et Alt+Maj+Haut et Bas suppriment, dupliquent et déplacent. Édition > Valeur propose
+  les mêmes commandes. Dans la grille, F2 ou un double-clic modifie une cellule.
+- Une chaîne reste une chaîne. Une autre valeur accepte toute valeur saisie, comme `null`,
+  `5` ou `"text"` entre guillemets. Les nouveaux membres et éléments s’ajoutent dans le
+  texte source.
+- La suppression d’une table TOML emporte ses clés, les tables qu’elle contient et le
+  commentaire placé juste au-dessus. Parmi les tables, seules les `[[tables]]` peuvent être
+  dupliquées et déplacées.
+- Mettre en forme et Compacter fonctionnent pour JSON, pas pour TOML. XPath, le diagramme,
+  les références, les schémas, la reprise de différences et la fusion sont réservés au XML.
+- La comparaison de deux fichiers JSON ou TOML porte sur leurs données : la mise en page et
+  l’ordre des clés ne sont pas des différences, un commentaire TOML non plus.
+
 ## Les menus
 
 - Fichier : créer, ouvrir, enregistrer ou fermer un document, accéder aux paramètres et quitter.
@@ -100,6 +125,9 @@ Sous les menus se trouvent les boutons Nouveau, Ouvrir, Enregistrer, Couper, Cop
 ## Comparer des fichiers
 
 - Outils > Comparer avec… compare la structure du document à celle d’un autre fichier. La mise en page ne compte pas : un fichier et sa copie mise en forme sont donc identiques. La comparaison ignore les espaces entre balises, l’ordre des attributs, le choix des guillemets, les fins de ligne, l’encodage et la manière de représenter un caractère.
+- Outils > Comparer les onglets (Ctrl+Maj+M) compare deux onglets ouverts : choisissez le
+  second avec Ctrl+clic, ou utilisez Comparer avec dans le menu contextuel d’un onglet. Pour
+  le XML, une différence peut être reprise dans les deux sens.
 - Outils > Comparer avec une révision… compare le document à une version antérieure du fichier dans Git. Sélectionnez l’index, le fichier sur le disque ou un commit dans la liste, du plus récent au plus ancien. Le dépôt Git est consulté en lecture seule.
 - Les différences sont listées à gauche et marquées dans les deux arbres et les deux textes sources : un plus vert pour ce qui n’existe qu’à droite, un moins rouge pour ce qui n’existe qu’à gauche et un tilde ambré pour ce qui a changé. Cliquez sur une différence, ou utilisez F8 et Maj+F8 pour passer à la suivante ou à la précédente. Les arbres se déplient jusqu’à elle.
 - Au-dessus des textes sources, « Ignorer les commentaires » et « Ignorer les instructions de traitement » relancent la comparaison sans tenir compte de ces contenus.

@@ -22,6 +22,30 @@ auch in den anderen.
   Zeilenumbruch und mit einem Hinweis, der anbietet, sie zu formatieren oder sie formatiert
   zu zeigen, ohne sie zu ändern.
 
+## JSON- und TOML-Dateien
+
+- Eine Datei mit der Endung `.json`, `.geojson`, `.jsonld` oder `.webmanifest` wird als JSON
+  geöffnet, eine mit `.toml` sowie `Cargo.lock` als TOML. Datei > Neu: JSON und Neu: TOML
+  beginnen ein leeres Dokument.
+- JSON ist streng: Ein Kommentar oder ein Komma am Ende ist ein Fehler. Eine Datei mit
+  Fehlern öffnet sich trotzdem.
+- Der Baum einer TOML-Datei folgt ihrem Aufbau: Jede `[table]` und `[[table]]` ist eine Zeile.
+- Ist ein Array von Objekten oder eine `[[table]]` ausgewählt, zeigt die Tabelle eine Spalte
+  je Schlüssel.
+- Im Baum ändern Eingabe oder ein Doppelklick einen Wert, F2 benennt einen Schlüssel um; Entf,
+  Strg+D und Alt+Umschalt+Auf und Ab löschen, duplizieren und verschieben. Bearbeiten > Wert
+  hat dieselben Befehle. In der Tabelle bearbeiten F2 oder ein Doppelklick eine Zelle.
+- Eine Zeichenkette bleibt eine Zeichenkette. Ein anderer Wert nimmt jeden eingegebenen Wert
+  an, etwa `null`, `5` oder `"text"` in Anführungszeichen. Neue Einträge werden im Text
+  hinzugefügt.
+- Beim Löschen einer TOML-Tabelle gehen ihre Schlüssel, die Tabellen darunter und der
+  Kommentar direkt darüber mit. Von den Tabellen lassen sich nur `[[tables]]` duplizieren und
+  verschieben.
+- Formatieren und Kompakt gibt es für JSON, nicht für TOML. XPath, Diagramm, Verweise,
+  Schemas, das Übernehmen von Unterschieden und das Zusammenführen gibt es nur für XML.
+- Der Vergleich zweier JSON- oder TOML-Dateien vergleicht ihre Daten: Layout und Reihenfolge
+  der Schlüssel sind keine Unterschiede, ein TOML-Kommentar auch nicht.
+
 ## Die Menüs
 
 - Datei: Neu, Öffnen, Speichern, Schließen, Einstellungen und Beenden.
@@ -185,6 +209,9 @@ Mauszeiger auf einer Schaltfläche, erscheint ihr Name. Ansicht > Symbolleiste b
   Layout ist kein Unterschied, eine Datei und ihre formatierte Kopie unterscheiden sich also
   nicht. Leerraum zwischen Tags, die Reihenfolge der Attribute, Anführungszeichen,
   Zeilenenden, die Kodierung und die Schreibweise eines Zeichens werden ignoriert.
+- Extras > Tabs vergleichen (Strg+Umschalt+M) vergleicht zwei offene Tabs: Den zweiten mit
+  Strg+Klick wählen, oder Vergleichen mit im Kontextmenü eines Tabs. Bei XML lässt sich ein
+  Unterschied in beide Richtungen übernehmen.
 - Extras > Mit Revision vergleichen… vergleicht das Dokument mit einer früheren Version seiner
   Datei in git: der Index, die Datei auf dem Datenträger oder ein Commit aus der Liste, der
   neueste zuerst. Git wird nur gelesen, im Repository ändert sich nichts.

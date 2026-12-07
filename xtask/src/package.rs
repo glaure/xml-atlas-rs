@@ -21,7 +21,7 @@ const APP_ID: &str = "io.github.glaure.XmlAtlas";
 /// The package's name in both formats.
 pub(crate) const NAME: &str = "xml-atlas";
 
-const SUMMARY: &str = "Fast viewer and editor for large XML files";
+const SUMMARY: &str = "Fast viewer and editor for large XML, JSON and TOML files";
 
 const DESCRIPTION: &str = "XML Atlas opens XML files of hundreds of megabytes in well under a \
 second and shows them as a tree, a grid of the selected element's children, and the source \
