@@ -1478,7 +1478,9 @@ impl App {
     /// Why *Compare tabs* cannot be used now (DIFF-43); `None` when it can.
     pub(crate) fn why_not_compare_tabs(&self) -> Option<&'static str> {
         let lang = self.lang();
-        if self.docs.active().is_some_and(|o| !comparable(o)) {
+        if self.docs.active().is_some_and(|o| !o.doc.kind.compares()) {
+            Some(lang.why_toml_not_compared())
+        } else if self.docs.active().is_some_and(|o| !comparable(o)) {
             Some(lang.why_not_comparable_tab())
         } else if self.docs.active().zip(self.chosen).is_some_and(|(a, id)| {
             self.docs
@@ -1966,6 +1968,14 @@ impl App {
         if self.in_comparison_tab() {
             return;
         }
+        // TOML has neither (DATA-11).
+        if self
+            .docs
+            .active()
+            .is_some_and(|o| o.doc.kind == DocKind::Toml)
+        {
+            return;
+        }
         // Typing may have left the index behind the text: read it first (D19).
         if let Some(open) = self.docs.active_mut() {
             open.settle();
@@ -2031,6 +2041,14 @@ impl App {
 
     /// Tools > Compact (FMT-14): the document on one line.
     fn compact_document(&mut self) {
+        // TOML has neither (DATA-11).
+        if self
+            .docs
+            .active()
+            .is_some_and(|o| o.doc.kind == DocKind::Toml)
+        {
+            return;
+        }
         // Typing may have left the index behind the text: read it first (D19).
         if let Some(open) = self.docs.active_mut() {
             open.settle();
@@ -2784,7 +2802,10 @@ impl App {
             if !pair {
                 let (kind, count) = match open.doc.kind {
                     DocKind::Xml => (String::new(), lang.status_elements(s.elements)),
-                    DocKind::Json => ("  ·  JSON".to_string(), lang.status_values(s.elements)),
+                    DocKind::Json | DocKind::Toml => (
+                        format!("  ·  {}", open.doc.kind),
+                        lang.status_values(s.elements),
+                    ),
                 };
                 ui.label(format!(
                     "{name}{encoding}{kind}  ·  {size} MiB  ·  {}  ·  {count}  ·  {}",
@@ -3112,7 +3133,7 @@ impl App {
         let format = self.settings.format;
         let cell_pane = self.settings.cell_pane;
         // A JSON document has the tree and the text; the rest is for XML (DATA-12, DATA-9).
-        let json = open.doc.kind == DocKind::Json;
+        let json = open.doc.kind.is_data();
         let reference_preview = self.settings.shows_preview() && !json;
         let preview_tree = self.settings.shows_preview_tree() && !json;
         let show_diagram = self.settings.diagram && !json;
@@ -3537,7 +3558,7 @@ impl Open {
         change: impl FnOnce(&mut Document) -> Result<bool, EditError>,
         shift: &Shift,
     ) -> Result<bool, EditError> {
-        if self.doc.kind == DocKind::Json {
+        if self.doc.kind.is_data() {
             return self.edit_json(change);
         }
         let idx = &self.doc.index;
@@ -3690,7 +3711,7 @@ impl Open {
         self.grid_edit = None;
         self.grid_cell = None;
         match selected {
-            Some(id) => self.select_json_grid(id),
+            Some(id) => self.select_data_grid(id),
             None => self.json_grid = None,
         }
         if let Some(id) = selected {
@@ -3707,7 +3728,7 @@ impl Open {
     /// selection stays; when its element was replaced, it goes to the element that starts
     /// where it started.
     pub fn type_edit(&mut self, edit: Edit) -> Result<(), EditError> {
-        if self.doc.kind == DocKind::Json {
+        if self.doc.kind.is_data() {
             return self
                 .edit_json(|doc| doc.apply_typed(edit).map(|()| true))
                 .map(|_| ());
@@ -3905,8 +3926,8 @@ impl Open {
         self.selected = Some(id);
         self.focus = Some(id);
         self.mark = None;
-        if self.doc.kind == DocKind::Json {
-            self.select_json_grid(id);
+        if self.doc.kind.is_data() {
+            self.select_data_grid(id);
         } else {
             self.grid = Some(Grid::start(&self.doc, id));
         }
@@ -3918,6 +3939,14 @@ impl Open {
             self.tree.select_visible(&self.doc, id);
         }
         self.text.scroll_to = Some(self.doc.index.node(id).start);
+    }
+
+    /// The grid of `id` in a JSON or TOML document. TOML has none yet (DATA-9).
+    fn select_data_grid(&mut self, id: NodeId) {
+        match self.doc.kind {
+            DocKind::Json => self.select_json_grid(id),
+            _ => self.json_grid = None,
+        }
     }
 
     /// The JSON grid of `id`. The sort and hidden columns stay when it shows the same value
@@ -4090,6 +4119,7 @@ pub(crate) fn tab_name(open: &Open, lang: Lang) -> Option<String> {
         (Some(path), _) => Some(file_name(path)),
         (None, Some(merge)) => Some(lang.merge3_tab(&merge.name(1))),
         (None, None) if open.doc.kind == DocKind::Json => Some("Untitled.json".into()),
+        (None, None) if open.doc.kind == DocKind::Toml => Some("Untitled.toml".into()),
         (None, None) => None,
     }
 }
@@ -4106,7 +4136,7 @@ pub(crate) fn fresh_id(name: &str) -> egui::Id {
 /// Whether `open` can be one side of a comparison of two tabs: a document's own tab, read
 /// (DIFF-43). Not a comparison or a merge.
 pub(crate) fn comparable(open: &Open) -> bool {
-    open.pair.is_none() && open.merge.is_none()
+    open.pair.is_none() && open.merge.is_none() && open.doc.kind.compares()
 }
 
 /// Reads a comparison's result when it is there, follows the tabs it compares, and steps

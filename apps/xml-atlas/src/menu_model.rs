@@ -133,6 +133,7 @@ pub enum Mark {
 pub enum Command {
     New,
     NewJson,
+    NewToml,
     Open,
     OpenRecent(PathBuf),
     ClearRecent,

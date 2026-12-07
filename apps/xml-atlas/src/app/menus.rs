@@ -121,6 +121,7 @@ impl App {
         vec![
             Item::entry(lang.menu_file_new(), Some(keys::NEW), None, Command::New),
             Item::entry(lang.menu_file_new_json(), None, None, Command::NewJson),
+            Item::entry(lang.menu_file_new_toml(), None, None, Command::NewToml),
             Item::entry(lang.menu_file_open(), Some(keys::OPEN), None, Command::Open),
             self.recent_item(),
             Item::Separator,
@@ -751,9 +752,24 @@ impl App {
         let lang = self.lang();
         let document = self.needs_document();
         let xml = self.needs_xml();
+        // TOML's comparison is not built (DATA-18).
+        let compare = document.or_else(|| {
+            self.docs
+                .active()
+                .is_some_and(|o| !o.doc.kind.compares())
+                .then_some(self.lang().why_toml_not_compared())
+        });
+        // Format and Compact change white space, which TOML's comments and blank lines
+        // must keep (DATA-11).
+        let format = document.or_else(|| {
+            self.docs
+                .active()
+                .is_some_and(|o| o.doc.kind == DocKind::Toml)
+                .then_some(self.lang().why_toml_no_format())
+        });
         // The file's history needs a file; whether git has it is told in the window that
         // lists it (DIFF-12).
-        let unsaved = document.or_else(|| {
+        let unsaved = compare.or_else(|| {
             let saved = self.docs.active().is_some_and(|o| o.doc.path.is_some());
             (!saved).then_some(lang.why_no_file())
         });
@@ -807,7 +823,7 @@ impl App {
             Item::hinted(
                 lang.menu_tools_compare(),
                 None,
-                document,
+                compare,
                 lang.menu_tools_compare_hint(),
                 Command::Compare,
             ),
@@ -837,10 +853,10 @@ impl App {
             Item::entry(
                 lang.menu_tools_format(),
                 Some(keys::FORMAT),
-                document,
+                format,
                 Command::Format,
             ),
-            Item::entry(lang.menu_tools_compact(), None, document, Command::Compact),
+            Item::entry(lang.menu_tools_compact(), None, format, Command::Compact),
             Item::entry(
                 lang.menu_tools_format_options(),
                 None,
@@ -876,6 +892,9 @@ impl App {
             }
             Command::NewJson => {
                 self.add_document(Document::untitled_json());
+            }
+            Command::NewToml => {
+                self.add_document(Document::untitled_toml());
             }
             Command::Open => {
                 self.pick_file(ctx);
@@ -1603,6 +1622,7 @@ mod tests {
                 &[
                     "New",
                     "New JSON",
+                    "New TOML",
                     "Open…",
                     "Open Recent",
                     "Save",
@@ -2854,6 +2874,88 @@ text = false
             .count();
         // XPath only: the comparison works for JSON (DATA-18).
         assert_eq!(greyed, 1, "XPath is off for JSON");
+    }
+
+    fn toml_bar(src: &str) -> Bar {
+        let mut bar = Bar::new();
+        let doc = Document::from_bytes_as(DocKind::Toml, src.as_bytes().to_vec());
+        bar.app.add_document(doc);
+        bar.settle();
+        bar
+    }
+
+    /// DATA-15: File > New TOML opens an empty document in a tab called `Untitled.toml`.
+    #[test]
+    fn new_toml_opens_an_untitled_toml_tab() {
+        let mut bar = Bar::new();
+        let ctx = bar.ctx.clone();
+        bar.app.run_menu_command(&ctx, Command::NewToml);
+        bar.settle();
+        let open = bar.app.docs.active().unwrap();
+        assert_eq!(open.doc.kind, DocKind::Toml);
+        assert!(open.doc.index.error.is_none());
+        assert_eq!(
+            tab_name(open, bar.app.lang()).as_deref(),
+            Some("Untitled.toml")
+        );
+    }
+
+    /// DATA-7, DATA-11, DATA-12: a TOML document shows the file's layout in the tree, with
+    /// the headers as rows; Format, Compact, XPath and the comparison are off, each with
+    /// its reason.
+    #[test]
+    fn a_toml_document_shows_its_layout_and_greys_what_it_cannot_do() {
+        let mut bar = toml_bar(
+            "# the shop\ntitle = \"Atelier\"\n\n[server]\nport = 8080\nhosts = [\"a\", \"b\"]\n\n\
+             [[products]]\nname = \"\u{e9}t\u{e9}\"\nwhen = 1979-05-27\n",
+        );
+        let texts = view_texts(&mut bar);
+        for expected in [
+            "title",
+            "\"Atelier\"",
+            "[server]",
+            "[[products]]",
+            "2 members",
+        ] {
+            assert!(
+                texts.iter().any(|t| t == expected),
+                "{expected:?} in {texts:?}"
+            );
+        }
+        let tools = bar.app.tools_items();
+        let why = |text: &str| {
+            tools
+                .iter()
+                .filter(|i| matches!(i, Item::Entry { why: Some(w), .. } if *w == text))
+                .count()
+        };
+        let lang = bar.app.lang();
+        assert_eq!(why(lang.why_xml_only()), 1, "XPath");
+        assert_eq!(why(lang.why_toml_no_format()), 2, "Format and Compact");
+        assert_eq!(
+            why(lang.why_toml_not_compared()),
+            3,
+            "Compare, Compare tabs and Compare with revision"
+        );
+    }
+
+    /// DATA-5: what is wrong with a TOML file is in the problems list, in the window's words,
+    /// and the lines that are right are still rows.
+    #[test]
+    fn a_toml_error_is_worded_and_the_rest_is_shown() {
+        let bar = toml_bar("a = 1\nb = \nc = 3\n[t]\nc = 4\nc = 5\n");
+        let open = bar.app.docs.active().unwrap();
+        let problems = open.doc.problems();
+        assert_eq!(problems.len(), 2, "{problems:?}");
+        let lang = bar.app.lang();
+        assert_eq!(
+            crate::engine_words::problem(lang, &problems[0].message),
+            lang.problem_toml_expected_value()
+        );
+        assert_eq!(
+            crate::engine_words::problem(lang, &problems[1].message),
+            lang.problem_toml_duplicate_key()
+        );
     }
 
     /// DATA-6: a JSON document shows its values in the tree, with their names and counts, and

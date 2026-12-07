@@ -15,7 +15,9 @@ use xml_atlas_engine::rules_folder::{FolderError, ListFault, Unusable};
 use xml_atlas_engine::rules_text::TextError;
 use xml_atlas_engine::schema::Fault;
 use xml_atlas_engine::text::GoToError;
-use xml_atlas_engine::xml::{IllFormedError, JsonError, ParseError, ParseReason, SyntaxError};
+use xml_atlas_engine::xml::{
+    IllFormedError, JsonError, ParseError, ParseReason, SyntaxError, TomlError,
+};
 use xml_atlas_engine::xpath::{
     EvalReason, Found, Operand, SyntaxReason, ValueKind, Wanted, XPathError,
 };
@@ -483,6 +485,7 @@ fn parse_reason(lang: Lang, reason: &ParseReason) -> String {
         // An error XML Atlas does not know comes as the library words it (LANG-4).
         ParseReason::Library(words) => words.clone(),
         ParseReason::Json(e) => json_error(lang, e),
+        ParseReason::Toml(e) => toml_error(lang, e),
     }
 }
 
@@ -508,6 +511,40 @@ fn json_error(lang: Lang, error: &JsonError) -> String {
         JsonError::KeyTooLong { max } => lang.problem_json_key_too_long(&max.to_string()),
         // A warning, worded as a problem of its own (`Message::DuplicateKey`).
         JsonError::DuplicateKey => error.to_string(),
+    }
+}
+
+/// What is wrong with text that is not TOML 1.0 (DATA-5).
+fn toml_error(lang: Lang, error: &TomlError) -> String {
+    match error {
+        TomlError::ExpectedKey => lang.problem_toml_expected_key().into(),
+        TomlError::ExpectedEquals => lang.problem_toml_expected_equals().into(),
+        TomlError::ExpectedValue => lang.problem_toml_expected_value().into(),
+        TomlError::ExpectedEndOfLine => lang.problem_toml_expected_end_of_line().into(),
+        TomlError::ExpectedCommaOrEnd { array: true } => {
+            lang.problem_toml_expected_comma_or_array_end().into()
+        }
+        TomlError::ExpectedCommaOrEnd { array: false } => {
+            lang.problem_toml_expected_comma_or_table_end().into()
+        }
+        TomlError::ExpectedTableEnd { array: false } => {
+            lang.problem_toml_expected_header_end().into()
+        }
+        TomlError::ExpectedTableEnd { array: true } => {
+            lang.problem_toml_expected_array_header_end().into()
+        }
+        TomlError::TrailingComma => lang.problem_toml_trailing_comma().into(),
+        TomlError::NewlineInInlineTable => lang.problem_toml_newline_in_inline_table().into(),
+        TomlError::BadEscape => lang.problem_toml_bad_escape().into(),
+        TomlError::ControlInString => lang.problem_toml_control_in_string().into(),
+        TomlError::UnterminatedString => lang.problem_toml_unterminated_string().into(),
+        TomlError::BadNumber => lang.problem_toml_bad_number().into(),
+        TomlError::BadDateTime => lang.problem_toml_bad_date_time().into(),
+        TomlError::DuplicateKey => lang.problem_toml_duplicate_key().into(),
+        TomlError::TableDefinedTwice => lang.problem_toml_table_defined_twice().into(),
+        TomlError::NotATable => lang.problem_toml_not_a_table().into(),
+        TomlError::KeyTooLong { max } => lang.problem_toml_key_too_long(&max.to_string()),
+        TomlError::TooDeep { max } => lang.problem_toml_too_deep(&max.to_string()),
     }
 }
 

@@ -94,6 +94,26 @@ pub fn draw(painter: &Painter, center: Pos2, kind: RowKind, syntax: &Syntax) {
             pos2(center.x + half - 2.0, center.y),
             syntax.punctuation,
         ),
+        // The kinds TOML adds (DATA-7): a date or time is a clock, a table a frame with a
+        // header, and an array of tables two of them.
+        RowKind::DateTime => {
+            painter.circle_stroke(center, half - 1.0, Stroke::new(1.2, syntax.tag));
+            line(center, pos2(center.x, center.y - half + 3.0), syntax.tag);
+            line(center, pos2(center.x + 2.5, center.y + 1.0), syntax.tag);
+        }
+        RowKind::Table => table_icon(painter, square, syntax.tag),
+        RowKind::TableArray => {
+            table_icon(
+                painter,
+                square.translate(vec2(2.0, -2.0)).shrink(0.5),
+                syntax.tag,
+            );
+            table_icon(
+                painter,
+                square.translate(vec2(-1.0, 1.0)).shrink(0.5),
+                syntax.tag,
+            );
+        }
         RowKind::Text => {
             // Three lines of text, without a frame.
             let c = syntax.text.gamma_multiply(0.8);
@@ -114,6 +134,21 @@ pub fn draw(painter: &Painter, center: Pos2, kind: RowKind, syntax: &Syntax) {
             );
         }
     }
+}
+
+/// A frame with a line under its top: a TOML table.
+fn table_icon(painter: &Painter, rect: Rect, color: Color32) {
+    painter.rect_stroke(
+        rect,
+        CornerRadius::same(1),
+        Stroke::new(1.2, color),
+        StrokeKind::Inside,
+    );
+    let y = rect.top() + 3.5;
+    painter.line_segment(
+        [pos2(rect.left(), y), pos2(rect.right(), y)],
+        Stroke::new(1.2, color),
+    );
 }
 
 /// A mark made of characters, centred.

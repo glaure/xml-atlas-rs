@@ -62,6 +62,11 @@ pub enum RowKind {
     True,
     False,
     Null,
+    /// The kinds of TOML that JSON has not (DATA-7): a date or time, a `[table]` and a
+    /// `[[table]]` of an array of tables.
+    DateTime,
+    Table,
+    TableArray,
 }
 
 /// What a row says.
@@ -142,7 +147,7 @@ impl Row {
 pub fn root(doc: &Document) -> Option<NodeId> {
     match doc.kind {
         DocKind::Xml => doc.index.root_element(),
-        DocKind::Json => doc
+        DocKind::Json | DocKind::Toml => doc
             .index
             .children(ROOT)
             .find(|&c| doc.index.node(c).kind.is_value()),
@@ -152,7 +157,7 @@ pub fn root(doc: &Document) -> Option<NodeId> {
 /// Rows directly under `id`: attributes first (when shown), then text and child elements.
 pub fn children(doc: &Document, id: NodeId, options: TreeOptions) -> Vec<Row> {
     let idx = &doc.index;
-    if doc.kind == DocKind::Json {
+    if doc.kind.is_data() {
         return idx.children(id).map(Row::Node).collect();
     }
     let mut rows = own_rows(doc, id, options);
@@ -181,7 +186,10 @@ pub(crate) fn expandable(doc: &Document, row: Row, kind: RowKind, options: TreeO
     match (row, kind) {
         // Its children that are rows are its elements and its text.
         (_, RowKind::Parent | RowKind::TextElement) => true,
-        (Row::Node(id), RowKind::Object | RowKind::Array) => doc.index.node(id).descendants > 0,
+        (
+            Row::Node(id),
+            RowKind::Object | RowKind::Array | RowKind::Table | RowKind::TableArray,
+        ) => doc.index.node(id).descendants > 0,
         (Row::Node(id), RowKind::Empty) => {
             options.attributes && doc.index.attribute_parts(&doc.src, id).next().is_some()
         }
@@ -358,6 +366,9 @@ pub fn kind(doc: &Document, row: Row) -> RowKind {
         NodeKind::True => return RowKind::True,
         NodeKind::False => return RowKind::False,
         NodeKind::Null => return RowKind::Null,
+        NodeKind::DateTime => return RowKind::DateTime,
+        NodeKind::Table => return RowKind::Table,
+        NodeKind::TableArray => return RowKind::TableArray,
         _ => return RowKind::Text,
     }
     let mut text = idx.node(id).folded != Folded::No;
@@ -420,7 +431,9 @@ pub(crate) fn label_in<'d>(doc: &'d Document, row: Row, walk: &mut AttributeWalk
 fn value_label(doc: &Document, id: NodeId) -> Label {
     let idx = &doc.index;
     let n = idx.node(id);
-    let name = if n.parent == ROOT {
+    let name = if doc.kind == DocKind::Toml {
+        toml_name(doc, id)
+    } else if n.parent == ROOT {
         ValueName::Top
     } else if n.head_len > 0 {
         ValueName::Key(json_unescape(&doc.src[n.name_span()]))
@@ -428,11 +441,26 @@ fn value_label(doc: &Document, id: NodeId) -> Label {
         ValueName::Item(item_index(doc, id))
     };
     let shown = match n.kind {
-        NodeKind::Object => ValueShown::Members(child_count(doc, id)),
+        NodeKind::Object | NodeKind::Table | NodeKind::TableArray => {
+            ValueShown::Members(child_count(doc, id))
+        }
         NodeKind::Array => ValueShown::Items(child_count(doc, id)),
         _ => ValueShown::Text(scalar_text(doc, id, VALUE_CHARS)),
     };
     Label::Value { name, shown }
+}
+
+/// What names a row of a TOML document (DATA-7): a key as written, a header with its
+/// brackets, an item of an array by its number.
+fn toml_name(doc: &Document, id: NodeId) -> ValueName {
+    let n = doc.index.node(id);
+    let name = String::from_utf8_lossy(&doc.src[n.name_span()]);
+    ValueName::Key(match n.kind {
+        NodeKind::Table => format!("[{}]", name.trim()),
+        NodeKind::TableArray => format!("[[{}]]", name.trim()),
+        _ if n.head_len > 0 => name.into_owned(),
+        _ => return ValueName::Item(item_index(doc, id)),
+    })
 }
 
 /// A JSON scalar as written (a string with its quotes), cut at `chars` characters. Reads as
@@ -537,7 +565,7 @@ fn hint(doc: &Document, id: NodeId) -> Option<String> {
         // Its only text: folded into it, or its one child.
         let from = match idx.node(id).folded {
             Folded::No => idx.children(id).next()?,
-            Folded::Text | Folded::CData => id,
+            Folded::Text | Folded::CData | Folded::Bare => id,
         };
         return Some(truncate_chars(idx.text_chars(src, from), VALUE_CHARS));
     }
@@ -1141,6 +1169,60 @@ mod tests {
             .map(|&r| has_children(&d, r, TreeOptions::default()))
             .collect();
         assert_eq!(openable, [false, true, true, false]);
+    }
+
+    fn toml(src: &str) -> Document {
+        Document::from_bytes_as(DocKind::Toml, src.as_bytes().to_vec())
+    }
+
+    /// DATA-7: the rows follow the layout of the file: the keys before the first header,
+    /// then each header with the keys under it, whatever the dots in the names say.
+    #[test]
+    fn toml_rows_follow_the_layout_of_the_file() {
+        let d = toml(
+            "\u{FEFF}# shop\r\ntitle = \"Atelier \u{2013} Gr\u{fc}\u{df}e\"\r\na.b = 1\r\n\r\n\
+             [server]\r\nport = 8_080\r\nhosts = [\"a\", 2]\r\nwhen = 1979-05-27T07:32:00Z\r\n\
+             limits = { max = 1.5, on = true }\r\n\r\n[[products]]\r\nname = 'x'\r\n\
+             [[products]]\r\n\r\n[server.log]\r\nlevel = \"info\"\r\n",
+        );
+        assert!(d.problems().is_empty(), "{:?}", d.problems());
+        assert!(root(&d).is_some());
+        let mut expanded = vec![false; d.index.len()];
+        assert_eq!(
+            json_lines(&d, &expanded),
+            [
+                "title \"Atelier \u{2013} Gr\u{fc}\u{df}e\" String",
+                "a.b 1 Number",
+                "[server] {4} Table",
+                "[[products]] {1} TableArray",
+                "[[products]] {0} TableArray",
+                "[server.log] {1} Table",
+            ]
+        );
+        expanded.fill(true);
+        assert_eq!(
+            json_lines(&d, &expanded)[2..13],
+            [
+                "[server] {4} Table",
+                "  port 8_080 Number",
+                "  hosts [2] Array",
+                "    [0] \"a\" String",
+                "    [1] 2 Number",
+                "  when 1979-05-27T07:32:00Z DateTime",
+                "  limits {2} Object",
+                "    max 1.5 Number",
+                "    on true True",
+                "[[products]] {1} TableArray",
+                "  name 'x' String",
+            ]
+        );
+        // Only a header or a container with something in it opens.
+        let rows = children(&d, ROOT, TreeOptions::default());
+        let openable: Vec<bool> = rows
+            .iter()
+            .map(|&r| has_children(&d, r, TreeOptions::default()))
+            .collect();
+        assert_eq!(openable, [false, false, true, true, false, true]);
     }
 
     #[test]

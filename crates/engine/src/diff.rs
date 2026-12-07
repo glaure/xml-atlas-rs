@@ -218,23 +218,29 @@ pub fn compare(left: &Document, right: &Document, options: &DiffOptions) -> Comp
     compare_indexed(&left.src, &left.index, &right.src, &right.index, options)
 }
 
-/// Two documents of different kinds are not compared (DATA-18).
+/// Why two documents are not compared (DATA-18).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
-#[error("The two documents are of different kinds ({left} and {right}): they cannot be compared")]
-pub struct KindMismatch {
-    pub left: DocKind,
-    pub right: DocKind,
+pub enum CompareRefused {
+    #[error(
+        "The two documents are of different kinds ({left} and {right}): they cannot be compared"
+    )]
+    KindMismatch { left: DocKind, right: DocKind },
+    #[error("{0} documents cannot be compared yet")]
+    Unsupported(DocKind),
 }
 
-/// Whether two documents can be compared: they are of one kind (DATA-18).
-pub fn comparable(left: &Document, right: &Document) -> Result<(), KindMismatch> {
-    if left.kind == right.kind {
-        Ok(())
-    } else {
-        Err(KindMismatch {
+/// Whether two documents can be compared: they are of one kind, and one that is compared
+/// (DATA-18).
+pub fn comparable(left: &Document, right: &Document) -> Result<(), CompareRefused> {
+    if left.kind != right.kind {
+        Err(CompareRefused::KindMismatch {
             left: left.kind,
             right: right.kind,
         })
+    } else if !left.kind.compares() {
+        Err(CompareRefused::Unsupported(left.kind))
+    } else {
+        Ok(())
     }
 }
 

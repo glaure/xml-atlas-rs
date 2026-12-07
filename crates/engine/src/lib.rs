@@ -577,6 +577,8 @@ impl Document {
         match self.kind {
             DocKind::Xml => format_indexed(&self.src, &self.index, options),
             DocKind::Json => format_json::write(&self.src, &self.index, options, false),
+            // TOML has neither (DATA-11): every comment and blank line stays.
+            DocKind::Toml => Ok(self.src.to_vec()),
         }
     }
 
@@ -586,6 +588,7 @@ impl Document {
         match self.kind {
             DocKind::Xml => compact_indexed(&self.src, &self.index, options),
             DocKind::Json => format_json::write(&self.src, &self.index, options, true),
+            DocKind::Toml => Ok(self.src.to_vec()),
         }
     }
 
@@ -594,8 +597,8 @@ impl Document {
     pub fn format_options(&self, base: FormatOptions) -> DocumentOptions {
         match self.kind {
             DocKind::Xml => format::options_for(&self.src, &self.index, base),
-            // JSON has no comment to hold settings in.
-            DocKind::Json => DocumentOptions {
+            // JSON and TOML have no comment to hold settings in.
+            DocKind::Json | DocKind::Toml => DocumentOptions {
                 options: base,
                 from_document: Vec::new(),
             },
@@ -655,6 +658,12 @@ impl Document {
     pub fn untitled_json() -> Self {
         let newline = if cfg!(windows) { "\r\n" } else { "\n" };
         Self::from_bytes_as(DocKind::Json, format!("{{}}{newline}").into_bytes())
+    }
+
+    /// A new, untitled TOML document (DATA-15): empty, which is a valid TOML document. It has
+    /// no path, so saving asks for a name.
+    pub fn untitled_toml() -> Self {
+        Self::from_bytes_as(DocKind::Toml, Vec::new())
     }
 
     pub fn line_count(&self) -> usize {
@@ -1217,6 +1226,65 @@ mod tests {
             .unwrap();
         let saved = doc.encoded().unwrap().into_owned();
         assert_eq!(saved, file.replace("\"n\": 1", "\"n\": 2").as_bytes());
+    }
+
+    /// File > New TOML (DATA-15): empty, which is valid TOML.
+    #[test]
+    fn untitled_toml_document() {
+        let doc = Document::untitled_toml();
+        assert_eq!(doc.kind, DocKind::Toml);
+        assert!(doc.path.is_none() && !doc.is_modified());
+        assert!(doc.problems().is_empty());
+        assert!(doc.src.is_empty());
+    }
+
+    /// DATA-2, DATA-11: a byte order mark, CRLF line endings, non-ASCII text and a comment
+    /// come back as they were after an edit elsewhere in a TOML file; Format changes
+    /// nothing.
+    #[test]
+    fn toml_keeps_its_bom_line_endings_comments_and_text() {
+        let file = "\u{FEFF}# Müller\r\n[wer]  # Name\r\nname = \"Müller – 日本\"\r\nn   =   1\r\n";
+        let mut doc = Document::from_bytes_as(DocKind::Toml, file.as_bytes().to_vec());
+        assert!(doc.problems().is_empty());
+        assert_eq!(
+            doc.format(&FormatOptions::default()).unwrap(),
+            file.as_bytes()
+        );
+        assert_eq!(
+            doc.compact(&FormatOptions::default()).unwrap(),
+            file.as_bytes()
+        );
+        let at = doc.src.iter().position(|&b| b == b'1').unwrap();
+        doc.apply(Edit::new(StepName::Other("Type".into())).replace(at..at + 1, "2"))
+            .unwrap();
+        let saved = doc.encoded().unwrap().into_owned();
+        assert_eq!(saved, file.replace("=   1", "=   2").as_bytes());
+        // After the edit the nodes are read again from the new text.
+        assert_eq!(doc.index.nodes.len(), 4);
+    }
+
+    /// DATA-5: a TOML error is a problem with its place, the rest of the file is read.
+    #[test]
+    fn toml_errors_are_problems_with_a_place() {
+        let doc = Document::from_bytes_as(
+            DocKind::Toml,
+            "a = 1\nb = \"x\nc = 3\n[t]\nc = 4\nc = 5\n"
+                .as_bytes()
+                .to_vec(),
+        );
+        let found: Vec<(u64, String)> = doc
+            .problems()
+            .iter()
+            .map(|p| (p.offset, p.message.to_string()))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                (10, "the string is not closed".to_string()),
+                (29, "this key is already defined".to_string()),
+            ]
+        );
+        assert_eq!(doc.index.nodes.len(), 1 + 1 + 1 + 1 + 1);
     }
 
     /// The text of another document is not converted again, whatever it declares.
