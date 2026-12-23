@@ -408,6 +408,36 @@ mod tests {
         assert!(set("APPLICATIONFOLDER").contains("MSIINSTALLPERUSER=1"));
     }
 
+    /// PKG-5, #165: a copy for all users is looked for, and the scope set, before Windows
+    /// Installer looks for older versions, which it does within one scope only.
+    #[test]
+    fn an_all_users_copy_is_upgraded_for_all_users() {
+        let wxs = include_str!("../../packaging/windows/xml-atlas.wxs");
+        let element = |start: &str| {
+            let at = wxs
+                .find(start)
+                .unwrap_or_else(|| panic!("{start} is missing"));
+            &wxs[at..at + wxs[at..].find("/>").unwrap()]
+        };
+        let key = r"Software\XML Atlas\Capabilities";
+        let search = element("<RegistrySearch Id=\"AllUsersCopy\"");
+        assert!(search.contains("Root=\"HKLM\"") && search.contains(key));
+        assert!(wxs.contains(&format!("<RegistryKey Root=\"HKMU\" Key=\"{key}\">")));
+        // WiX puts FindRelatedProducts at 25.
+        assert!(element("<AppSearch ").contains("Sequence=\"10\""));
+        let folder = element("<SetProperty Action=\"ChooseAllUsersFolder\"");
+        assert!(folder.contains("Before=\"FindRelatedProducts\""));
+        let scope = element("<SetProperty Action=\"ChooseAllUsers\"");
+        assert!(scope.contains("Id=\"ALLUSERS\" Value=\"1\""));
+        assert!(scope.contains("After=\"ChooseAllUsersFolder\""));
+        // Windows Installer has emptied ALLUSERS=2 by then: a condition on 2 is never true.
+        for action in [folder, scope] {
+            assert!(
+                action.contains("Condition=\"ALLUSERSCOPY AND NOT Installed AND NOT ALLUSERS\"")
+            );
+        }
+    }
+
     #[test]
     fn icon_is_found_in_the_executable() {
         // An .ico with two images, "AB" and "CDE", after the 6-byte header and two

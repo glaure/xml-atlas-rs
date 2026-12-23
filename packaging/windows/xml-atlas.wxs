@@ -25,6 +25,30 @@
     <MajorUpgrade DowngradeErrorMessage="A newer version of XML Atlas is already installed." />
     <MediaTemplate EmbedCab="yes" />
 
+    <!--
+      A copy for all users is replaced by one for all users (PKG-5, #165). The package starts
+      per user, and Windows Installer finds older versions of the same scope only, so the
+      scope is chosen before FindRelatedProducts looks. The mark is a key of the OpenWith
+      component: HKMU puts it in HKLM for all users only. (The uninstall entry is no mark: a
+      per-user install can have it in HKLM too.) Only with the dialogs: without them
+      (msiexec /qn, /passive) the command line says the scope, with ALLUSERS=1.
+      NOT ALLUSERS: Windows Installer empties ALLUSERS=2 at the start of a per-user install,
+      so a condition on 2 is never true.
+    -->
+    <Property Id="ALLUSERSCOPY">
+      <RegistrySearch Id="AllUsersCopy" Root="HKLM" Key="Software\XML Atlas\Capabilities"
+                      Name="ApplicationName" Type="raw" Bitness="always64" />
+    </Property>
+    <InstallUISequence>
+      <AppSearch Sequence="10" />
+    </InstallUISequence>
+    <SetProperty Action="ChooseAllUsersFolder" Id="WixAppFolder" Value="WixPerMachineFolder"
+                 Before="FindRelatedProducts" Sequence="ui"
+                 Condition="ALLUSERSCOPY AND NOT Installed AND NOT ALLUSERS" />
+    <SetProperty Action="ChooseAllUsers" Id="ALLUSERS" Value="1"
+                 After="ChooseAllUsersFolder" Sequence="ui"
+                 Condition="ALLUSERSCOPY AND NOT Installed AND NOT ALLUSERS" />
+
     <!-- Windows Installer saves the icon under its Id, and the shell reads it by that file's
          extension: without .ico the Start menu entry shows a blank page. -->
     <Icon Id="XmlAtlas.ico" SourceFile="$(IconFile)" />

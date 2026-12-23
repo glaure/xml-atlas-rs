@@ -52,6 +52,13 @@ Version 1.0 has packages for Windows and Linux; the macOS package follows after 
   exactly one `xml-atlas-0.1.3-1` is installed, `xml-atlas-cli --version` prints 0.1.3,
   `rpm -V` finds every file as packaged, and a settings file is unchanged by the upgrade and
   by removing the package, which takes the program files with it.
+  On Windows the scope is kept too: an MSI opened over a copy for all users installs for all
+  users and replaces it (#165; up to 1.6.0 it added a second copy, for the current user). The
+  installer finds that copy by its key in HKLM and sets the scope before it looks for older
+  versions. The owner tried it with a 1.6.1 test MSI over 1.6.0 (2026-12-23). Without the
+  dialogs (`msiexec /qn`, `/passive`) the scope is the command line's: `ALLUSERS=1` for all
+  users. Two cases still leave two copies: both were there before, or *Advanced* > the current
+  user is chosen over a copy for all users.
 - **PKG-6** `[planned]` 64-bit x86 on every platform; 64-bit ARM on macOS (Apple silicon)
   and on Windows and Linux where CI can build it. Windows on ARM is PKG-15; Linux on ARM is
   not built yet.
@@ -234,6 +241,8 @@ On a fresh virtual machine of each supported system, for each package:
 - `xml-atlas-cli --version` in a terminal prints the release's version (Windows: after
   ticking the PATH option).
 - Change the layout, quit, install the next version over it: the layout is kept.
+- Windows: install the older version for all users (*Advanced*), open the next one and click
+  *Install*: one XML Atlas in the installed apps, in `C:\Program Files\XML Atlas` (PKG-5).
 - Uninstall: the program, menu entry and *Open with* entry are gone; the settings file is
   still there.
 - Windows (after 1.0): Properties > Digital Signatures of `xml-atlas.exe`,

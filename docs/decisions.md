@@ -2036,6 +2036,9 @@ TEXT-10, TEXT-16 to TEXT-22 in `docs/spec/text.md`.
   Windows Installer upgrades within the same context only: opened, it would leave the copy
   for all users beside a new one. `ALLUSERS=1` needs `msiexec`, so no SmartScreen. The same
   applies to opening the MSI by hand, to be confirmed on Windows.
+  *Update 2026-12-23:* confirmed (#165) and fixed after 1.6.0: the MSI looks for the copy for
+  all users first and sets `ALLUSERS=1` before it looks for older versions (PKG-5). The notice
+  still gives these installs the link only.
 - **App Center:** builds before October 2026 greyed out *Install* for a newer local `.deb`
   (ubuntu/app-center#2190); later ones compare the versions.
 
