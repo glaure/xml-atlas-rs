@@ -241,6 +241,27 @@ meaning either kind, so that there is one list, one status bar, one problems lis
 - A document with a DOCTYPE that declares an entity, and an attribute value over 1 MiB: what
   the window says is written here after the build (the crate does not support either).
 
+### What the crate does at its limits
+
+Tested with `relaxng` 0.1.0 on 2026-12-23 (`crates/engine/tests/relaxng_limits.rs`):
+
+- **Goes on after** content the schema does not allow. One wrong value gives two errors, at
+  the text and at the end tag of its element: they are to be listed as one (RNG-3).
+- **Stops at** XML that is not well-formed; an undefined prefix; an entity other than the five
+  of XML, also one the DOCTYPE declares; an attribute value over 1 MiB; more than 256
+  attributes on an element; a name over 1000 bytes; more than 1 MiB of text that the schema
+  checks, which includes white space between elements, but not where it says `text`. A
+  DOCTYPE itself is no error, and its default attributes are not applied.
+- **A byte order mark** is an error in a document and in an `.rnc`: we take it off first and
+  add its length to the positions.
+- **An unknown `datatypeLibrary`** (RNG-2) is an error that names it, if a type of it is used.
+- **A file that is an address** is asked for as a path below the schema's folder
+  (`dir/https://…`): the loader has to find the address in it (RNG-2).
+- **Refuses a fixed value** of most XML Schema types (`xsd:NMTOKEN "a"`, `xsd:int "3"`).
+- **Panics** on valid schemas: a `div` inside an `include`, and `inherit`.
+- **Overflows the stack**, which ends the program, on an `.rng` nested some thousand patterns
+  deep: the depth has to be checked before the schema is compiled.
+
 ### Seen in the reference programs
 
 Not looked at yet: whether XML Marker or the Qt XML Atlas validates against RELAX NG.
@@ -253,13 +274,12 @@ Not looked at yet: whether XML Marker or the Qt XML Atlas validates against RELA
     the crate validates the 100 MiB fixture in 1.77 s with a fixed amount of memory.
   - **`.rng` and `.rnc` together,** as the crate reads both (RNG-0).
   - **Schematron is out of scope:** an `xml-model` for it is ignored (RNG-1).
+  - **The build waits for the crate's next release** (2026-12-23): 0.1.0 calls some valid
+    documents invalid (D56, *Tested at its limits*).
   - **One list** in Settings > Schemas for both kinds (RNG-7).
 
 ### Questions
 
-- **What the crate does that we cannot yet say:** which errors stop it (RNG-3), what it does
-  with an unknown `datatypeLibrary` (RNG-2), a DOCTYPE entity and a very long attribute
-  value. The first commit of the build tests each and this page is changed to say it.
 - **The cost of the dependency** is measured in the build's pull request as for `xsd-schema`
   (D51): the time of a clean build and the size of the window and the CLI, before and after.
   If either is out of proportion, the owner decides again before it merges.
