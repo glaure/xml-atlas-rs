@@ -59,6 +59,8 @@
     this can skip a start tag, and its end tag is a second error. Files whose declaration
     names their encoding are read right (OPEN-8); this happens only to a file in another
     encoding that does not say so.
+  - An `&` in text that starts no reference (`&name;`, `&#9;`, `&#x9;`) is an error at the
+    `&`, also when a `;` or another reference comes later: `R&D &amp; more`, `a & b; c`.
   - Markup that is never closed, such as `<!--` or an open quote in a start tag, runs to the
     end of the file: nothing after it can be recovered.
   At most 1,000 errors are kept; reading goes on after the last. Reading the 100 MiB fixture

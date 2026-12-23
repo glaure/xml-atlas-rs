@@ -320,6 +320,12 @@ Still open, found by the same review:
     per-token work (about 57 ns a node), not tuned yet.
   - Cost: a document the scanner gives up on is read twice up to that point, so a file
     broken near its end opens up to about 1.75 times slower than before.
+- **Two inputs it took and should not have (found 2026-12-23,** by a test whose seeds followed
+  the order of the files on disk): an `&` with a `;` anywhere later in the text, as in
+  `&&amp;`, and `<?>` as a whole processing instruction. Both are errors again. quick-xml
+  takes `& b;` for a reference, so the scanner's check of the name is used after it too. Opening
+  the 100 and 300 MiB fixtures costs the same; 84 MiB with 7.7 M references 52.5 ms, not
+  51.5 (median).
 - **Decided (owner, 2026-11-16):** the scanner is kept as built; quick-xml stays for every
   document it gives up on. Tuning the scanner's per-token work is a later step.
 - **Tuned (2026-11-16):** the 11 ms above was `memchr`'s count of the `<`, which has a

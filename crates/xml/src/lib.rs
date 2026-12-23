@@ -1315,6 +1315,13 @@ impl<'s> Builder<'s> {
                     }
                 }
                 Event::GeneralRef(_) => {
+                    // quick-xml takes anything up to the `;` for a name, as in `a & b;`.
+                    if scan::reference_len(&self.src[start as usize..end as usize]).is_none() {
+                        errors.push(ParseError {
+                            offset: start,
+                            reason: ParseReason::IllFormed(IllFormedError::UnclosedReference),
+                        });
+                    }
                     if !self.extend_text(start, end) {
                         self.add(NodeKind::Text, start, end, 0);
                     }
@@ -2286,7 +2293,7 @@ mod tests {
     /// Applies random single changes to `src` and checks that whenever [`Index::update`]
     /// accepts one, the result equals a full index of the new source. Returns how many it
     /// accepted.
-    fn check_updates(mut src: Vec<u8>, seed: u64, rounds: usize) -> usize {
+    fn check_updates(what: &str, mut src: Vec<u8>, seed: u64, rounds: usize) -> usize {
         let mut rng = Lcg(seed);
         let mut idx = index(&src);
         let mut accepted = 0;
@@ -2308,7 +2315,7 @@ mod tests {
                 check_splice(&before, &idx, at, removed, inserted.len());
                 assert_eq!(
                     idx.nodes, full.nodes,
-                    "seed {seed}: at {at} -{removed} +{inserted:?}"
+                    "{what}, seed {seed}: at {at} -{removed} +{inserted:?}"
                 );
                 assert_eq!(idx.element_count, full.element_count);
                 assert!(idx.error.is_none() && full.error.is_none());
@@ -2323,26 +2330,75 @@ mod tests {
         accepted
     }
 
+    /// `<?>` opens a processing instruction and does not close it, whatever comes after it.
+    #[test]
+    fn a_processing_instruction_is_not_closed_by_its_own_start() {
+        for src in ["<?><r/>", "<?><r> </r>", "<r><?> <a/></r>"] {
+            assert!(index(src.as_bytes()).error.is_some(), "{src}");
+        }
+        assert!(index(b"<?p?><r/>").error.is_none());
+    }
+
+    /// An `&` that starts no reference is an error, wherever a `;` comes after it, also when
+    /// it is typed; the text stays one node or is recovered, and nothing else is lost.
+    #[test]
+    fn a_stray_ampersand_is_an_error() {
+        // The text before, where `&` is typed into it, and after it.
+        for (text, at) in [
+            ("x  y", 2),
+            ("x &amp; y", 2),
+            ("RD &amp; y", 1),
+            ("x  y; z", 2),
+            ("Größe\r\n &#228;", 7),
+            ("one two three four five six seven eight nine ten &lt;", 14),
+        ] {
+            // With and without a DOCTYPE that only quick-xml reads.
+            for prolog in ["", "\u{feff}", "<!DOCTYPE r [<!ENTITY e 'v'>]>\r\n"] {
+                let before = format!("{prolog}<r><a>{text}</a><b/></r>");
+                let mut idx = index(before.as_bytes());
+                assert!(idx.error.is_none(), "{before}");
+                let at = before.find("<a>").unwrap() + 3 + at;
+                let mut after = before.clone();
+                after.insert(at, '&');
+                let full = index(after.as_bytes());
+                let error = full.error.expect(&after);
+                assert_eq!(error.offset, at as u64, "{after}");
+                assert_eq!(
+                    error.reason,
+                    ParseReason::IllFormed(IllFormedError::UnclosedReference)
+                );
+                assert_eq!(full.element_count, 3, "{after}");
+                assert!(!idx.update(after.as_bytes(), at, 0, 1), "{after}");
+            }
+        }
+    }
+
     #[test]
     fn updates_match_a_full_index() {
         let mut accepted = 0;
         let mut total = 0;
         for seed in 0..20 {
-            accepted += check_updates(DOC.to_vec(), seed, 200);
+            accepted += check_updates("DOC", DOC.to_vec(), seed, 200);
             total += 200;
         }
         // Many siblings under one parent, some with text or CDATA between them: edits between
         // children take the shorter path.
         let siblings = b"<r>\n  <a x=\"1\">t</a>\n  <b/>text<c><![CDATA[d]]></c>\n  <![CDATA[e]]><f/>\n  <!--g-->\n  <h><i/></h>\n</r>\n";
         for seed in 0..20 {
-            accepted += check_updates(siblings.to_vec(), 100 + seed, 200);
+            accepted += check_updates("siblings", siblings.to_vec(), 100 + seed, 200);
             total += 200;
         }
+        // Every file with every seed: the order `read_dir` gives them in is not the same on
+        // every computer, so a seed taken from it is not either.
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../engine/tests/corpus");
-        for (i, entry) in std::fs::read_dir(dir).expect("corpus").enumerate() {
-            let src = std::fs::read(entry.expect("entry").path()).expect("read");
-            accepted += check_updates(src, i as u64, 200);
-            total += 200;
+        for entry in std::fs::read_dir(dir).expect("corpus") {
+            let path = entry.expect("entry").path();
+            let name = path.display().to_string();
+            let src = std::fs::read(&path).expect("read");
+            for seed in 0..60 {
+                accepted += check_updates(&name, src.clone(), seed, 200);
+                total += 200;
+            }
         }
         // Most random edits break the document; enough must take the fast path to test it.
         assert!(
