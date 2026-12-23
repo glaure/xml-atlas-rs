@@ -83,8 +83,8 @@ marked *after 1.0* (D20): all of 0.4 and the macOS package.
       XSD-1 to XSD-12)
 - [ ] RELAX NG validation: the `relaxng` crate behind one engine function, `.rng` first and
       `.rnc` in a second step, one problems list with a kind column (D56, RNG-0 to RNG-7).
-      Spec and evaluation merged; the build is not started, and its first commit tests the
-      crate at its limits
+      Spec and evaluation merged. The crate is tested at its limits: 0.1.0 calls some valid
+      documents invalid, so the build waits for its next release (D56)
 - [ ] Import other XML files: follow XInclude references (`docs/spec/open.md`)
 - [x] References a rules file defines: go to target (F12), the ones that find nothing as
       problems, a preview with them resolved, and the CLI's `references` and `preview` (D32)

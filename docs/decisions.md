@@ -2881,6 +2881,23 @@ Asked later:
   - It stops at an error it cannot recover from (RNG-3), does not support DOCTYPE entities
     and refuses an attribute value over 1 MiB. Its XSD datatypes are its own, so a type
     could differ in a corner from `xsd-schema`'s.
+- **Tested at its limits** (2026-12-23, `crates/engine/tests/relaxng_limits.rs`; the list is in
+  `docs/spec/schema.md`):
+  - **0.1.0 calls valid documents invalid.** It numbers the patterns it makes while validating
+    with 16 bits; when they run out, valid content is reported as an error like any other.
+    With 30 optional attributes in many combinations this began within 52 KB (20,000 valid
+    records: 19,587 errors); with 18, or with 18 children in any order, within 160 KB. A copy
+    with 32-bit numbers gave none. 37 plays in one TEI file (17 MB, the full TEI schema) had
+    no error with either. Upstream has it as relaxng-rust#138, open, with 5 of 3,371
+    OpenDocument files hit.
+  - **Upstream's `main`** (e63ae33, 2026-12-22, not released) was run on the same cases: at the
+    limit it stops and says so, and the panics, the refused fixed values, the document's
+    byte order mark and the double error are fixed. Left: the limit itself, the byte order
+    mark of an `.rnc`, and the stack overflow. By its issue 127, compiled schemas are no longer
+    leaked. Its API differs from 0.1.0's.
+  - **Decided (owner, 2026-12-23):** wait for the crate's next release, and run these tests
+    against it before the build starts. Not `main` at a fixed commit: it is unreleased and its
+    API is still changing.
 - **How it is built:** one engine function validates a text against a set of schemas,
   XSD and RELAX NG, and returns the problems with positions; the window's worker, the CLI
   and the MCP tool call it. A RELAX NG schema is compiled once with our file loader and kept
