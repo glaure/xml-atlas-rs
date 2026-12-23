@@ -16,6 +16,20 @@ use crate::{Builder, MAX_NAME_LEN, NodeKind, parallel};
 /// than the loop.
 const SHORT: usize = 32;
 
+/// The bytes a name can have after its first; every byte outside ASCII is taken for one.
+const NAME_BYTE: [bool; 256] = {
+    let mut table = [false; 256];
+    let mut b = 0;
+    while b < 256 {
+        let byte = b as u8;
+        table[b] = byte.is_ascii_alphanumeric()
+            || matches!(byte, b'_' | b':' | b'-' | b'.')
+            || !byte.is_ascii();
+        b += 1;
+    }
+    table
+};
+
 /// Where the first `a` in `hay` is.
 #[inline]
 fn find(a: u8, hay: &[u8]) -> Option<usize> {
@@ -36,6 +50,28 @@ fn find3(a: u8, b: u8, c: u8, hay: &[u8]) -> Option<usize> {
         None if hay.len() > SHORT => memchr::memchr3(a, b, c, &hay[SHORT..]).map(|k| SHORT + k),
         None => None,
     }
+}
+
+/// The length of the reference `text` starts with, from its `&` to its `;`: `&name;`, `&#9;`
+/// or `&#x9;`. `None` when the `&` stands alone, as in `R&D &amp; more` or `a & b;`. Whether
+/// the entity is declared is not looked at, and a byte outside ASCII counts as part of a name.
+#[inline]
+pub(crate) fn reference_len(text: &[u8]) -> Option<usize> {
+    let body = text.strip_prefix(b"&")?;
+    let first = *body.first()?;
+    if first == b'#' {
+        let (from, digit): (_, fn(&u8) -> bool) = match body.get(1) {
+            Some(b'x') => (2, u8::is_ascii_hexdigit),
+            _ => (1, u8::is_ascii_digit),
+        };
+        let digits = body[from..].iter().position(|b| !digit(b))?;
+        return (digits > 0 && body[from + digits] == b';').then_some(from + digits + 2);
+    }
+    if first.is_ascii_digit() || matches!(first, b'-' | b'.') {
+        return None;
+    }
+    let end = body.iter().position(|&b| !NAME_BYTE[b as usize])?;
+    (end > 0 && body[end] == b';').then_some(end + 2)
 }
 
 impl Builder<'_> {
@@ -82,14 +118,14 @@ impl Builder<'_> {
         let Some(first) = text.iter().position(|b| !b.is_ascii_whitespace()) else {
             return true;
         };
-        // Every `&` starts a reference that ends with `;` before the markup.
+        // Every `&` starts a reference; quick-xml reports one that does not.
         let mut from = 0;
         while let Some(amp) = find(b'&', &text[from..]) {
             let amp = from + amp;
-            match find(b';', &text[amp..]) {
-                Some(semi) if semi > 1 => from = amp + semi + 1,
-                _ => return false,
-            }
+            let Some(len) = reference_len(&text[amp..]) else {
+                return false;
+            };
+            from = amp + len;
         }
         let node_start = if text[first] == b'&' {
             start + first
@@ -107,7 +143,8 @@ impl Builder<'_> {
         let end = match *rest.get(1)? {
             b'/' => return self.scan_end_tag(lt),
             b'?' => {
-                let end = lt + memmem::find(rest, b"?>")? + 2;
+                // Past the `<?`: in `<?>` the one `?` cannot also end it.
+                let end = lt + 2 + memmem::find(&rest[2..], b"?>")? + 2;
                 let target = &rest[2..];
                 let target_len = target
                     .iter()
@@ -115,7 +152,7 @@ impl Builder<'_> {
                 let target = &target[..target_len];
                 let kind = if target == b"xml" {
                     NodeKind::Declaration
-                } else if target.is_empty() || target.eq_ignore_ascii_case(b"xml") {
+                } else if matches!(target, [] | [b'>', ..]) || target.eq_ignore_ascii_case(b"xml") {
                     return None;
                 } else {
                     NodeKind::ProcessingInstruction
@@ -223,6 +260,25 @@ impl Builder<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_reference_is_a_name_or_a_number() {
+        for (text, len) in [
+            ("&amp; b", 5),
+            ("&größe;", 9),
+            ("&a:b-c.1_;", 10),
+            ("&#9;", 4),
+            ("&#x1F600;&", 9),
+        ] {
+            assert_eq!(reference_len(text.as_bytes()), Some(len), "{text}");
+        }
+        for text in [
+            "&", "&;", "& b;", "&&amp;", "&D &amp;", "&a b;", "&amp", "&1a;", "&-a;", "&#;",
+            "&#x;", "&#xg;", "&#1a;", "&a\r\n;", "&a=1;",
+        ] {
+            assert_eq!(reference_len(text.as_bytes()), None, "{text}");
+        }
+    }
 
     /// The searches agree with `memchr` wherever the byte is: in the bytes looked at one by
     /// one, at the handover and after it, also among non-ASCII bytes.
